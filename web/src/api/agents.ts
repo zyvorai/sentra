@@ -18,7 +18,7 @@ export interface AgentManifest {
   /** Who answers for this agent (a person or team). */
   owner?: string
   /** Circuit breaker on brokered requests per session. */
-  sequence?: { max_writes?: number; max_tool_calls?: number }
+  sequence?: { max_writes?: number; max_tool_calls?: number; max_repeats?: number }
   /** Checks on what responses carry back to the agent. */
   guardrails?: { injection?: 'off' | 'flag' | 'block'; pii?: 'off' | 'flag' | 'redact' }
   idle_hibernate_seconds?: number

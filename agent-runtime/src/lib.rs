@@ -156,6 +156,8 @@ pub struct AppState {
     pub session_locks: Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>,
     /// Screenshot rate-limit: last capture time per session.
     pub screenshot_last: Mutex<HashMap<Uuid, std::time::Instant>>,
+    /// Loop breaker: the last brokered request per session and how often it got the same answer.
+    pub repeats: Mutex<HashMap<Uuid, egress::RepeatTrack>>,
 }
 
 impl AppState {
@@ -208,6 +210,7 @@ impl AppState {
             warm_pool_reconcile_lock: tokio::sync::Mutex::new(()),
             session_locks: Mutex::new(HashMap::new()),
             screenshot_last: Mutex::new(HashMap::new()),
+            repeats: Mutex::new(HashMap::new()),
         }))
     }
 

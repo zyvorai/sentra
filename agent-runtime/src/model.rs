@@ -362,6 +362,14 @@ impl AgentManifest {
         if self.sequence.as_ref().and_then(|s| s.max_tool_calls) == Some(0) {
             return Err("sequence.max_tool_calls must be at least 1".into());
         }
+        if self
+            .sequence
+            .as_ref()
+            .and_then(|s| s.max_repeats)
+            .is_some_and(|n| n < 2)
+        {
+            return Err("sequence.max_repeats must be at least 2".into());
+        }
         if self.sequence.as_ref().and_then(|s| s.max_writes) == Some(0) {
             return Err("sequence.max_writes must be at least 1".into());
         }
@@ -577,6 +585,11 @@ pub struct SequencePolicy {
     /// further one is refused with 429 and recorded in the audit log. At least 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_tool_calls: Option<u32>,
+    /// Loop breaker: after this many brokered requests in a row to the same method, host and path that each got the
+    /// same answer, the session is paused (`agent_paused_reason: loop`) and `egress.loop` is audited. At least 2.
+    /// A person resumes it from the session page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_repeats: Option<u32>,
 }
 
 /// Brokered browser controls (Keep). Model tools use the a11y driver; CONNECT
@@ -832,6 +845,8 @@ pub enum AgentPausedReason {
     Taint,
     /// FluxVM host eBPF dropped a private-net / budget / deny_udp trip.
     EbpfDeny,
+    /// The loop breaker saw the same request answered the same way too many times (`SequencePolicy::max_repeats`).
+    Loop,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1432,6 +1447,18 @@ mod home_volume_tests {
             .validate_egress_policy()
             .unwrap_err()
             .contains("max_tool_calls"));
+    }
+
+    #[test]
+    fn a_repeat_limit_below_two_is_refused_at_deploy() {
+        let mut m = manifest(None);
+        for (n, ok) in [(1, false), (2, true)] {
+            m.sequence = Some(SequencePolicy {
+                max_repeats: Some(n),
+                ..Default::default()
+            });
+            assert_eq!(m.validate_egress_policy().is_ok(), ok, "{n}");
+        }
     }
 
     fn manifest(home: Option<HomeVolume>) -> AgentManifest {

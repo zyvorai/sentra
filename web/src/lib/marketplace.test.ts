@@ -46,7 +46,10 @@ it('sends the owner, request limit and guardrails only when they are set', () =>
   expect(deployment(catalog[0], set, []).manifest).toMatchObject({
     owner: 'finance', sequence: { max_tool_calls: 50 }, guardrails: { injection: 'block', pii: 'redact' },
   })
-  for (const change of [{ maxToolCalls: -1 }, { maxToolCalls: 1.5 }, { owner: 'x'.repeat(121) }]) {
+  const loop = { ...settingsFor(catalog[0]), maxToolCalls: 50, maxRepeats: 5 }
+  expect(deployment(catalog[0], loop, []).manifest).toMatchObject({ sequence: { max_tool_calls: 50, max_repeats: 5 } })
+  expect(deployment(catalog[0], { ...settingsFor(catalog[0]), maxRepeats: 3 }, []).manifest.sequence).toEqual({ max_repeats: 3 })
+  for (const change of [{ maxRepeats: 1 }, { maxRepeats: -1 }, { maxRepeats: 1001 }, { maxToolCalls: -1 }, { maxToolCalls: 1.5 }, { owner: 'x'.repeat(121) }]) {
     expect(problem({ ...settingsFor(catalog[0]), ...change }, [])).toBeTruthy()
   }
 })
