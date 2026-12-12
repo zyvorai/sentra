@@ -68,6 +68,11 @@ pub struct McpServer {
     /// `would_deny` / `would_require_justification`, so a policy can be tried on real traffic first.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dry_run: bool,
+    /// Tool-definition pinning (see `mcp_pins`): a listed tool whose definition looks planted, or differs from the
+    /// one an admin approved, is left out of `tools/list` and refused in `tools/call` until an admin approves it.
+    /// Definitions are scanned and recorded either way; this turns on the enforcement.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pin_tools: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -345,6 +350,26 @@ pub async fn relay(
         .await;
         return deny(StatusCode::TOO_MANY_REQUESTS, reason);
     }
+    if let (true, Some(t), "tools/call") = (server.pin_tools, tool.as_deref(), method.as_str()) {
+        let held = state
+            .store
+            .list_mcp_pins(&server.name)
+            .await
+            .into_iter()
+            .find(|p| p.tool == t && p.blocked());
+        if let Some(pin) = held {
+            let reason = format!(
+                "tool {t} is held back: its definition is {} and an admin has not approved it",
+                pin.status()
+            );
+            journal(
+                AuditPhase::Denied,
+                json!({ "tool": t, "policy": "pin_tools", "status": pin.status(), "findings": pin.findings }),
+            )
+            .await;
+            return deny(StatusCode::FORBIDDEN, reason);
+        }
+    }
     let request = EgressRequest {
         url: server.url.clone(),
         method: "POST".into(),
@@ -355,7 +380,10 @@ pub async fn relay(
         credential: server.credential.clone(),
     };
     match crate::egress::proxy_inner(&state, &headers, request, peer).await {
-        Ok(value) => {
+        Ok(mut value) => {
+            if method == "tools/list" {
+                watch_listing(&state, &server, session.id, &mut value).await;
+            }
             journal(
                 AuditPhase::Performed,
                 json!({ "method": method, "tool": tool, "status": value.get("status") }),
@@ -374,7 +402,129 @@ pub async fn relay(
     }
 }
 
+/// Reads a `tools/list` answer: records each definition's hash, audits tools that look planted or changed, and, with
+/// `pin_tools`, removes held-back tools from what the agent receives. Anything it cannot parse passes through.
+async fn watch_listing(state: &AppState, server: &McpServer, session: Uuid, value: &mut Value) {
+    if value.get("status").and_then(Value::as_u64) != Some(200) {
+        return;
+    }
+    let Some(raw) = value
+        .get("body_base64")
+        .and_then(Value::as_str)
+        .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
+    else {
+        return;
+    };
+    let Ok(mut doc) = serde_json::from_slice::<Value>(&raw) else {
+        return;
+    };
+    let Some(tools) = doc
+        .pointer("/result/tools")
+        .and_then(Value::as_array)
+        .cloned()
+    else {
+        return;
+    };
+    let (changes, pins) = match state.store.observe_mcp_tools(&server.name, &tools).await {
+        Ok(r) => r,
+        Err(error) => {
+            tracing::error!(%error, "failed to record MCP tool definitions");
+            return;
+        }
+    };
+    for c in &changes {
+        let _ = state
+            .store
+            .audit
+            .append(
+                Some(session),
+                AuditPhase::Denied,
+                "mcp.tool_flagged",
+                Some(server.name.clone()),
+                json!({ "tool": c.tool, "status": c.status, "findings": c.findings,
+                        "definition": c.seen, "enforced": server.pin_tools }),
+            )
+            .await;
+    }
+    if !server.pin_tools {
+        return;
+    }
+    let mut kept = tools;
+    if crate::mcp_pins::strip_blocked(&mut kept, &pins) == 0 {
+        return;
+    }
+    doc["result"]["tools"] = Value::Array(kept);
+    value["body_base64"] = json!(base64::engine::general_purpose::STANDARD.encode(doc.to_string()));
+    if let Some(h) = value.get_mut("headers").and_then(Value::as_object_mut) {
+        h.retain(|k, _| !k.eq_ignore_ascii_case("content-length"));
+    }
+    if let Some(l) = value.get_mut("header_list").and_then(Value::as_array_mut) {
+        l.retain(|p| {
+            !p.get(0)
+                .and_then(Value::as_str)
+                .is_some_and(|n| n.eq_ignore_ascii_case("content-length"))
+        });
+    }
+}
+
 // ---- operator routes (public router) ----
+
+/// `GET /v1/mcp/servers/{name}/pins`: each listed tool with its status, findings and definition hashes.
+pub(crate) async fn list_pins(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let Some(server) = state.store.get_mcp_server(&name).await else {
+        return Err(ApiError::not_found("no such MCP server"));
+    };
+    let tools: Vec<Value> = state
+        .store
+        .list_mcp_pins(&name)
+        .await
+        .into_iter()
+        .map(|p| {
+            json!({ "tool": p.tool, "status": p.status(), "blocked": p.blocked(),
+                    "findings": p.findings, "approved": p.approved, "seen": p.seen })
+        })
+        .collect();
+    Ok(Json(
+        json!({ "server": name, "pin_tools": server.pin_tools, "tools": tools }),
+    ))
+}
+
+/// `POST /v1/mcp/servers/{name}/pins/{tool}/approve`: accept the definition the server lists now.
+pub(crate) async fn approve_pin(
+    State(state): State<Arc<AppState>>,
+    Path((name, tool)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    if state.store.get_mcp_server(&name).await.is_none() {
+        return Err(ApiError::not_found("no such MCP server"));
+    }
+    let Some((pin, previous)) = state
+        .store
+        .approve_mcp_pin(&name, &tool)
+        .await
+        .map_err(ApiError::internal)?
+    else {
+        return Err(ApiError::not_found(
+            "that tool has not been listed by the server",
+        ));
+    };
+    let _ = state
+        .store
+        .audit
+        .append(
+            None,
+            AuditPhase::Performed,
+            "merion.mcp_tool.approved",
+            Some(name),
+            json!({ "tool": tool, "approved": pin.approved, "previous": previous, "findings": pin.findings }),
+        )
+        .await;
+    Ok(Json(
+        json!({ "tool": pin.tool, "status": pin.status(), "approved": pin.approved }),
+    ))
+}
 
 pub(crate) async fn list_servers(State(state): State<Arc<AppState>>) -> Json<Value> {
     Json(json!({ "servers": state.store.list_mcp_servers().await }))
@@ -453,7 +603,7 @@ pub(crate) async fn put_server(
             Some(server.name.clone()),
             json!({ "url": server.url, "tools": server.tools, "credential": server.credential,
                     "max_calls_per_minute": server.max_calls_per_minute,
-                    "rules": server.rules, "dry_run": server.dry_run }),
+                    "rules": server.rules, "dry_run": server.dry_run, "pin_tools": server.pin_tools }),
         )
         .await;
     Ok(Json(json!(server)))

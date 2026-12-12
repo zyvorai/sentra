@@ -54,6 +54,7 @@ pub mod halt;
 pub mod l7;
 pub mod mcp;
 pub mod mcp_gateway;
+pub mod mcp_pins;
 pub mod memory;
 pub mod mitm;
 pub mod model;

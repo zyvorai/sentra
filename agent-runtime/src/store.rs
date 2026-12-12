@@ -57,6 +57,8 @@ pub struct Store {
     changeset_policies: RwLock<HashMap<String, crate::changeset_policy::StoredPolicy>>,
     /// MCP tool servers the operator registered, keyed by name.
     mcp_servers: RwLock<HashMap<String, crate::mcp_gateway::McpServer>>,
+    /// Pinned tool definitions per MCP server (see `mcp_pins`).
+    mcp_pins: RwLock<HashMap<String, std::collections::BTreeMap<String, crate::mcp_pins::Pin>>>,
     /// Tamper-evident record of planned, approved, denied and performed actions.
     pub audit: AuditLog,
     /// Immutable, content-addressed skill bundles agents can mount.
@@ -128,6 +130,7 @@ impl Store {
             devices: RwLock::new(HashMap::new()),
             changeset_policies: RwLock::new(HashMap::new()),
             mcp_servers: RwLock::new(HashMap::new()),
+            mcp_pins: RwLock::new(HashMap::new()),
         };
         store.load().await?;
         Ok(store)
@@ -221,6 +224,23 @@ impl Store {
         };
         *self.mcp_servers.write().await =
             servers.into_iter().map(|s| (s.name.clone(), s)).collect();
+        let pins = match fs::read(self.root.join("mcp_pins.json")).await {
+            Ok(raw) => serde_json::from_slice::<Vec<(String, crate::mcp_pins::Pin)>>(&raw)
+                .context("decoding mcp_pins.json")?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(e.into()),
+        };
+        let mut by_server: HashMap<
+            String,
+            std::collections::BTreeMap<String, crate::mcp_pins::Pin>,
+        > = HashMap::new();
+        for (server, pin) in pins {
+            by_server
+                .entry(server)
+                .or_default()
+                .insert(pin.tool.clone(), pin);
+        }
+        *self.mcp_pins.write().await = by_server;
         let grants = match fs::read(self.root.join("model_grants.json")).await {
             Ok(raw) => serde_json::from_slice::<Vec<ModelGrant>>(&raw)
                 .context("decoding model_grants.json")?,
@@ -1181,7 +1201,67 @@ impl Store {
         .await
     }
 
+    async fn persist_mcp_pins(
+        &self,
+        all: &HashMap<String, std::collections::BTreeMap<String, crate::mcp_pins::Pin>>,
+    ) -> Result<()> {
+        let mut rows: Vec<(String, crate::mcp_pins::Pin)> = all
+            .iter()
+            .flat_map(|(s, m)| m.values().map(move |p| (s.clone(), p.clone())))
+            .collect();
+        rows.sort_by(|a, b| (&a.0, &a.1.tool).cmp(&(&b.0, &b.1.tool)));
+        self.persist_vec("mcp_pins.json", &rows).await
+    }
+
+    pub async fn list_mcp_pins(&self, server: &str) -> Vec<crate::mcp_pins::Pin> {
+        let all = self.mcp_pins.read().await;
+        all.get(server)
+            .map(|m| m.values().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Records a `tools/list` result for `server`; returns the tools whose status moved and every pin after.
+    pub async fn observe_mcp_tools(
+        &self,
+        server: &str,
+        tools: &[serde_json::Value],
+    ) -> Result<(
+        Vec<crate::mcp_pins::Change>,
+        std::collections::BTreeMap<String, crate::mcp_pins::Pin>,
+    )> {
+        let mut all = self.mcp_pins.write().await;
+        let pins = all.entry(server.to_string()).or_default();
+        let before = pins.clone();
+        let changes = crate::mcp_pins::observe(pins, tools);
+        let after = pins.clone();
+        if before != after {
+            self.persist_mcp_pins(&all).await?;
+        }
+        Ok((changes, after))
+    }
+
+    /// An admin accepts what the server lists now for `tool`. `None` when the tool was never listed.
+    pub async fn approve_mcp_pin(
+        &self,
+        server: &str,
+        tool: &str,
+    ) -> Result<Option<(crate::mcp_pins::Pin, Option<String>)>> {
+        let mut all = self.mcp_pins.write().await;
+        let Some(pin) = all.get_mut(server).and_then(|m| m.get_mut(tool)) else {
+            return Ok(None);
+        };
+        let previous = pin.approved.replace(pin.seen.clone());
+        let out = pin.clone();
+        self.persist_mcp_pins(&all).await?;
+        Ok(Some((out, previous)))
+    }
+
     pub async fn delete_mcp_server(&self, name: &str) -> Result<bool> {
+        let mut pins = self.mcp_pins.write().await;
+        if pins.remove(name).is_some() {
+            self.persist_mcp_pins(&pins).await?;
+        }
+        drop(pins);
         let mut map = self.mcp_servers.write().await;
         let existed = map.remove(name).is_some();
         if existed {
