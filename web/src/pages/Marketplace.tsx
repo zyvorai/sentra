@@ -55,6 +55,8 @@ function Configure({ item, agents, onClose, onCreated }: {
           onChange={e => update({ ...settings, owner: e.target.value })} /></label>
         <label>Most requests per session (0 for no limit)<input className="sn-input" type="number" min={0} max={100000} value={settings.maxToolCalls}
           onChange={e => update({ ...settings, maxToolCalls: Number(e.target.value) })} /></label>
+        <label>Pause after the same request gets the same answer this many times (0 for off)<input className="sn-input" type="number" min={0} max={1000} value={settings.maxRepeats}
+          onChange={e => update({ ...settings, maxRepeats: Number(e.target.value) })} /></label>
         <label>Prompt-injection check on responses
           <select className="sn-input" value={settings.injection}
             onChange={e => update({ ...settings, injection: e.target.value as typeof settings.injection })}>
@@ -68,7 +70,7 @@ function Configure({ item, agents, onClose, onCreated }: {
       </fieldset>
       <div>
         <h3>Requested access</h3>
-        <p>Node runtime · No credentials · No allowed hosts · Private networks off · No warm pool{settings.maxToolCalls > 0 ? ` · At most ${settings.maxToolCalls} requests per session` : ''}{settings.injection !== 'off' ? ` · Injection check: ${settings.injection}` : ''}{settings.pii !== 'off' ? ` · Personal data: ${settings.pii}` : ''}</p>
+        <p>Node runtime · No credentials · No allowed hosts · Private networks off · No warm pool{settings.maxToolCalls > 0 ? ` · At most ${settings.maxToolCalls} requests per session` : ''}{settings.maxRepeats > 0 ? ` · Paused after ${settings.maxRepeats} identical answers` : ''}{settings.injection !== 'off' ? ` · Injection check: ${settings.injection}` : ''}{settings.pii !== 'off' ? ` · Personal data: ${settings.pii}` : ''}</p>
         <h3>Sample task</h3>
         <pre>{item.sample}</pre>
         <details><summary>Inspect {item.id}.mjs</summary><pre>{item.source}</pre></details>

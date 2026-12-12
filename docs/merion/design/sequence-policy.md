@@ -28,3 +28,17 @@ building agent gateways ask for rules over the sequence of calls; this adds the 
 requests in one session, of any method and including MCP calls, each further request is refused with `429` and
 `egress.tool_budget` is written to the audit log. The count is `tool_calls` on the session. Unlike `max_writes`,
 nothing waits for a person, so a runaway loop stops by itself.
+
+## Loop breaker
+
+`sequence.max_repeats` (at least 2, off by default) catches a stuck agent that the request count alone does not.
+After each brokered answer the broker compares it with the one before: same method, host and path, and the same
+status and body. When that run reaches the limit, the session is paused (`agent_paused_reason: loop`) and
+`egress.loop` is written to the audit log with the method, host, path (no query), run length and limit. The answer
+that completed the run is still returned; every later brokered request is refused with `429` until a person resumes
+the session (the same resume that clears other pauses).
+
+- A different path, method or answer restarts the count, so polling that makes progress is not a loop.
+- The run is kept in memory, per session, so a runtime restart forgets a partial run. The pause itself is stored.
+- It is a heuristic: an agent that waits on a slow job by polling an unchanged status will trip it. Choose a limit
+  above the polls you expect.

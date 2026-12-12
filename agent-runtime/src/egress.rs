@@ -545,6 +545,113 @@ async fn charge_tool_call(
     ))
 }
 
+/// The last brokered request of a session and how many times in a row it got the same answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepeatTrack {
+    request: u64,
+    answer: u64,
+    count: u32,
+}
+
+fn digest<T: std::hash::Hash>(value: T) -> u64 {
+    use std::hash::Hasher;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    value.hash(&mut h);
+    h.finish()
+}
+
+/// Folds one answered request into the session's run. Returns the run length when it reaches `limit`, and starts over.
+fn note_repeat(
+    track: &mut Option<RepeatTrack>,
+    request: u64,
+    answer: u64,
+    limit: u32,
+) -> Option<u32> {
+    let count = match track {
+        Some(t) if t.request == request && t.answer == answer => t.count + 1,
+        _ => 1,
+    };
+    if count >= limit {
+        *track = None;
+        return Some(count);
+    }
+    *track = Some(RepeatTrack {
+        request,
+        answer,
+        count,
+    });
+    None
+}
+
+/// Loop breaker (`sequence.max_repeats`): refuses while the session is paused for a loop.
+fn refuse_if_looping(
+    session: &SessionRecord,
+    manifest: &AgentManifest,
+) -> Result<(), (StatusCode, String)> {
+    let on = manifest
+        .sequence
+        .as_ref()
+        .and_then(|s| s.max_repeats)
+        .is_some();
+    if on && session.agent_paused_reason == Some(crate::model::AgentPausedReason::Loop) {
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            "session paused: the same request kept getting the same answer; a person must resume it".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Called with every answer the broker is about to return. A run of identical requests with identical answers
+/// pauses the session and audits `egress.loop`; the answer that completes the run is still returned.
+#[allow(clippy::too_many_arguments)]
+async fn watch_loop(
+    state: &AppState,
+    session: &SessionRecord,
+    manifest: &AgentManifest,
+    method: &str,
+    host: &str,
+    path: &str,
+    status: u16,
+    body: &[u8],
+) {
+    let Some(limit) = manifest.sequence.as_ref().and_then(|s| s.max_repeats) else {
+        return;
+    };
+    let request = digest((method.to_ascii_uppercase(), host.to_ascii_lowercase(), path));
+    let answer = digest((status, body));
+    let tripped = {
+        let mut all = state.repeats.lock().unwrap_or_else(|e| e.into_inner());
+        let mut track = all.remove(&session.id);
+        let tripped = note_repeat(&mut track, request, answer, limit);
+        if let Some(t) = track {
+            all.insert(session.id, t);
+        }
+        tripped
+    };
+    let Some(repeats) = tripped else { return };
+    let _ = state
+        .store
+        .update_session(session.id, |s| {
+            s.agent_paused_reason = Some(crate::model::AgentPausedReason::Loop);
+        })
+        .await;
+    if let Err(error) = state
+        .store
+        .audit
+        .append(
+            Some(session.id),
+            AuditPhase::Denied,
+            "egress.loop",
+            None,
+            json!({ "method": method.to_ascii_uppercase(), "host": host.to_ascii_lowercase(), "path": path, "repeats": repeats, "limit": limit }),
+        )
+        .await
+    {
+        tracing::error!(%error, "failed to write loop audit entry");
+    }
+}
+
 async fn proxy_attempt(
     state: &AppState,
     headers: &HeaderMap,
@@ -565,6 +672,7 @@ async fn proxy_attempt(
             )
         })?;
 
+    refuse_if_looping(&session, &agent.manifest)?;
     charge_tool_call(state, &session, &agent.manifest).await?;
 
     let url = Url::parse(&request.url)
@@ -1037,6 +1145,17 @@ async fn proxy_attempt(
     )
     .await?;
 
+    watch_loop(
+        state,
+        &session,
+        &agent.manifest,
+        method.as_str(),
+        host,
+        url.path(),
+        status,
+        &body,
+    )
+    .await;
     tracing::info!(session = %session.id, agent = %session.agent, %host, credential = ?request.credential, status, "agent egress");
     // A receipt for what a person approved: recorded when the upstream answered with anything below 500 (a 5xx or a network error may be retried).
     let mut receipt_id = None;
@@ -4115,6 +4234,76 @@ pub(crate) mod ask_tests {
         );
         let entries = state.store.audit.list(Some(session.id), 100).await.unwrap();
         assert!(entries.iter().any(|e| e.action == "egress.tool_budget"));
+    }
+
+    #[test]
+    fn a_run_of_the_same_answer_trips_and_any_change_starts_over() {
+        let mut t = None;
+        assert_eq!(note_repeat(&mut t, 1, 9, 3), None);
+        assert_eq!(note_repeat(&mut t, 1, 9, 3), None);
+        // A different answer, or a different request, restarts the count.
+        assert_eq!(note_repeat(&mut t, 1, 8, 3), None);
+        assert_eq!(note_repeat(&mut t, 2, 8, 3), None);
+        assert_eq!(note_repeat(&mut t, 2, 8, 3), None);
+        assert_eq!(note_repeat(&mut t, 2, 8, 3), Some(3));
+        assert_eq!(t, None);
+    }
+
+    #[tokio::test]
+    async fn the_same_request_with_the_same_answer_pauses_the_session() {
+        let (port, counter) = upstream_counter().await;
+        let (state, session) = state_and_session().await;
+        let session = deploy_local_agent(&state, &session, |m| {
+            m.sequence = Some(crate::model::SequencePolicy {
+                max_repeats: Some(3),
+                ..Default::default()
+            });
+        })
+        .await;
+        for _ in 0..3 {
+            assert!(plain_call(&state, &session, port, "GET", None)
+                .await
+                .is_ok());
+        }
+        let stored = state.store.get_session(session.id).await.unwrap();
+        assert_eq!(
+            stored.agent_paused_reason,
+            Some(crate::model::AgentPausedReason::Loop)
+        );
+        let before = hits(&counter);
+        let refused = plain_call(&state, &session, port, "GET", None)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.0, StatusCode::TOO_MANY_REQUESTS);
+        assert!(refused.1.contains("paused"), "{}", refused.1);
+        assert_eq!(hits(&counter), before);
+        let entries = state.store.audit.list(Some(session.id), 100).await.unwrap();
+        let entry = entries.iter().find(|e| e.action == "egress.loop").unwrap();
+        assert_eq!(entry.detail["repeats"], 3);
+        assert_eq!(entry.detail["path"], "/send");
+        // A person resumes it and requests flow again.
+        state
+            .store
+            .update_session(session.id, |s| s.agent_paused_reason = None)
+            .await
+            .unwrap();
+        assert!(plain_call(&state, &session, port, "GET", None)
+            .await
+            .is_ok());
+    }
+
+    #[tokio::test]
+    async fn without_a_repeat_limit_nothing_pauses() {
+        let (port, _counter) = upstream_counter().await;
+        let (state, session) = state_and_session().await;
+        let session = deploy_local_agent(&state, &session, |_| {}).await;
+        for _ in 0..6 {
+            assert!(plain_call(&state, &session, port, "GET", None)
+                .await
+                .is_ok());
+        }
+        let stored = state.store.get_session(session.id).await.unwrap();
+        assert!(stored.agent_paused_reason.is_none());
     }
 
     #[tokio::test]

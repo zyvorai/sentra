@@ -51,6 +51,8 @@ export interface Settings {
   owner: string
   /** Circuit breaker: refuse brokered requests past this many in a session. 0 for no limit. */
   maxToolCalls: number
+  /** Loop breaker: pause the session after this many identical requests got the same answer. 0 for off. */
+  maxRepeats: number
   /** What to do when a response tells the agent to ignore its instructions. */
   injection: 'off' | 'flag' | 'block'
   /** What to do when a response carries email addresses, social security or card numbers. */
@@ -58,7 +60,7 @@ export interface Settings {
 }
 
 export function settingsFor(item: Starter): Settings {
-  return { name: 'market-' + item.id, template: 'node22-agent', ttl: 300, limit: 2, owner: '', maxToolCalls: 0, injection: 'off', pii: 'off' }
+  return { name: 'market-' + item.id, template: 'node22-agent', ttl: 300, limit: 2, owner: '', maxToolCalls: 0, maxRepeats: 0, injection: 'off', pii: 'off' }
 }
 
 export function problem(settings: Settings, agents: AgentRecord[]) {
@@ -71,6 +73,8 @@ export function problem(settings: Settings, agents: AgentRecord[]) {
   const { owner, maxToolCalls } = settings
   if (owner.trim().length > 120 || Array.from(owner).some(c => c.charCodeAt(0) < 32)) return 'The owner is at most 120 characters of plain text.'
   if (!Number.isInteger(maxToolCalls) || maxToolCalls < 0 || maxToolCalls > 100000) return 'Choose a request limit of 0 (none) to 100000.'
+  const { maxRepeats } = settings
+  if (!Number.isInteger(maxRepeats) || maxRepeats < 0 || maxRepeats === 1 || maxRepeats > 1000) return 'Choose a repeat limit of 0 (off) or 2 to 1000.'
   return ''
 }
 
@@ -87,7 +91,11 @@ export function deployment(item: Starter, settings: Settings, agents: AgentRecor
       credentials: [], egress_allow_hosts: [], allow_private_networks: false,
       egress_mode: 'deny', warm_pool_size: 0,
       ...(settings.owner.trim() ? { owner: settings.owner.trim() } : {}),
-      ...(settings.maxToolCalls > 0 ? { sequence: { max_tool_calls: settings.maxToolCalls } } : {}),
+      ...(settings.maxToolCalls > 0 || settings.maxRepeats > 0
+        ? { sequence: {
+          ...(settings.maxToolCalls > 0 ? { max_tool_calls: settings.maxToolCalls } : {}),
+          ...(settings.maxRepeats > 0 ? { max_repeats: settings.maxRepeats } : {}),
+        } } : {}),
       ...(settings.injection !== 'off' || settings.pii !== 'off'
         ? { guardrails: { injection: settings.injection, pii: settings.pii } } : {}),
     },

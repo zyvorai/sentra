@@ -315,6 +315,7 @@ impl AgentPausedReason {
             Self::OperatorWatch => "operator_watch",
             Self::Taint => "taint",
             Self::EbpfDeny => "ebpf_deny",
+            Self::Loop => "loop",
         }
     }
 
@@ -324,6 +325,7 @@ impl AgentPausedReason {
             "operator_watch" => Some(Self::OperatorWatch),
             "taint" => Some(Self::Taint),
             "ebpf_deny" => Some(Self::EbpfDeny),
+            "loop" => Some(Self::Loop),
             _ => None,
         }
     }
