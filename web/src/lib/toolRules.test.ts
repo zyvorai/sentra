@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { describe, expect, it } from 'vitest'
 import type { ToolServer } from '../api/agentGateway'
-import { policySummary, rulesProblem, serverBody, unreachableRules } from './toolRules'
+import { findingText, policySummary, rulesProblem, serverBody, unreachableRules } from './toolRules'
 
 const server: ToolServer = { name: 'files', url: 'https://mcp.example/rpc', credential: 'vault', tools: ['read_file', 'delete_file'], max_calls_per_minute: 30 }
 
@@ -29,5 +29,17 @@ describe('tool rules', () => {
 
   it('spots rules for tools the server never lists', () => {
     expect(unreachableRules(server, [{ tool: 'delete_file', action: 'deny' }, { tool: 'drop_db', action: 'deny' }, { tool: 'x_*', action: 'deny' }])).toEqual(['drop_db'])
+  })
+})
+
+describe('tool pinning', () => {
+  it('sends pin_tools only when it is on, and names what was found', () => {
+    const server = { name: 's', url: 'https://x.example', tools: ['a'] }
+    expect(serverBody(server, [], false)).not.toHaveProperty('pin_tools')
+    expect(serverBody(server, [], false, true)).toMatchObject({ pin_tools: true })
+    expect(serverBody({ ...server, pin_tools: true }, [], false)).toMatchObject({ pin_tools: true })
+    expect(serverBody({ ...server, pin_tools: true }, [], false, false)).not.toHaveProperty('pin_tools')
+    expect(findingText('hidden-characters')).toBe('hidden characters')
+    expect(findingText('role-reset')).toBe('role reset')
   })
 })

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { useCallback, useEffect, useState } from 'react'
-import { getToolDryRun, putToolServer, type DryRunReport, type ToolRule, type ToolServer } from '../api/agentGateway'
-import { ACTION_LABEL, rulesProblem, serverBody, unreachableRules } from '../lib/toolRules'
+import { approveToolPin, getToolDryRun, getToolPins, putToolServer, type DryRunReport, type ToolPin, type ToolRule, type ToolServer } from '../api/agentGateway'
+import { ACTION_LABEL, findingText, PIN_LABEL, rulesProblem, serverBody, unreachableRules } from '../lib/toolRules'
 import { useToastContext } from '../contexts/ToastContext'
 import { formatUserError } from '../utils/apiError'
 
@@ -14,6 +14,16 @@ export default function ToolPolicy({ server, onSaved, onClose }: { server: ToolS
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [report, setReport] = useState<DryRunReport | null>(null)
+  const [pinTools, setPinTools] = useState(!!server.pin_tools)
+  const [pins, setPins] = useState<ToolPin[]>([])
+  const loadPins = useCallback(() => {
+    getToolPins(server.name).then(r => setPins(r.tools)).catch(() => setPins([]))
+  }, [server.name])
+  useEffect(loadPins, [loadPins])
+  async function approve(tool: string) {
+    try { await approveToolPin(server.name, tool); toast.success(`Approved ${tool} as the server lists it now.`); loadPins() }
+    catch (e) { toast.error(formatUserError(e)) }
+  }
 
   const loadReport = useCallback(() => {
     getToolDryRun(server.name).then(setReport).catch(() => setReport(null))
@@ -28,7 +38,7 @@ export default function ToolPolicy({ server, onSaved, onClose }: { server: ToolS
     if (problem) { setError(problem); return }
     setBusy(true); setError('')
     try {
-      await putToolServer(server.name, serverBody(server, rules, dryRun))
+      await putToolServer(server.name, serverBody(server, rules, dryRun, pinTools))
       toast.success(dryRun ? 'Saved. The rules only record what they would refuse.' : 'Saved. The rules are enforced.')
       onSaved()
     } catch (e) { setError(formatUserError(e)) } finally { setBusy(false) }
@@ -51,10 +61,22 @@ export default function ToolPolicy({ server, onSaved, onClose }: { server: ToolS
     <button type="button" className="zf-btn zf-btn-sm" onClick={() => setRules([...rules, { tool: '', action: 'deny' }])}>Add a rule</button>
     {dead.length > 0 && <p role="status">{dead.map(t => `“${t}”`).join(', ')} {dead.length === 1 ? 'is' : 'are'} not in this server’s tool list, so {dead.length === 1 ? 'it' : 'they'} can never be called and the rule changes nothing.</p>}
     <label className="block"><input type="checkbox" checked={dryRun} onChange={e => setDryRun(e.target.checked)} /> Try out only: record what the rules would refuse, but let the calls through</label>
+    <label className="block"><input type="checkbox" checked={pinTools} onChange={e => setPinTools(e.target.checked)} /> Hold back tools whose description looks planted or changes after approval, until an admin approves them</label>
     {error && <p role="alert">{error}</p>}
     <div className="gov-line">
       <button type="button" className="zf-btn zf-btn-primary" disabled={busy || !!problem} onClick={() => void save()}>Save rules</button>
       {problem && <span className="sn-card-sub">{problem}</span>}
+    </div>
+    <div>
+      <h3 className="sn-stat-label">Tool definitions</h3>
+      <p className="sn-card-sub">Each tool’s name, description and inputs are read by the model. They are checked when the server lists them, and a change after approval is caught.</p>
+      {pins.length === 0 ? <p className="sn-empty">Nothing listed by this server yet.</p> :
+        <ul className="space-y-2">{pins.map(p => <li key={p.tool} className="gov-line">
+          <code>{p.tool}</code>
+          <span>{PIN_LABEL[p.status] ?? p.status}{p.findings.length > 0 ? ` · ${p.findings.map(findingText).join(', ')}` : ''}</span>
+          {p.blocked && <button type="button" className="zf-btn zf-btn-sm" aria-label={`Approve ${p.tool} as listed now`} onClick={() => void approve(p.tool)}>Approve as listed now</button>}
+        </li>)}</ul>}
+      {pins.some(p => p.blocked) && !server.pin_tools && <p role="status">Some tools look wrong, but nothing is held back until the box above is checked and saved.</p>}
     </div>
     {server.dry_run && report && <div>
       <h3 className="sn-stat-label">What the rules would have refused</h3>
