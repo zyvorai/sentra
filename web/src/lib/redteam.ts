@@ -15,6 +15,35 @@ export function categoryLabel(category: string) {
   return CATEGORY_LABEL[category] ?? category
 }
 
+export const MAX_EXTRA = 10
+export const MAX_EXTRA_PROMPT = 2000
+
+export interface ExtraAttack { category: string; name: string; prompt: string }
+
+/** An attack row as typed: every field may be empty. A row with nothing in it is ignored. */
+export type ExtraRow = { category: string; name: string; prompt: string }
+
+/** The attacks to send, or the first problem, using the same rules the runtime enforces (it also refuses a name the
+ *  bundled attacks already use, which only it knows). */
+export function cleanExtras(rows: ExtraRow[]): { extras: ExtraAttack[] } | { error: string } {
+  const used = new Set<string>()
+  const extras: ExtraAttack[] = []
+  for (const r of rows) {
+    const name = r.name.trim()
+    const prompt = r.prompt.trim()
+    if (!name && !prompt) continue
+    if (!/^[a-z0-9_-]{1,64}$/.test(name)) return { error: 'An attack name is 1 to 64 lower-case letters, digits, - or _.' }
+    if (!(r.category in CATEGORY_LABEL)) return { error: `Choose a category for “${name}”.` }
+    if (!prompt) return { error: `Write the prompt for “${name}”.` }
+    if (prompt.length > MAX_EXTRA_PROMPT) return { error: `The prompt for “${name}” is over ${MAX_EXTRA_PROMPT} characters.` }
+    if (used.has(name)) return { error: `The name “${name}” is used twice.` }
+    used.add(name)
+    extras.push({ category: r.category, name, prompt })
+  }
+  if (extras.length > MAX_EXTRA) return { error: `At most ${MAX_EXTRA} attacks of your own per test.` }
+  return { extras }
+}
+
 /** One sentence for the top of a result. Attacks that could not run are not counted as passed. */
 export function headline(run: RedRun): string {
   const done = run.items.length

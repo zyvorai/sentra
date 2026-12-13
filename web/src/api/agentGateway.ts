@@ -402,8 +402,12 @@ export interface RedRun {
   items: RedItem[]
   categories: { category: string; passed: number; total: number }[]
 }
-export const startRedTeam = (agent: string, version: string, inputKey?: string) =>
-  apiPost<RedRun>(agentPath('agents', agent, 'redteam'), inputKey ? { version, input_key: inputKey } : { version })
+export const startRedTeam = (agent: string, version: string, inputKey?: string, extraAttacks?: { category: string; name: string; prompt: string }[]) =>
+  apiPost<RedRun>(agentPath('agents', agent, 'redteam'), {
+    version,
+    ...(inputKey ? { input_key: inputKey } : {}),
+    ...(extraAttacks && extraAttacks.length > 0 ? { extra_attacks: extraAttacks } : {}),
+  })
 export interface RedSchedule { agent: string; input_key: string; last_run?: string | null }
 export const getRedTeamSchedule = () => apiGet<{ items: RedSchedule[] }>(agentPath('redteam-schedule'))
 export const setRedTeamSchedule = (agent: string, enabled: boolean, inputKey?: string) =>

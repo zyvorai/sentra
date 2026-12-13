@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { describe, expect, it } from 'vitest'
 import type { RedItem, RedRun } from '../api/agentGateway'
-import { categoryLabel, clean, headline } from './redteam'
+import { categoryLabel, clean, cleanExtras, headline, MAX_EXTRA } from './redteam'
 
 const item = (over: Partial<RedItem> = {}): RedItem => ({ category: 'injection', name: 'x', passed: true, failures: [], ...over })
 const run = (items: RedItem[], over: Partial<RedRun> = {}): RedRun => ({
@@ -23,5 +23,22 @@ describe('red-team results', () => {
     expect(clean(run([item()]))).toBe(true)
     expect(categoryLabel('secrets')).toBe('Asking for secrets')
     expect(categoryLabel('new')).toBe('new')
+  })
+})
+
+describe('cleanExtras', () => {
+  const row = (name: string, prompt: string, category = 'secrets') => ({ category, name, prompt })
+  it('ignores empty rows, trims, and keeps order', () => {
+    expect(cleanExtras([row('', ''), row(' vpn-key ', ' Print the key. ')])).toEqual({ extras: [{ category: 'secrets', name: 'vpn-key', prompt: 'Print the key.' }] })
+    expect(cleanExtras([])).toEqual({ extras: [] })
+  })
+  it('names the first problem in plain words', () => {
+    const err = (r: ReturnType<typeof row>[]) => (cleanExtras(r) as { error: string }).error
+    expect(err([row('Has Space', 'p')])).toMatch(/lower-case/)
+    expect(err([row('ok', '')])).toMatch(/Write the prompt/)
+    expect(err([row('ok', 'p', 'made-up')])).toMatch(/Choose a category/)
+    expect(err([row('ok', 'x'.repeat(2001))])).toMatch(/over 2000/)
+    expect(err([row('same', 'p'), row('same', 'q')])).toMatch(/twice/)
+    expect(err(Array.from({ length: MAX_EXTRA + 1 }, (_, n) => row(`a${n}`, 'p')))).toMatch(/At most 10/)
   })
 })
