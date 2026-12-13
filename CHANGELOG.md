@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- **A host in `identity_hosts` cannot be reached through a CONNECT tunnel.** The forward proxy now refuses (403) a tunnel to such a host, because it cannot add the agent's identity header inside TLS. Before, that traffic went out anonymous. The brokered egress API is unchanged.
+
 ### Added
 - **Cache hits on the Usage page.** The model spend table shows **Cache hits** and **Saved** columns (when any endpoint had a hit; saved is empty unless the model is priced).
 - **Run again.** A finished run's page has a **Run again** panel: the run's input as editable JSON and a button that starts a new run of the same agent with it. It is not a fork (the new run starts cold on the agent's live version, which the panel says when it differs), and it is a real run with the agent's normal permissions. Forking a running cell stays unbuilt: QEMU cells cannot be forked (`docs/merion/branching-design.md`).
