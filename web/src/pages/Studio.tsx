@@ -5,6 +5,7 @@ import { Download, Plus, Play, Upload } from 'lucide-react'
 import { createSession, getSession, listAgents } from '../api/agents'
 import { useAuth } from '../contexts/AuthContext'
 import { failed, finished, importPlan, layers, monitor, rename, templates, validate, type Jobs, type Plan, type Step } from '../lib/studio'
+import StudioRehearsal from './StudioRehearsal'
 import '../styles/studio.css'
 
 function Graph({ plan, jobs, selected, select }: {
@@ -47,6 +48,7 @@ function Graph({ plan, jobs, selected, select }: {
 export default function Studio() {
   const { user } = useAuth()
   const { state } = useLocation()
+  const [limits, setLimits] = useState(new Map<string, number>())
   const [agents, setAgents] = useState<string[]>([])
   const [plan, setPlan] = useState<Plan>(() => typeof state?.deployment === 'string' && typeof state?.sample === 'string'
     ? { concurrency: 1, steps: [{ id: 'task', agent: state.deployment, input: state.sample, needs: [] }] }
@@ -69,6 +71,12 @@ export default function Studio() {
     let alive = true
     listAgents().then(({ items }) => {
       if (!alive) return
+      const caps = new Map<string, number>()
+      for (const item of items) {
+        const cap = item.manifest?.max_concurrent_sessions
+        if (cap && cap > 0) caps.set(item.name, cap)
+      }
+      setLimits(caps)
       setAgents(items.map(item => item.name).sort())
       setRegistry(items.length ? '' : 'Deploy an agent in Registry to start.')
     }).catch(() => { if (alive) setRegistry('Could not load deployments. Refresh to retry.') })
@@ -113,7 +121,7 @@ export default function Studio() {
         agent: s.agent, input: s.input, request_id,
         ...(user?.role === 'admin' ? {} : { user_id: user?.id }),
       }),
-      read: getSession,
+      read: getSession, limits,
     }, next => { if (runner.current === control) setJobs(next) })
     runner.current = control
     setJobs(new Map(plan.steps.map(s => [s.id, { status: 'queued' }])))
@@ -171,6 +179,9 @@ export default function Studio() {
         </>}
     </div>
     {error && <p role="alert">{error}</p>}
+    <StudioRehearsal key={JSON.stringify(plan.steps.map(s => [s.id, s.agent]))}
+      plan={plan} limits={limits} running={running}
+      apply={concurrency => { if (!runner.current) setPlan({ ...plan, concurrency }) }} />
     <div className="studio-grid">
       <section className="glass-panel studio-main">
         <div className="studio-bar"><h2>Workflow · {plan.steps.length} steps</h2>

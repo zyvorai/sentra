@@ -87,7 +87,17 @@ export type Jobs = Map<string, Job>
 export const failed = (status: string) => ['cancelled', 'failed', 'expired', 'skipped'].includes(status)
 export const finished = (status: string) => failed(status) || status === 'completed'
 
+export type DeploymentLimits = ReadonlyMap<string, number>
+
+// Count only sessions owned by this workflow. The server also accounts for
+// other clients, so a locally available slot never guarantees admission.
+export function hasSlot(agent: string, active: string[], parallel: number, limits: DeploymentLimits) {
+  const cap = limits.get(agent)
+  return active.length < parallel && (cap === undefined || active.filter(name => name === agent).length < cap)
+}
+
 interface Runtime {
+  limits?: DeploymentLimits
   start: (step: Step, request: string) => Promise<{ id: string; status: string }>
   read: (id: string) => Promise<{ status: string }>
 }
@@ -95,6 +105,7 @@ interface Runtime {
 // The monitor owns one immutable plan. A single awaited cycle prevents
 // overlapping polls and duplicates when a slow request spans several ticks.
 export function monitor(plan: Plan, runId: string, api: Runtime, notify: (jobs: Jobs) => void) {
+  const limits = new Map(api.limits)
   const jobs: Jobs = new Map(plan.steps.map(s => [s.id, { status: 'queued' }]))
   let halted = false
   let polling = false
@@ -116,7 +127,10 @@ export function monitor(plan: Plan, runId: string, api: Runtime, notify: (jobs: 
         }
       }))
       if ([...jobs.values()].some(job => job.error && job.session)) return
-      let slots = plan.concurrency - [...jobs.values()].filter(j => j.session && !finished(j.status)).length
+      const active = plan.steps.filter(s => {
+        const job = jobs.get(s.id)!
+        return job.session && !finished(job.status)
+      }).map(s => s.agent)
       for (const step of layers(plan.steps).flat()) {
         if (halted) return
         const state = jobs.get(step.id)!.status
@@ -126,12 +140,12 @@ export function monitor(plan: Plan, runId: string, api: Runtime, notify: (jobs: 
           update(step.id, { status: 'skipped' })
           continue
         }
-        if (!slots || !parents.every(s => s === 'completed')) continue
+        if (!hasSlot(step.agent, active, plan.concurrency, limits) || !parents.every(s => s === 'completed')) continue
         update(step.id, { status: 'starting' })
         try {
           const session = await api.start(step, 'studio:' + runId + ':' + step.id)
           update(step.id, { session: session.id, status: session.status })
-          if (!finished(session.status)) slots--
+          if (!finished(session.status)) active.push(step.agent)
         } catch {
           halted = true
           update(step.id, { status: 'uncertain', error: 'Launch unconfirmed. Check Runs before retrying.' })
