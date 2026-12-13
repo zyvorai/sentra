@@ -57,6 +57,11 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for MaybePeer {
     }
 }
 
+/// The header that carries the agent's identity token to a host named in `identity_hosts`.
+pub const IDENTITY_HEADER: &str = "x-sentra-agent-identity";
+/// A token minted for one brokered request only needs to outlive the request.
+const IDENTITY_TTL_SECS: u64 = 60;
+
 pub async fn proxy(
     State(state): State<Arc<AppState>>,
     MaybePeer(peer): MaybePeer,
@@ -914,7 +919,11 @@ async fn proxy_attempt(
     })?;
     let mut upstream = request_client.request(method.clone(), url.clone());
     for (name, value) in request.headers {
-        if is_hop_or_secret_header(&name) || state.credentials.is_injection_header(&name) {
+        // The identity header is only ever the broker's: a caller-supplied one is dropped.
+        if is_hop_or_secret_header(&name)
+            || state.credentials.is_injection_header(&name)
+            || name.eq_ignore_ascii_case(IDENTITY_HEADER)
+        {
             continue;
         }
         let header_name =
@@ -931,6 +940,32 @@ async fn proxy_attempt(
             )
         })?;
         upstream = upstream.header(header_name, header_value);
+    }
+
+    if agent
+        .manifest
+        .identity_hosts
+        .iter()
+        .any(|h| h.eq_ignore_ascii_case(host))
+    {
+        // Fail closed: a host that expects an identity never gets an anonymous call from this agent.
+        let Some(seed) = state.config.recording_key else {
+            return Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                "this agent sends its identity to this host, but agent identity is not enabled"
+                    .into(),
+            ));
+        };
+        let token = crate::identity::issue(
+            &seed,
+            &session.agent,
+            &session.agent_version,
+            &host.to_ascii_lowercase(),
+            IDENTITY_TTL_SECS,
+            chrono::Utc::now().timestamp(),
+            uuid::Uuid::new_v4(),
+        );
+        upstream = upstream.header(IDENTITY_HEADER, token);
     }
 
     let mut needs_approval: Option<(ApprovalKind, String)> = None;
@@ -1890,6 +1925,7 @@ pub(crate) mod ask_tests {
             ttl_seconds: None,
             max_concurrent_sessions: None,
             owner: None,
+            identity_hosts: vec![],
             guardrails: None,
             idle_hibernate_seconds: None,
             warm_pool_size: 0,
@@ -3182,6 +3218,103 @@ pub(crate) mod ask_tests {
             .update_session(session.id, |s| s.agent_version = deployed.version.clone())
             .await
             .unwrap()
+    }
+
+    /// A stub whose `/send` answers with the identity header it was sent (or null).
+    async fn identity_echo() -> u16 {
+        let app = axum::Router::new().route(
+            "/send",
+            axum::routing::any(|h: axum::http::HeaderMap| async move {
+                axum::Json(
+                    json!({"identity": h.get(IDENTITY_HEADER).and_then(|v| v.to_str().ok())}),
+                )
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        port
+    }
+
+    /// What the upstream saw in the identity header after a brokered GET that carried `sent` in it.
+    async fn seen_identity(
+        state: &AppState,
+        session: &SessionRecord,
+        port: u16,
+        sent: Option<&str>,
+    ) -> Result<Option<String>, (StatusCode, String)> {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-zyvor-session-id",
+            session.id.to_string().parse().unwrap(),
+        );
+        headers.insert("x-zyvor-egress-capability", "cap".parse().unwrap());
+        let mut sent_headers = std::collections::BTreeMap::new();
+        if let Some(v) = sent {
+            sent_headers.insert("X-Sentra-Agent-Identity".to_string(), v.to_string());
+        }
+        let out = proxy_inner(
+            state,
+            &headers,
+            EgressRequest {
+                url: format!("http://127.0.0.1:{port}/send"),
+                method: "GET".into(),
+                headers: sent_headers,
+                body_base64: None,
+                credential: None,
+            },
+            None,
+        )
+        .await?;
+        let body = base64::engine::general_purpose::STANDARD
+            .decode(out["body_base64"].as_str().unwrap())
+            .unwrap();
+        let v: Value = serde_json::from_slice(&body).unwrap();
+        Ok(v["identity"].as_str().map(str::to_string))
+    }
+
+    #[tokio::test]
+    async fn a_listed_host_gets_the_agents_own_token_and_nobody_can_forge_one() {
+        let port = identity_echo().await;
+        let (state, session) = state_and_session_cfg(|c| c.recording_key = Some([5u8; 32])).await;
+        let listed = deploy_local_agent(&state, &session, |m| {
+            m.identity_hosts = vec!["127.0.0.1".into()];
+        })
+        .await;
+        let token = seen_identity(&state, &listed, port, Some("forged"))
+            .await
+            .unwrap()
+            .expect("the host gets a token");
+        assert_ne!(token, "forged");
+        let pk = crate::identity::public_key(&[5u8; 32], &listed.agent);
+        let claims =
+            crate::identity::verify(&token, &pk, "127.0.0.1", chrono::Utc::now().timestamp())
+                .unwrap();
+        assert_eq!(claims["agent"], listed.agent.as_str());
+        assert_eq!(claims["version"], listed.agent_version.as_str());
+        assert!(claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap() <= 60);
+        // A host that is not listed gets nothing, and a forged header is dropped on the way.
+        let plain = deploy_local_agent(&state, &session, |_| {}).await;
+        assert_eq!(
+            seen_identity(&state, &plain, port, Some("forged"))
+                .await
+                .unwrap(),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn a_listed_host_is_never_called_anonymously_when_identity_is_off() {
+        let port = identity_echo().await;
+        let (state, session) = state_and_session().await;
+        let listed = deploy_local_agent(&state, &session, |m| {
+            m.identity_hosts = vec!["127.0.0.1".into()];
+        })
+        .await;
+        let err = seen_identity(&state, &listed, port, None)
+            .await
+            .unwrap_err();
+        assert_eq!(err.0, StatusCode::SERVICE_UNAVAILABLE);
     }
 
     async fn plain_call(
