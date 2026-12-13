@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Response guardrails catch credentials.** The personal-data check (flag or redact) now also matches AWS access key ids, GitHub, Slack, Google and `sk-` API keys and PEM private-key headers, replacing each with `[redacted:secret]`. Prefixes are specific, so commit hashes and ordinary ids are left alone. Still a heuristic: a key with no known prefix is not caught.
+
 ## 0.5.3 - 2026-12-13
 
 ### Added

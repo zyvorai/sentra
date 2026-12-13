@@ -55,7 +55,7 @@ export interface Settings {
   maxRepeats: number
   /** What to do when a response tells the agent to ignore its instructions. */
   injection: 'off' | 'flag' | 'block'
-  /** What to do when a response carries email addresses, social security or card numbers. */
+  /** What to do when a response carries email addresses, social security or card numbers, or a recognisable API key or private key. */
   pii: 'off' | 'flag' | 'redact'
 }
 
