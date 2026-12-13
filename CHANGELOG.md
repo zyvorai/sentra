@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **Check the eval judge without an eval run.** `GET /v1/judge` (admin) reports whether a grader is set up (model, host, key present or not, temperature, daily cap; never the key). `POST /v1/judge/test` (admin) grades one fixed sample and returns the score, reported tokens and latency; it counts against the daily cap and is journaled as `judge.call`. Both go through the gateway as admin routes.
+
 ### Fixed
 - **The eval judge can use Claude.** It always sent `temperature: 0`, which Claude 4.7 and later (the 5 family) refuse with HTTP 400. `ZYVOR_AGENT_JUDGE_TEMPERATURE` takes a number from 0 to 2 (default 0, as before) or `omit` to send none. A new Claude section in `docs/merion/MODELS.md` gives the credential descriptor, the endpoint and the differences (including that the response cache cannot hit on Claude 5, since it caches only temperature 0). Not run against the real API: no key is on a host yet.
 

@@ -92,6 +92,8 @@ does not add one, so use a Developer API key that belongs to a workspace, or put
 The eval judge takes the same endpoint: `ZYVOR_AGENT_JUDGE_URL=https://api.anthropic.com/v1`, `ZYVOR_AGENT_JUDGE_MODEL=claude-haiku-5-5` (or another Claude model),
 `ZYVOR_AGENT_JUDGE_API_KEY=<the key>` and **`ZYVOR_AGENT_JUDGE_TEMPERATURE=omit`**.
 
+Check the judge without running an eval: `GET /v1/judge` (admin) says whether a grader is set up (model, host, whether a key is present, temperature, daily cap; never the key), and `POST /v1/judge/test` (admin) grades one fixed sample and returns the score, tokens and latency. It counts against the daily cap and is journaled as `judge.call`.
+
 Things that differ from other OpenAI-compatible providers:
 
 - **Temperature.** Claude 4.7 and later (so the whole 5 family) answer a `temperature` below 1 with HTTP 400. Leave it out in agent requests, and set
