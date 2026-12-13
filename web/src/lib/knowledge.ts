@@ -49,7 +49,7 @@ function words(text: string) {
   return text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}\p{M}_]+/gu) ?? []
 }
 
-function vector(text: string) {
+export function vector(text: string) {
   const counts = new Map<string, number>()
   for (const word of words(text)) counts.set(word, (counts.get(word) ?? 0) + 1)
   return counts
