@@ -75,6 +75,10 @@ Step 1 of the order of work below was started on the lab host. What it showed, a
 
 The recommendation is unchanged, and now has a first fact behind it: do not build branching on the QEMU cells.
 
+## What shipped instead: run again from a finished run
+
+A true fork is not possible on the QEMU cells (above), so the run page has a **Run again** panel. It shows the finished run's input as editable JSON and starts a new, ordinary run of the same agent with it (`POST /api/sessions`, no runtime change). It is not a fork: the new run starts cold, with none of the old run's memory or files, and it uses the agent's live version, which the panel says when that differs from the old run's. It is a real run with the agent's normal permissions. The new run carries no link back to the old one. If a flux-vm-backend cell is ever used for long-running agents, branching can be revisited with the steps below.
+
 ## Recommendation
 
 Do not build this yet. Order of work if it is wanted:
