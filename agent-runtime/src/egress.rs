@@ -3805,6 +3805,45 @@ pub(crate) mod ask_tests {
     }
 
     #[tokio::test]
+    async fn retiring_an_agent_is_refused_while_it_runs_and_audited_once_it_does() {
+        let (p1, _seen) = chat_stub(200).await;
+        let (state, session) = socket_agent(p1, &[], false, "127.0.0.1", None).await;
+        let retire = |name: &str| {
+            crate::app::retire_agent(
+                axum::extract::State(state.clone()),
+                axum::extract::Path(name.to_string()),
+            )
+        };
+        // Unknown agent: not found, nothing written.
+        assert_eq!(
+            retire("nobody").await.unwrap_err().status(),
+            StatusCode::NOT_FOUND
+        );
+        // The agent has a live session: refused, and still deployed.
+        assert!(state.store.count_non_terminal_for_agent("a").await > 0);
+        assert_eq!(
+            retire("a").await.unwrap_err().status(),
+            StatusCode::CONFLICT
+        );
+        assert!(state.store.get_agent("a").await.is_some());
+        // Once the session ends it goes, and the audit trail says so.
+        state
+            .store
+            .update_session(session.id, |s| {
+                s.status = crate::model::SessionStatus::Cancelled
+            })
+            .await
+            .unwrap();
+        assert_eq!(retire("a").await.unwrap(), StatusCode::NO_CONTENT);
+        assert!(state.store.get_agent("a").await.is_none());
+        let rows = state.store.audit.list(None, usize::MAX).await.unwrap();
+        assert_eq!(
+            rows.iter().filter(|r| r.action == "agent.retired").count(),
+            1
+        );
+    }
+
+    #[tokio::test]
     async fn the_budgets_list_shows_each_agents_day_use_and_the_configured_user_limits() {
         let (p1, _seen) = chat_stub(200).await;
         let prices = json!({
