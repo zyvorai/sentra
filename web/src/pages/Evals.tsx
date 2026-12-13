@@ -22,6 +22,8 @@ import { CASES_TEMPLATE, checkLabel, parseCases, summarizeEval } from '../lib/ev
 import { formatUserError } from '../utils/apiError'
 import { toastFailure } from '../utils/toastError'
 import { Notice } from '../components/ui'
+import CompareRuns from './evals/CompareRuns'
+import { completedRuns } from '../lib/evalComparison'
 import SecurityTests from './evals/SecurityTests'
 
 function NewEval({ agents, onCreated }: { agents: AgentRecord[]; onCreated: () => void }) {
@@ -79,6 +81,8 @@ function NewEval({ agents, onCreated }: { agents: AgentRecord[]; onCreated: () =
 
 function EvalCard({ set, runs, isAdmin, onChanged }: { set: EvalSet; runs: EvalRun[]; isAdmin: boolean; onChanged: () => void }) {
   const toast = useToastContext()
+  const [comparing, compare] = useState(false)
+  const complete = completedRuns(runs.filter(run => run.agent === set.agent))
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const s = useMemo(() => summarizeEval(runs), [runs])
@@ -116,7 +120,7 @@ function EvalCard({ set, runs, isAdmin, onChanged }: { set: EvalSet; runs: EvalR
   }
 
   return (
-    <li className="glass-panel sn-card">
+    <li className={comparing ? "glass-panel sn-card ec-open" : "glass-panel sn-card"}>
       <div className="sn-card-head">
         <div>
           <h2 className="sn-card-title">{set.name}</h2>
@@ -153,6 +157,10 @@ function EvalCard({ set, runs, isAdmin, onChanged }: { set: EvalSet; runs: EvalR
             {open ? 'Hide results' : 'Results'}
           </button>
         ) : null}
+        {(complete.length >= 2 || comparing) && <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm"
+          aria-expanded={comparing} onClick={() => compare(!comparing)}>
+          {comparing ? 'Close comparison' : 'Compare runs'}
+        </button>}
         {isAdmin ? (
           <label className="sn-card-sub">
             <input type="checkbox" checked={!!set.nightly} onChange={e => void toggleNightly(e.target.checked)} /> Run nightly
@@ -163,6 +171,7 @@ function EvalCard({ set, runs, isAdmin, onChanged }: { set: EvalSet; runs: EvalR
         </button>
       </div>
 
+      {comparing && <CompareRuns runs={complete} />}
       {open && s.latest ? (
         <ul className="sn-eval-results">
           {s.latest.results.map((r) => (
@@ -260,7 +269,7 @@ export default function Evals() {
           {sets.length === 0 ? (
             <p className="sn-empty">{loaded ? 'No evals yet. Create one to start catching regressions.' : 'Loading…'}</p>
           ) : (
-            <ul className="sn-cards">
+            <ul className="sn-cards eval-cards">
               {sets.map((s) => (
                 <EvalCard key={s.id} set={s} runs={runs.filter((r) => r.eval_id === s.id)} isAdmin={isAdmin} onChanged={() => void load()} />
               ))}
