@@ -22,6 +22,7 @@ import { CASES_TEMPLATE, checkLabel, parseCases, summarizeEval } from '../lib/ev
 import { formatUserError } from '../utils/apiError'
 import { toastFailure } from '../utils/toastError'
 import { Notice } from '../components/ui'
+import SecurityTests from './evals/SecurityTests'
 
 function NewEval({ agents, onCreated }: { agents: AgentRecord[]; onCreated: () => void }) {
   const toast = useToastContext()
@@ -200,6 +201,7 @@ export default function Evals() {
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [tab, setTab] = useState<'evals' | 'security'>('evals')
 
   const load = useCallback(async () => {
     if (!isAdmin) return setLoaded(true)
@@ -236,6 +238,11 @@ export default function Evals() {
         <p className="sn-empty">Evals start real runs that spend model budget, so only administrators can use them.</p>
       ) : (
         <>
+          <div role="tablist" aria-label="Kind of test" className="sn-filters">
+            <button type="button" role="tab" id="tab-evals" aria-selected={tab === 'evals'} aria-controls="panel-evals" className="zf-btn zf-btn-ghost zf-btn-sm" onClick={() => setTab('evals')}>Evals</button>
+            <button type="button" role="tab" id="tab-security" aria-selected={tab === 'security'} aria-controls="panel-security" className="zf-btn zf-btn-ghost zf-btn-sm" onClick={() => setTab('security')}>Security tests</button>
+          </div>
+          {tab === 'security' ? <div role="tabpanel" id="panel-security" aria-labelledby="tab-security"><SecurityTests /></div> : <div role="tabpanel" id="panel-evals" aria-labelledby="tab-evals" className="space-y-5">
           {error ? (
             <Notice tone="error">
               Could not load evals: {error}
@@ -259,6 +266,7 @@ export default function Evals() {
               ))}
             </ul>
           )}
+          </div>}
         </>
       )}
     </div>

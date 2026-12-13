@@ -225,6 +225,13 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         (["agents", name, "shadow"], "POST") if is_agent_name(name) => {
             Some(rule(format!("/v1/agents/{name}/shadow"), Access::Admin))
         }
+        (["agents", name, "redteam"], "POST") if is_agent_name(name) => {
+            Some(rule(format!("/v1/agents/{name}/redteam"), Access::Admin))
+        }
+        (["redteam-runs"], "GET") => Some(rule("/v1/redteam-runs".into(), Access::Admin)),
+        (["redteam-runs", id], "GET") if is_uuid(id) => {
+            Some(rule(format!("/v1/redteam-runs/{id}"), Access::Admin))
+        }
         (["shadow-runs"], "GET") => Some(rule("/v1/shadow-runs".into(), Access::Admin)),
         (["shadow-runs", id], "GET") if is_uuid(id) => {
             Some(rule(format!("/v1/shadow-runs/{id}"), Access::Admin))
@@ -457,6 +464,15 @@ mod tests {
         assert_eq!(shadow.access, Access::Admin);
         assert_eq!(shadow.upstream, "/v1/agents/code-fixer/shadow");
         assert_eq!(get("shadow-runs").unwrap().upstream, "/v1/shadow-runs");
+        let red = classify(&Method::POST, "agents/code-fixer/redteam").unwrap();
+        assert_eq!(red.access, Access::Admin);
+        assert_eq!(red.upstream, "/v1/agents/code-fixer/redteam");
+        assert_eq!(get("redteam-runs").unwrap().upstream, "/v1/redteam-runs");
+        assert_eq!(
+            get(&format!("redteam-runs/{ID}")).unwrap().access,
+            Access::Admin
+        );
+        assert!(get("agents/code-fixer/redteam").is_none());
         assert_eq!(
             get(&format!("shadow-runs/{ID}")).unwrap().access,
             Access::Admin

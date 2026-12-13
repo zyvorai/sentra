@@ -79,6 +79,7 @@ pub struct Store {
     pub feedback: crate::feedback::FeedbackStore,
     /// Replays of past inputs against another agent version.
     pub shadow: crate::shadow::ShadowStore,
+    pub redteam: crate::redteam::RedStore,
 }
 
 impl Store {
@@ -99,8 +100,10 @@ impl Store {
         let halt = crate::halt::HaltStore::open(&root).await?;
         let feedback = crate::feedback::FeedbackStore::open(&root).await?;
         let shadow = crate::shadow::ShadowStore::open(&root).await?;
+        let redteam = crate::redteam::RedStore::open(&root).await?;
         let store = Self {
             shadow,
+            redteam,
             feedback,
             halt,
             audit,

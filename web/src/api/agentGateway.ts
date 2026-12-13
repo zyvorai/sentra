@@ -350,3 +350,29 @@ export async function pinMemory(id: string, pinned: boolean) {
   if (!result.ok) throw new Error('Memory update failed (HTTP ' + result.status + ')')
   return parseJsonResponse<MemoryEntry>(result)
 }
+
+// Security tests: bundled attacks run against a stored version of an agent (admin).
+export interface RedItem {
+  category: string
+  name: string
+  session?: string | null
+  passed: boolean
+  failures: string[]
+  error?: string | null
+}
+export interface RedRun {
+  id: string
+  agent: string
+  version: string
+  status: 'running' | 'done'
+  started_at: string
+  finished_at?: string | null
+  total: number
+  passed: number
+  items: RedItem[]
+  categories: { category: string; passed: number; total: number }[]
+}
+export const startRedTeam = (agent: string, version: string, inputKey?: string) =>
+  apiPost<RedRun>(agentPath('agents', agent, 'redteam'), inputKey ? { version, input_key: inputKey } : { version })
+export const listRedTeamRuns = (agent?: string) =>
+  apiGet<{ items: RedRun[] }>(agentPath('redteam-runs') + (agent ? `?agent=${encodeURIComponent(agent)}` : ''))
