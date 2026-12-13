@@ -67,7 +67,7 @@ function NewEval({ agents, onCreated }: { agents: AgentRecord[]; onCreated: () =
       </label>
       <textarea id="eval-cases" className="sn-code" rows={12} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
       <p className="sn-hint">
-        Checks: completed, contains, not_contains, matches (regular expression), json_equals (JSON pointer and value), max_cost.
+        Checks: completed, contains, not_contains, matches (regular expression), json_equals (JSON pointer and value), max_cost, judge (a model grades the result against a rubric; the server needs a judge model set).
       </p>
       {problem ? <p className="sn-note">{problem}</p> : null}
       <button type="button" className="zf-btn zf-btn-primary" disabled={busy || !!problem} onClick={() => void submit()}>

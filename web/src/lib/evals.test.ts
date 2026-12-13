@@ -70,6 +70,8 @@ describe('parseCases', () => {
 describe('checkLabel', () => {
   it('reads as a sentence', () => {
     expect(checkLabel({ kind: 'max_cost', usd: 0.5 })).toBe('Costs at most 0.5')
+    expect(checkLabel({ kind: 'judge', rubric: 'is polite' })).toBe('Judged against “is polite” (at least 70%)')
+    expect(checkLabel({ kind: 'judge', rubric: 'r', threshold: 0.9 })).toBe('Judged against “r” (at least 90%)')
     expect(checkLabel({ kind: 'json_equals', pointer: '', value: 1 })).toBe('(whole result) equals 1')
   })
 })

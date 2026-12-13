@@ -199,6 +199,7 @@ export type EvalCheck =
   | { kind: 'matches'; pattern: string }
   | { kind: 'json_equals'; pointer: string; value: unknown }
   | { kind: 'max_cost'; usd: number }
+  | { kind: 'judge'; rubric: string; threshold?: number }
 
 export interface EvalCase {
   name: string

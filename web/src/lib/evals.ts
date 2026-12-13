@@ -56,6 +56,8 @@ export function checkLabel(c: EvalCheck): string {
       return `${c.pointer || '(whole result)'} equals ${JSON.stringify(c.value)}`
     case 'max_cost':
       return `Costs at most ${c.usd}`
+    case 'judge':
+      return `Judged against “${c.rubric}” (at least ${Math.round((c.threshold ?? 0.7) * 100)}%)`
   }
 }
 
@@ -71,7 +73,7 @@ export const CASES_TEMPLATE = JSON.stringify(
   2,
 )
 
-const KINDS = ['completed', 'contains', 'not_contains', 'matches', 'json_equals', 'max_cost']
+const KINDS = ['completed', 'contains', 'not_contains', 'matches', 'json_equals', 'max_cost', 'judge']
 
 /** Parse the cases a person typed, with a message that says which case is wrong. */
 export function parseCases(text: string): { cases: EvalCase[] } | { error: string } {

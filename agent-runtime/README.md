@@ -161,6 +161,19 @@ Approval only lifts the allowlist check. DNS pinning, the private-network gate, 
 | `ZYVOR_AGENT_SENTINEL_TIMEOUT_SECS` | Per-review timeout, default 15. |
 | `ZYVOR_AGENT_SENTINEL_CAN_ALLOW` | `1` lets an `allow` verdict release a single request. |
 
+### Eval judge
+
+A `judge` eval check (`{"kind":"judge","rubric":"...","threshold":0.7}`) has a model grade the run's final result against the rubric; it passes at the threshold or above. It is off until a grader is set:
+
+| Variable | Meaning |
+|---|---|
+| `ZYVOR_AGENT_JUDGE_URL` | OpenAI-compatible base URL; `/chat/completions` is appended. |
+| `ZYVOR_AGENT_JUDGE_MODEL` | Model name. Required when the URL is set. |
+| `ZYVOR_AGENT_JUDGE_API_KEY` | Optional bearer token. |
+| `ZYVOR_AGENT_JUDGE_TIMEOUT_SECS` | Per-grade timeout, default 30. |
+
+The judge sees only the rubric and the answer (cut to 8,000 characters), and is told the answer is untrusted. A missing grader, an error, a grade outside 0 to 1 or an unparseable answer fails the check with the reason; it never passes by default. One eval run makes at most 100 judge calls. Judge calls go straight to the configured endpoint, not through the agent's egress.
+
 The reviewer's authority is deliberately narrow, because the request it reads is written by a possibly injected agent. `deny` refuses the request with 403 and no human is asked. `escalate`, and any error, timeout, unparseable answer, or missing configuration, opens the normal `egress` approval with the reviewer's note in `planned_action.sentinel`. `allow` is treated as `escalate` unless `ZYVOR_AGENT_SENTINEL_CAN_ALLOW=1`, and even then it releases one request and never creates a session grant. Allow and deny verdicts are journaled as `sentinel.egress`. The private-network gate and DNS pinning still apply afterwards.
 
 Changing `egress_mode` or the timeout changes the agent's version, like any manifest change; manifests that leave both at their defaults keep their existing version ids.
