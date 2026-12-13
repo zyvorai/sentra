@@ -886,7 +886,7 @@ async fn get_agent(
 
 /// `DELETE /v1/agents/{name}`: retire an agent. It starts no new sessions afterwards; its versions, past runs and
 /// audit stay. Refused while any of its sessions is still running, so nothing is cut off underneath someone.
-async fn retire_agent(
+pub(crate) async fn retire_agent(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> ApiResult<StatusCode> {
