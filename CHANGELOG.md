@@ -4,6 +4,7 @@
 
 ### Added
 
+- **A2A messages can carry structured data.** A `message/send` may include one `data` part (a JSON object up to 16 KB) next to its text; the agent receives it as `input.data` beside `input.task`, and a message may be data only. File parts, a second data part, a data part that is not an object, or one over the limit are refused. Before, any non-text part was refused with `-32005`, which made agent-to-agent calls with structured input impossible.
 - **A sandbox that cannot reach the egress broker says so.** At start the runtime tries a TCP connection to the broker from inside the guest (twice, 3 s each). If both fail it journals a `sandbox.broker_unreachable` session event naming the address (and a failed audit row, so the run's trace shows it as a step) and logs a warning, so a later model call that fails with a bare "fetch failed" has its cause next to it. It never fails the session: an agent that makes no brokered call still runs. On a lab host with a flaky sandbox network it matched the failing sessions exactly (1 of 8, the one that failed).- **Check the eval judge without an eval run.** `GET /v1/judge` (admin) reports whether a grader is set up (model, host, key present or not, temperature, daily cap; never the key). `POST /v1/judge/test` (admin) grades one fixed sample and returns the score, reported tokens and latency; it counts against the daily cap and is journaled as `judge.call`. Both go through the gateway as admin routes.
 
 ### Fixed

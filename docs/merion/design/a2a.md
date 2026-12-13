@@ -15,7 +15,7 @@ Through the gateway, the card is a read route and the JSON-RPC endpoint is **adm
 
 | Method | What it does |
 |---|---|
-| `message/send` | Starts a session. Input is `{"task": <text>, "a2a": {"message_id", "context_id"}}`. Returns a task at once (`submitted`); it does not wait. The `messageId` makes a retry the same session (request id `a2a-<messageId>`). |
+| `message/send` | Starts a session. Input is `{"task": <text>, "data": <object>, "a2a": {"message_id", "context_id"}}`; `data` is present only when the message has a `data` part (one JSON object, at most 16 KB; text parts are joined into `task`, and a message may be data only). Returns a task at once (`submitted`); it does not wait. The `messageId` makes a retry the same session (request id `a2a-<messageId>`). |
 | `tasks/get` | The task: state, and on completion the final result as one text artifact. |
 | `tasks/cancel` | Cancels a running task (`-32002` if it already ended). |
 
@@ -27,7 +27,7 @@ A task is visible only through the agent it was started on, and only if it was s
 
 ## Not built
 
-- Streaming (`message/stream`), push notifications, `tasks/resubscribe`, `message/send` carrying an answer to an `input-required` task (the wait is for a person in Sentra), file or data parts (refused with `-32005`).
+- Streaming (`message/stream`), push notifications, `tasks/resubscribe`, `message/send` carrying an answer to an `input-required` task (the wait is for a person in Sentra), file parts and more than one data part (a file part is refused with `-32005`).
 - Per-user ownership of tasks: all callers share the admin gate.
 - A client helper: an agent calls another over A2A with ordinary brokered HTTP to `/v1/a2a/{name}` (egress allowlist, approvals and audit apply as for any request). List the peer's host in `identity_hosts` and the broker adds the caller's identity token ([agent-identity.md](agent-identity.md)). The runtime does not run the call or parse the card for the agent.
 - The only end-to-end check so far is unit tests: no real FluxVM session was started over A2A.

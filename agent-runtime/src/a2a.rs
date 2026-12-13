@@ -30,6 +30,8 @@ use uuid::Uuid;
 
 const PROTOCOL: &str = "0.3.0";
 const MAX_TEXT: usize = 100_000;
+/// The largest `data` part, as serialized JSON.
+const MAX_DATA: usize = 16_384;
 
 // JSON-RPC and A2A error codes.
 const PARSE_ERROR: i64 = -32700;
@@ -173,8 +175,10 @@ fn err(id: &Value, code: i64, message: impl Into<String>) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message.into()}})
 }
 
-/// The text of a message, or why it cannot be used: only `role: user` with text parts.
-fn message_text(msg: &Value) -> Result<String, (i64, String)> {
+/// What a message carries: its text (text parts joined by a newline) and at most one JSON object (a `data` part).
+/// Only `role: user`. A file part, a second data part or a data part that is not an object up to `MAX_DATA` bytes is
+/// refused; a message may be data only.
+fn message_content(msg: &Value) -> Result<(String, Option<Value>), (i64, String)> {
     if msg.get("role").and_then(Value::as_str) != Some("user") {
         return Err((INVALID_PARAMS, "message.role must be \"user\"".into()));
     }
@@ -187,29 +191,50 @@ fn message_text(msg: &Value) -> Result<String, (i64, String)> {
             "message.parts must be a non-empty list".into(),
         ))?;
     let mut text = String::new();
+    let mut data: Option<Value> = None;
     for p in parts {
-        if p.get("kind").and_then(Value::as_str) != Some("text") {
-            return Err((
-                CONTENT_TYPE_UNSUPPORTED,
-                "only text parts are supported".into(),
-            ));
+        match p.get("kind").and_then(Value::as_str) {
+            Some("text") => {
+                let t = p
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .ok_or((INVALID_PARAMS, "a text part needs a string text".into()))?;
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(t);
+            }
+            Some("data") => {
+                let d = p
+                    .get("data")
+                    .filter(|d| d.is_object())
+                    .ok_or((INVALID_PARAMS, "a data part needs a JSON object".into()))?;
+                if data.is_some() {
+                    return Err((INVALID_PARAMS, "at most one data part is supported".into()));
+                }
+                if d.to_string().len() > MAX_DATA {
+                    return Err((
+                        INVALID_PARAMS,
+                        format!("a data part may be at most {MAX_DATA} bytes"),
+                    ));
+                }
+                data = Some(d.clone());
+            }
+            _ => {
+                return Err((
+                    CONTENT_TYPE_UNSUPPORTED,
+                    "only text and data parts are supported".into(),
+                ));
+            }
         }
-        let t = p
-            .get("text")
-            .and_then(Value::as_str)
-            .ok_or((INVALID_PARAMS, "a text part needs a string text".into()))?;
-        if !text.is_empty() {
-            text.push('\n');
-        }
-        text.push_str(t);
     }
-    if text.trim().is_empty() || text.chars().count() > MAX_TEXT {
+    if text.chars().count() > MAX_TEXT || (text.trim().is_empty() && data.is_none()) {
         return Err((
             INVALID_PARAMS,
-            format!("the message must be 1 to {MAX_TEXT} characters"),
+            format!("the message must have 1 to {MAX_TEXT} characters of text or a data part"),
         ));
     }
-    Ok(text)
+    Ok((text, data))
 }
 
 fn plain_id(v: &str) -> bool {
@@ -238,11 +263,26 @@ async fn find_task(
         .ok_or((TASK_NOT_FOUND, "task not found".into()))
 }
 
+/// The session input: the text as `task`, the data part (if any) as `data`, and the A2A ids.
+fn input_for(
+    text: &str,
+    data: Option<Value>,
+    message_id: &str,
+    context_id: &Option<String>,
+) -> Value {
+    let mut input =
+        json!({"task": text, "a2a": {"message_id": message_id, "context_id": context_id}});
+    if let Some(d) = data {
+        input["data"] = d;
+    }
+    input
+}
+
 async fn send(state: &Arc<AppState>, agent: &str, params: &Value) -> Result<Value, (i64, String)> {
     let msg = params
         .get("message")
         .ok_or((INVALID_PARAMS, "message is required".into()))?;
-    let text = message_text(msg)?;
+    let (text, data) = message_content(msg)?;
     let message_id = msg
         .get("messageId")
         .and_then(Value::as_str)
@@ -258,7 +298,7 @@ async fn send(state: &Arc<AppState>, agent: &str, params: &Value) -> Result<Valu
     };
     let req = CreateSessionRequest {
         agent: agent.to_string(),
-        input: json!({"task": text, "a2a": {"message_id": message_id, "context_id": context_id}}),
+        input: input_for(&text, data, message_id, &context_id),
         ttl_seconds: None,
         request_id: Some(format!("a2a-{message_id}")),
         start_policy: Default::default(),
@@ -412,10 +452,47 @@ mod tests {
     }
 
     #[test]
+    fn a_data_part_is_one_bounded_object_and_reaches_the_input() {
+        let (text, data) = message_content(&json!({"role": "user", "parts": [
+            {"kind": "text", "text": "summarize"}, {"kind": "data", "data": {"rows": [1, 2], "id": "x"}}]}))
+        .unwrap();
+        assert_eq!(text, "summarize");
+        let input = input_for(&text, data, "m1", &None);
+        assert_eq!(input["task"], "summarize");
+        assert_eq!(input["data"]["rows"], json!([1, 2]));
+        assert_eq!(input["a2a"]["message_id"], "m1");
+        // Without a data part there is no `data` key at all.
+        assert!(input_for("x", None, "m1", &None).get("data").is_none());
+        // A message may be data only.
+        assert!(message_content(
+            &json!({"role": "user", "parts": [{"kind": "data", "data": {"a": 1}}]})
+        )
+        .is_ok());
+        let bad = |v: Value| message_content(&v).unwrap_err().0;
+        // Not an object, two of them, or too big.
+        assert_eq!(
+            bad(json!({"role": "user", "parts": [{"kind": "data", "data": [1]}]})),
+            INVALID_PARAMS
+        );
+        assert_eq!(
+            bad(
+                json!({"role": "user", "parts": [{"kind": "data", "data": {"a": 1}}, {"kind": "data", "data": {"b": 2}}]})
+            ),
+            INVALID_PARAMS
+        );
+        assert_eq!(
+            bad(
+                json!({"role": "user", "parts": [{"kind": "data", "data": {"a": "x".repeat(MAX_DATA)}}]})
+            ),
+            INVALID_PARAMS
+        );
+    }
+
+    #[test]
     fn only_user_text_messages_are_accepted() {
         let good = json!({"role": "user", "parts": [{"kind": "text", "text": "a"}, {"kind": "text", "text": "b"}]});
-        assert_eq!(message_text(&good).unwrap(), "a\nb");
-        let bad = |v: Value| message_text(&v).unwrap_err().0;
+        assert_eq!(message_content(&good).unwrap(), ("a\nb".to_string(), None));
+        let bad = |v: Value| message_content(&v).unwrap_err().0;
         assert_eq!(
             bad(json!({"role": "agent", "parts": [{"kind": "text", "text": "a"}]})),
             INVALID_PARAMS
