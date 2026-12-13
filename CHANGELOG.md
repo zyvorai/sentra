@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- **Run webhook events survive a restart.** A `run.finished` event used to live only in memory, so a restart or a receiver outage lost it. Each event is now spooled to `<state dir>/run-webhook-spool/`, retried every minute and at start, and removed when the receiver accepts it (dropped after 24 hours). Delivery is at least once; dedupe on `session_id`.
 - **A policy update no longer drops an agent's path and size limits.** Applying a policy used to reset every egress rule's `path_prefixes` and `max_body_bytes`, so a limit set at deploy silently disappeared. Policy entries now carry both (`allow[].path_prefixes`, `allow[].max_body_bytes`), and removing or loosening one counts as widening access, so it needs `X-Merion-Policy-Ack-Risk: 1` like a dropped method list.
 
 ### Added
