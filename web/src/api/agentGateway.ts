@@ -61,6 +61,7 @@ export interface Thread {
 }
 
 export interface ThreadMessage {
+  thread_id?: string
   id: string
   seq: number
   role: 'user' | 'assistant' | 'system'
@@ -173,7 +174,10 @@ export async function patchGoal(id: string, body: { status?: string; autorun?: b
 
 // Threads
 export const listThreads = () => apiGet<{ items: Thread[] }>(agentPath('threads'))
-export const threadMessages = (id: string) => apiGet<{ items: ThreadMessage[] }>(agentPath('threads', id, 'messages'))
+export const threadMessages = (id: string, page?: { after: number; limit: number }) => {
+  const query = page ? '?after=' + page.after + '&limit=' + page.limit : ''
+  return apiGet<{ items: ThreadMessage[] }>(agentPath('threads', id, 'messages') + query)
+}
 export const deleteThread = (id: string) => apiDelete(agentPath('threads', id))
 
 // Memory
