@@ -100,6 +100,14 @@ fn spend(inp: &Inputs, entries: &[&AuditEntry], agent_of: &BTreeMap<uuid::Uuid, 
             total += c;
         }
     }
+    let judge: Vec<_> = entries
+        .iter()
+        .filter(|e| e.action == "judge.call")
+        .collect();
+    let judge_ok = judge
+        .iter()
+        .filter(|e| e.phase == AuditPhase::Performed)
+        .count();
     let table = |m: BTreeMap<String, (u64, f64)>| -> Value {
         m.into_iter()
             .map(|(k, (calls, cost))| (k, json!({ "calls": calls, "cost": cost })))
@@ -117,6 +125,13 @@ fn spend(inp: &Inputs, entries: &[&AuditEntry], agent_of: &BTreeMap<uuid::Uuid, 
         "currency": inp.prices.map(|p| p.currency.clone()),
         "by_model": table(by_model),
         "by_agent": table(by_agent),
+        "judge": {
+            "calls": judge_ok,
+            "failed_calls": judge.len() - judge_ok,
+            "prompt_tokens": judge.iter().map(|e| n(e, "prompt_tokens")).sum::<u64>(),
+            "completion_tokens": judge.iter().map(|e| n(e, "completion_tokens")).sum::<u64>(),
+            "note": "eval grader calls, outside the agents' budgets; counted here, never priced",
+        },
         "note": "cost covers only calls on a model with a price whose reply reported tokens; the rest are counted as unpriced",
     })
 }

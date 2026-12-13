@@ -308,8 +308,33 @@ pub async fn grade_judges(
         let detail = if *calls >= crate::eval_judge::MAX_CALLS_PER_RUN {
             Some("this run reached its judge call limit".to_string())
         } else if let Some(cfg) = &state.config.judge {
+            if !crate::eval_judge::take_daily(cfg.max_per_day) {
+                out.passed = false;
+                out.detail = Some(format!(
+                    "the judge reached its limit of {} calls in 24 hours (ZYVOR_AGENT_JUDGE_MAX_CALLS_PER_DAY)",
+                    cfg.max_per_day
+                ));
+                continue;
+            }
             *calls += 1;
-            match crate::eval_judge::grade(&state.egress_http, cfg, rubric, answer).await {
+            let graded = crate::eval_judge::grade(&state.egress_http, cfg, rubric, answer).await;
+            let (phase, detail) = match &graded {
+                Ok(g) => (
+                    crate::audit::AuditPhase::Performed,
+                    json!({"model": cfg.model, "case": case.name,
+                           "prompt_tokens": g.prompt_tokens, "completion_tokens": g.completion_tokens}),
+                ),
+                Err(_) => (
+                    crate::audit::AuditPhase::Failed,
+                    json!({"model": cfg.model, "case": case.name}),
+                ),
+            };
+            let _ = state
+                .store
+                .audit
+                .append(None, phase, "judge.call", Some(cfg.model.clone()), detail)
+                .await;
+            match graded {
                 Ok(g) if g.score >= *threshold => {
                     out.passed = true;
                     out.detail = None;
@@ -940,5 +965,46 @@ mod gate_tests {
             .as_deref()
             .unwrap()
             .contains("limit"));
+    }
+
+    #[tokio::test]
+    async fn a_judge_call_is_journaled_with_its_tokens_and_no_text() {
+        use axum::{routing::post, Json, Router};
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(|| async {
+                Json(
+                    json!({"choices": [{"message": {"content": "{\"score\":1,\"reason\":\"ok\"}"}}],
+                            "usage": {"prompt_tokens": 40, "completion_tokens": 7}}),
+                )
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let mut state = crate::goals::tests::test_state().await;
+        Arc::get_mut(&mut state).unwrap().config.judge = Some(crate::eval_judge::JudgeConfig {
+            url: format!("http://{addr}/v1"),
+            model: "grader".into(),
+            api_key: None,
+            timeout: Duration::from_secs(5),
+            max_per_day: 0,
+        });
+        let case = judge_case();
+        let result = json!("hello");
+        let o = Outcome {
+            status: SessionStatus::Completed,
+            result: &result,
+            cost: 0.0,
+        };
+        let mut scored = score_case(&case, Uuid::new_v4(), &o);
+        let mut calls = 0;
+        grade_judges(&state, &case, &mut scored, "secret answer", &mut calls).await;
+        assert!(scored.passed, "{:?}", scored.checks[0].detail);
+        let rows = state.store.audit.list(None, usize::MAX).await.unwrap();
+        let row = rows.iter().find(|r| r.action == "judge.call").unwrap();
+        assert_eq!(row.detail["prompt_tokens"], 40);
+        assert_eq!(row.detail["completion_tokens"], 7);
+        assert!(!row.detail.to_string().contains("secret answer"));
     }
 }
