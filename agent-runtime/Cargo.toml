@@ -1,6 +1,6 @@
 [package]
 name = "sentra-agent-runtime"
-version = "0.5.2"
+version = "0.5.3"
 edition = "2021"
 license = "LicenseRef-Zyvor-Production-2.0"
 description = "Durable TypeScript agent sessions backed by Zyvor FluxVM sandboxes"

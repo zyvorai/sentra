@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.3 - 2026-12-13
+
 ### Added
 
 - **A2A messages can carry structured data.** A `message/send` may include one `data` part (a JSON object up to 16 KB) next to its text; the agent receives it as `input.data` beside `input.task`, and a message may be data only. File parts, a second data part, a data part that is not an object, or one over the limit are refused. Before, any non-text part was refused with `-32005`, which made agent-to-agent calls with structured input impossible.
