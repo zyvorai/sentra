@@ -74,8 +74,8 @@ its network; nothing in Merion sends a prompt anywhere the vault does not allow.
 ## Claude (Anthropic)
 
 Anthropic serves an OpenAI-compatible endpoint, so Claude works as a model socket and as the eval judge. Checked against Anthropic's
-[OpenAI SDK compatibility page](https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk); **not run from Sentra**, because no key
-has been put on a host yet.
+[OpenAI SDK compatibility page](https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk); run on a lab host on 2026-12-13: the judge self-test (`POST /v1/judge/test`) and a model-socket call through the egress broker both reached `claude-haiku-5-5` and
+were journaled with token counts. Not run: inside a real agent session (that needs a FluxVM sandbox), streaming, tool use, or any model but Haiku 5.5.
 
 ```json
 {
@@ -104,6 +104,8 @@ Things that differ from other OpenAI-compatible providers:
   file inputs are not available through this endpoint. Anthropic describes the layer as meant for trying models, not as a long-term production path; the native
   Messages API (through `ctx.fetch`) has the full feature set.
 - The reply's `usage` fields are filled in, so spend is counted and priced as for any other endpoint once the model is in the price file.
+
+The live check is a test you can run yourself, with a key in the environment: `ANTHROPIC_API_KEY=... cargo test -p sentra-agent-runtime live_claude -- --ignored`. It sends one tiny request through the broker with a vault credential and checks the journal row and that the key is not in it.
 
 ## Honest limits
 

@@ -7,7 +7,7 @@
 | Workspace version | 0.5.2 |
 | Web package version | 0.5.2 |
 | React version | 19.3.1 |
-| Rough web route matches | 445 |
+| Rough web route matches | 446 |
 | App.tsx path= count | 143 |
 
 Canonical facts for README/architecture prose:
