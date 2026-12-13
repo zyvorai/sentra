@@ -1,23 +1,22 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Check, Play, Plus, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Plus } from 'lucide-react'
 import {
-  acceptGoalPlan,
-  advanceGoal,
   createGoal,
   listGoals,
-  planGoal,
-  rejectGoalPlan,
   type Goal,
 } from '../api/agentGateway'
 import { useToastContext } from '../contexts/ToastContext'
 import { ago } from '../lib/agentOverview'
-import { PHASE_LABEL, goalPhase, stepProgress } from '../lib/goals'
+import { PHASE_LABEL, goalMatches, goalPhase, stepProgress } from '../lib/goals'
 import { formatUserError } from '../utils/apiError'
 import { toastFailure } from '../utils/toastError'
 import { Notice } from '../components/ui'
+
+import GoalControls from './GoalControls'
+import { listAgents } from '../api/agents'
 
 export default function Goals() {
   const toast = useToastContext()
@@ -27,27 +26,40 @@ export default function Goals() {
   const [title, setTitle] = useState('')
   const [agent, setAgent] = useState('')
 
+  const [description, describe] = useState('')
+  const [query, search] = useState('')
+  const [filter, select] = useState('')
+  const [agents, suggest] = useState<string[]>([])
+  const generation = useRef(0)
+  const visible = goals?.filter(g => goalMatches(g, query, filter))
+
   const load = useCallback(async () => {
+    const request = ++generation.current
     try {
-      setGoals((await listGoals()).items)
+      const response = await listGoals()
+      if (request !== generation.current) return
+      setGoals(response.items)
       setError(null)
     } catch (e) {
-      setError(formatUserError(e))
+      if (request === generation.current) setError(formatUserError(e))
     }
   }, [])
 
   useEffect(() => {
+    void listAgents().then(r => suggest(r.items.map(a => a.name))).catch(() => suggest([]))
     void load()
+    const timer = setInterval(() => { if (!document.hidden) void load() }, 15000)
+    return () => clearInterval(timer)
   }, [load])
 
   const act = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(true)
     try {
       await fn()
-      await load()
     } catch (e) {
       toastFailure(toast, label, e)
     } finally {
+      await load()
       setBusy(false)
     }
   }
@@ -56,7 +68,10 @@ export default function Goals() {
     e.preventDefault()
     if (!title.trim() || !agent.trim()) return
     void act('Could not create the goal', async () => {
-      await createGoal({ title: title.trim(), agent: agent.trim() })
+      await createGoal({ title: title.trim(), agent: agent.trim(), description: description.trim() })
+      describe('')
+      search('')
+      select('')
       setTitle('')
     })
   }
@@ -73,11 +88,15 @@ export default function Goals() {
       <form className="glass-panel p-6 sn-goal-form" onSubmit={add}>
         <label>
           <span className="sn-section">What should get done</span>
-          <input className="input-field text-sm" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Reconcile March invoices" />
+          <input className="input-field text-sm" disabled={busy} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Reconcile March invoices" />
         </label>
         <label>
           <span className="sn-section">Agent</span>
-          <input className="input-field text-sm" value={agent} onChange={(e) => setAgent(e.target.value)} placeholder="invoice-check" />
+          <input className="input-field text-sm" disabled={busy} list="goal-agents" value={agent} onChange={(e) => setAgent(e.target.value)} placeholder="invoice-check" />
+        </label>
+        <datalist id="goal-agents">{agents.map(a => <option key={a} value={a} />)}</datalist>
+        <label className="gc-description">Instructions and success criteria
+          <textarea disabled={busy} className="sn-input" rows={2} value={description} onChange={e => describe(e.target.value)} />
         </label>
         <button type="submit" className="zf-btn zf-btn-primary" disabled={busy || !title.trim() || !agent.trim()}>
           <Plus className="w-4 h-4" aria-hidden /> Add goal
@@ -87,7 +106,18 @@ export default function Goals() {
       <section className="space-y-3">
         {goals === null ? <p className="sn-empty">Loading…</p> : null}
         {goals?.length === 0 ? <p className="sn-empty">No goals yet.</p> : null}
-        {goals?.map((g) => {
+        {!!goals?.length && <div className="gc-filters">
+          <input type="search" className="sn-input" aria-label="Search goals" placeholder="Search goals, agents and steps" value={query} onChange={e => search(e.target.value)} />
+          <select className="sn-input" aria-label="Goal phase" value={filter} onChange={e => select(e.target.value)}>
+            <option value="">All phases ({goals.length})</option>
+            {Object.entries(PHASE_LABEL).map(([key,label]) => <option key={key} value={key}>
+              {label} ({goals.filter(g => goalPhase(g) === key).length})
+            </option>)}
+          </select>
+          <button className="zf-btn" disabled={busy} onClick={() => void load()}>Refresh</button>
+        </div>}
+        {!!goals?.length && !visible?.length && <p>No matching goals.</p>}
+        {visible?.map((g) => {
           const phase = goalPhase(g)
           return (
             <article key={g.id} className="glass-panel p-6 sn-goal">
@@ -99,38 +129,7 @@ export default function Goals() {
                   {g.updated_at ? ` · ${ago(g.updated_at)}` : ''}
                 </span>
               </div>
-              {g.plan.length > 0 ? (
-                <ol className="sn-goal-plan">
-                  {g.plan.map((s, i) => (
-                    <li key={s.id ?? i}>
-                      {s.title}
-                      {s.status ? <span className="sn-row-meta"> · {s.status}</span> : null}
-                    </li>
-                  ))}
-                </ol>
-              ) : null}
-              <div className="sn-goal-actions">
-                {phase === 'needs-plan' ? (
-                  <button type="button" className="zf-btn zf-btn-sm" disabled={busy} onClick={() => void act('Could not ask for a plan', () => planGoal(g.id))}>
-                    Ask for a plan
-                  </button>
-                ) : null}
-                {phase === 'plan-review' ? (
-                  <>
-                    <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" disabled={busy} onClick={() => void act('Could not reject the plan', () => rejectGoalPlan(g.id))}>
-                      <X className="w-4 h-4" aria-hidden /> Reject plan
-                    </button>
-                    <button type="button" className="zf-btn zf-btn-primary zf-btn-sm" disabled={busy} onClick={() => void act('Could not accept the plan', () => acceptGoalPlan(g.id))}>
-                      <Check className="w-4 h-4" aria-hidden /> Approve plan
-                    </button>
-                  </>
-                ) : null}
-                {phase === 'running' ? (
-                  <button type="button" className="zf-btn zf-btn-sm" disabled={busy} onClick={() => void act('Could not advance the goal', () => advanceGoal(g.id))}>
-                    <Play className="w-4 h-4" aria-hidden /> Run next step
-                  </button>
-                ) : null}
-              </div>
+              <GoalControls goal={g} busy={busy} act={act} />
             </article>
           )
         })}
