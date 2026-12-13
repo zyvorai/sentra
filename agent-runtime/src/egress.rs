@@ -3805,6 +3805,35 @@ pub(crate) mod ask_tests {
     }
 
     #[tokio::test]
+    async fn the_budgets_list_shows_each_agents_day_use_and_the_configured_user_limits() {
+        let (p1, _seen) = chat_stub(200).await;
+        let prices = json!({
+            "currency": "USD",
+            "budgets": {"a": {"max_calls_per_day": 4}},
+            "user_budgets": {"ana": {"max_cost_per_day": 2.5}}
+        });
+        let (state, session) = socket_agent(p1, &[], false, "127.0.0.1", Some(prices)).await;
+        chat(&state, &session, p1).await.unwrap();
+        let axum::Json(v) = crate::model_call::budgets(axum::extract::State(state.clone()))
+            .await
+            .unwrap();
+        assert_eq!(v["configured"], true);
+        assert_eq!(v["agents"][0]["agent"], "a");
+        assert_eq!(v["agents"][0]["own_budget"], true);
+        assert_eq!(v["agents"][0]["scopes"][0]["calls"]["used"], 1, "{v}");
+        assert_eq!(v["agents"][0]["scopes"][0]["calls"]["max"], 4);
+        assert_eq!(v["users"][0]["user"], "ana");
+        assert_eq!(v["users"][0]["limits"]["max_cost_per_day"], 2.5);
+        assert_eq!(v["users"][0]["limits"]["warn_at"], 0.8);
+        // With no prices file there is nothing to list, and it says so.
+        let (state, _) = socket_agent(p1, &[], false, "127.0.0.1", None).await;
+        let axum::Json(none) = crate::model_call::budgets(axum::extract::State(state))
+            .await
+            .unwrap();
+        assert_eq!(none["configured"], false);
+    }
+
+    #[tokio::test]
     async fn the_budget_status_shows_what_is_used_and_agrees_with_the_refusal() {
         let (p1, _seen) = chat_stub(200).await;
         let prices = json!({"budgets": {"a": {"max_calls_per_day": 3, "run": {"max_calls": 2}}}});

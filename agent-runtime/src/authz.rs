@@ -789,6 +789,7 @@ mod tests {
             "/v1/triggers",
             "/v1/model-grants",
             "/v1/model-usage",
+            "/v1/model-budgets",
             "/v1/judge",
             "/v1/vault/status",
             "/v1/skills",

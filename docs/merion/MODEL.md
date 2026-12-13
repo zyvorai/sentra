@@ -103,6 +103,7 @@ A pack may add `"fallback_chain": "main"` to its `model` block. The name refers 
 - The pack's instruction, caps and framing apply to every endpoint. The journal records each attempt (`model.call` with
   `target_index`, `latency_ms`, and `prompt_tokens`/`completion_tokens` when the provider reports them) and a `model.failover`
   row naming the endpoint that answered. Never the text or the key.
+- `GET /v1/model-budgets` (operator only, read-only) lists each registered agent that has a budget with its rolling 24-hour calls and cost against every cap (the figures a refusal uses), and the people's allowances as configured. Budgets are still edited in the prices file; `configured: false` means there is none.
 - `GET /v1/model-usage` (operator only) sums the journal per endpoint: calls, failures, tokens, average latency, and how many
   calls reported no tokens (`tokens_unreported`). It has no cost figure; Merion does not guess prices.
 

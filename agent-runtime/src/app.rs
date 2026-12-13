@@ -555,6 +555,7 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         )
         .route("/v1/whoami", get(whoami))
         .route("/v1/model-usage", get(crate::model_call::usage))
+        .route("/v1/model-budgets", get(crate::model_call::budgets))
         .route("/v1/judge", get(crate::eval_judge::status))
         .route("/v1/judge/test", post(crate::eval_judge::self_test))
         .route("/v1/model-grants", get(crate::model_call::list_grants))
