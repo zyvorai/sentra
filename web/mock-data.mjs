@@ -668,6 +668,8 @@ export function mockBody(path) {
     if (m) { const a = AGENTS.find((x) => x.name === m[1]); if (!a) return { live: '', items: [] }
       return { live: a.version, items: [a, { ...a, version: '9f8e7d6c5b4a', created_at: ago(3600 * 30) }, { ...a, version: '0a1b2c3d4e5f', created_at: ago(86400 * 6) }] } } }
   if (p === '/agents') return { items: AGENTS }
+  m = p.match(/^\/agents\/([^/]+)$/)
+  if (m) return AGENTS.find((x) => x.name === m[1]) ?? AGENTS[0]
   if (p === '/skills') return { items: SKILLS }
   if (p === '/agent/shadow-runs') return { items: [] }
   if (p === '/agent/redteam-runs') return { items: [] }

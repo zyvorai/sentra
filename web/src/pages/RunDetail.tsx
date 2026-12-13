@@ -11,6 +11,7 @@ import { formatUserError } from '../utils/apiError'
 import { Notice } from '../components/ui'
 import { useAuth } from '../contexts/AuthContext'
 import RunFeedback from './RunFeedback'
+import RerunPanel from './RerunPanel'
 
 const KIND_LABEL: Record<TraceStep['kind'], string> = {
   model: 'Model',
@@ -157,6 +158,8 @@ export default function RunDetail() {
               </p>
             ) : null}
           </section>
+
+          {!live ? <RerunPanel key={session.id} session={session} /> : null}
 
           {!live ? <RunFeedback sessionId={session.id} agent={session.agent} status={session.status} admin={user?.role === 'admin'} /> : null}
         </>
