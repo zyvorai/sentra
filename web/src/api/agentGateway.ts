@@ -375,5 +375,9 @@ export interface RedRun {
 }
 export const startRedTeam = (agent: string, version: string, inputKey?: string) =>
   apiPost<RedRun>(agentPath('agents', agent, 'redteam'), inputKey ? { version, input_key: inputKey } : { version })
+export interface RedSchedule { agent: string; input_key: string; last_run?: string | null }
+export const getRedTeamSchedule = () => apiGet<{ items: RedSchedule[] }>(agentPath('redteam-schedule'))
+export const setRedTeamSchedule = (agent: string, enabled: boolean, inputKey?: string) =>
+  apiPut<{ agent: string; enabled: boolean }>(agentPath('agents', agent, 'redteam-schedule'), inputKey ? { enabled, input_key: inputKey } : { enabled })
 export const listRedTeamRuns = (agent?: string) =>
   apiGet<{ items: RedRun[] }>(agentPath('redteam-runs') + (agent ? `?agent=${encodeURIComponent(agent)}` : ''))

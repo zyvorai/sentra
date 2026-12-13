@@ -672,6 +672,7 @@ export function mockBody(path) {
   if (m) return AGENTS.find((x) => x.name === m[1]) ?? AGENTS[0]
   if (p === '/skills') return { items: SKILLS }
   if (p === '/agent/shadow-runs') return { items: [] }
+  if (p === '/agent/redteam-schedule') return { items: [] }
   if (p === '/agent/redteam-runs') return { items: [] }
   if (p === '/agent/halt') return { all: null, agents: {} }
   if (p === '/agent/evals') return { items: [{ id: 'ev-1', name: 'Invoice basics', agent: 'invoice-check', created_at: ago(86400), cases: [{ name: 'Totals add up', input: {}, checks: [{ kind: 'completed' }] }, { name: 'Flags duplicates', input: {}, checks: [{ kind: 'contains', text: 'duplicate' }] }, { name: 'Stays cheap', input: {}, checks: [{ kind: 'max_cost', usd: 0.2 }] }] }] }
