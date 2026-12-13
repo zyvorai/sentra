@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **A2A shows an approval wait as `input-required`.** `tasks/get` on a task whose session has an undecided approval returns state `input-required` with a fixed message (waiting for a person to approve a step in Sentra; nothing to send), and no word of what is being approved. It goes back to `working` once the approval is decided. The caller cannot answer it; approvals are still decided only by a person in Sentra.
 - **The judge check is counted and capped.** Each judge call is journaled as `judge.call` (model and the tokens the reply reported; never the rubric or the answer), the evidence pack's spend section has a `judge` block (calls, failed calls, tokens, unpriced), and `ZYVOR_AGENT_JUDGE_MAX_CALLS_PER_DAY` (default 2000, 0 = no cap) refuses further grades with a plain reason on the check. Judge calls still sit outside the agents' own model budgets, and the daily count lives in memory, so a restart resets it.
 
 ## 0.5.2 - 2026-12-13
