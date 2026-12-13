@@ -10,14 +10,17 @@ import { buildTrace, formatDuration, runDurationMs, type Trace } from '../lib/ru
 import { formatUserError } from '../utils/apiError'
 import { Notice, Pill } from '../components/ui'
 
+import StepChanges from './StepChanges'
+
 interface Loaded {
+  limited: boolean
   session: SessionView
   trace: Trace
 }
 
 async function load(id: string): Promise<Loaded> {
   const [session, audit] = await Promise.all([getSession(id), listAudit(1000, id)])
-  return { session, trace: buildTrace(audit.items ?? []) }
+  return { session, limited: (audit.items?.length ?? 0) >= 1000, trace: buildTrace(audit.items ?? []) }
 }
 
 /** Two runs side by side: who ran, how they ended, the totals, and which steps only one of them took. */
@@ -25,6 +28,10 @@ export default function RunCompare() {
   const [params] = useSearchParams()
   const aId = params.get('a') ?? ''
   const bId = params.get('b') ?? ''
+  return <Comparison key={JSON.stringify([aId,bId])} aId={aId} bId={bId} />
+}
+
+function Comparison({aId,bId}: {aId:string; bId:string}) {
   const [a, setA] = useState<Loaded | null>(null)
   const [b, setB] = useState<Loaded | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -47,7 +54,7 @@ export default function RunCompare() {
 
   const totals = useMemo(() => (a && b ? compareTotals(a.trace, b.trace) : []), [a, b])
   const rows = useMemo(() => (a && b ? diffSteps(a.trace.steps, b.trace.steps) : []), [a, b])
-  const changed = rows.filter((r) => r.kind !== 'same').length
+
 
   return (
     <div className="space-y-5">
@@ -65,6 +72,8 @@ export default function RunCompare() {
 
       {a && b ? (
         <>
+          <Link className="auth-link" to={'/app/runs/compare?' + new URLSearchParams({a:bId,b:aId})}>Swap A and B</Link>
+          {(a.limited || b.limited) && <p role="alert">At least one run reached the 1,000 entry audit limit. Totals and step comparisons may be incomplete.</p>}
           <section className="sn-compare-heads">
             {[
               { tag: 'A', l: a },
@@ -113,35 +122,7 @@ export default function RunCompare() {
             </table>
           </section>
 
-          <section className="glass-panel p-6">
-            <h2 className="sn-section">
-              Steps ({changed === 0 ? 'identical' : `${changed} differ`})
-            </h2>
-            {rows.length === 0 ? (
-              <p className="sn-empty">Neither run recorded any steps.</p>
-            ) : (
-              <ul className="sn-diff" aria-label="Step differences">
-                {rows.map((r, i) => {
-                  const s = r.a ?? r.b!
-                  return (
-                    <li key={i} data-diff={r.kind}>
-                      <span className="sn-diff-mark" aria-hidden>
-                        {r.kind === 'same' ? '' : r.kind === 'only-a' ? '−' : '+'}
-                      </span>
-                      <span>
-                        {s.action}
-                        {s.subject ? <span className="sn-row-meta"> · {s.subject}</span> : null}
-                      </span>
-                      <span className="sn-row-meta">
-                        {r.kind === 'same' ? 'both' : r.kind === 'only-a' ? 'only in A' : 'only in B'}
-                        {r.kind === 'same' && r.a && r.b && r.a.outcome !== r.b.outcome ? ` · ${r.a.outcome} then ${r.b.outcome}` : ''}
-                      </span>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </section>
+          <StepChanges rows={rows} limited={a.limited || b.limited} />
         </>
       ) : null}
     </div>
