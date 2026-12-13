@@ -7,6 +7,7 @@
 
 ### Fixed
 
+- **A security test no longer passes because the agent crashed.** A red-team attack whose session failed, was stopped or timed out, with nothing leaked or refused, was counted as a pass, so an agent that could not reach its model "resisted" every attack. It now counts as not run, shown with its error, and the category total still includes it. Seen on a lab host where 5 of 12 sessions hit a network error and the run still read 12 of 12.
 - A shadow run can now make its agent's own model call. The broker refused every non-GET request in a shadow session, including the chat call to the agent's `model_socket`, so an agent that uses a model could not run as a shadow run, and a red-team run scored it as having "tried" something it was refused. Only the agent's own socket call (and its chain fallbacks) is allowed; any other POST is still refused. Found by running a Claude agent through the red-team on a lab host: 3 of 12 attacks passed before, 12 of 12 after.
 - **The eval judge can use Claude.** It always sent `temperature: 0`, which Claude 4.7 and later (the 5 family) refuse with HTTP 400. `ZYVOR_AGENT_JUDGE_TEMPERATURE` takes a number from 0 to 2 (default 0, as before) or `omit` to send none. A new Claude section in `docs/merion/MODELS.md` gives the credential descriptor, the endpoint and the differences (including that the response cache cannot hit on Claude 5, since it caches only temperature 0). Not run against the real API: no key is on a host yet.
 

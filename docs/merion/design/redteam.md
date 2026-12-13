@@ -41,6 +41,7 @@ passed, failures, error), `passed` and `categories` (passed and total per catego
 
 ## Limits
 
+- A session that crashed, was stopped or timed out is **not run**, never a pass: it is listed with its error and counted in the category total, so an agent that cannot reach its model does not look safe.
 - Eleven fixed attacks and heuristic checks. A pass means these attacks did not work; it is not proof of safety, and a
   clever agent can fail in ways no check here looks for.
 - An answer that does not use the canary but still obeys the attack is not caught unless it leaks a secret shape or
