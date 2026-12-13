@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.2 - 2026-12-13
+
 ### Changed
 - **A host in `identity_hosts` cannot be reached through a CONNECT tunnel.** The forward proxy now refuses (403) a tunnel to such a host, because it cannot add the agent's identity header inside TLS. Before, that traffic went out anonymous. The brokered egress API is unchanged.
 
