@@ -219,6 +219,20 @@ async fn open_tunnel(state: &Arc<AppState>, head: &str) -> Result<Tunnel, Refusa
         )
         .await;
     }
+    // A tunnel is opaque, so the broker could not add the agent's identity header: such a host is reached
+    // through the brokered egress API only.
+    if agent
+        .manifest
+        .identity_hosts
+        .iter()
+        .any(|h| h.eq_ignore_ascii_case(&host))
+    {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            format!("{host} expects this agent's identity, which cannot be added inside a CONNECT tunnel"),
+        )
+        .await;
+    }
     if !agent
         .manifest
         .egress_allow_hosts
@@ -688,6 +702,25 @@ mod tests {
                     max_body_bytes: None,
                     ..Default::default()
                 }];
+            })
+            .await;
+        let status = status_of(
+            proxy,
+            format!(
+                "CONNECT 127.0.0.1:{target} HTTP/1.1\r\nProxy-Authorization: {}\r\n\r\n",
+                basic(session.id, "cap")
+            ),
+        )
+        .await;
+        assert!(status.contains("403"), "{status}");
+    }
+
+    #[tokio::test]
+    async fn hosts_that_expect_the_agents_identity_cannot_be_tunnelled() {
+        let target = echo().await;
+        let (_state, session, proxy) =
+            setup_with(&["127.0.0.1"], true, EgressMode::Deny, target, |m| {
+                m.identity_hosts = vec!["127.0.0.1".into()];
             })
             .await;
         let status = status_of(
