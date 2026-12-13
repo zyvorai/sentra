@@ -619,6 +619,14 @@ pub fn public_router(state: Arc<AppState>) -> Router {
             post(crate::shadow::start_shadow),
         )
         .route(
+            "/v1/agents/{name}/identity-token",
+            post(crate::identity::issue_token),
+        )
+        .route(
+            "/v1/agents/{name}/identity-key",
+            get(crate::identity::identity_key),
+        )
+        .route(
             "/v1/agents/{name}/redteam",
             post(crate::redteam::start_redteam),
         )
@@ -6024,6 +6032,73 @@ mod tests {
             .await
             .unwrap();
         assert!(rows.iter().any(|r| r.action == "merion.recording.export"));
+    }
+
+    #[tokio::test]
+    async fn an_agent_identity_token_needs_the_key_a_sane_request_and_a_running_agent() {
+        use crate::identity::{identity_key, issue_token, TokenRequest};
+        let fake = FakeFlux::default();
+        let url = start_fake_flux(fake.clone()).await;
+        let mut state = crate::goals::tests::test_state_with_fluxvm(&url).await;
+        let session = session_with_manifest(&state, json!({})).await;
+        let req = |aud: &str, ttl: Option<u64>| {
+            Json(TokenRequest {
+                audience: aud.into(),
+                ttl_seconds: ttl,
+            })
+        };
+        let name = session.agent.clone();
+        let off = issue_token(State(state.clone()), Path(name.clone()), req("b", None)).await;
+        assert_eq!(off.unwrap_err().status, StatusCode::NOT_FOUND);
+
+        Arc::get_mut(&mut state).unwrap().config.recording_key = Some([5u8; 32]);
+        for (aud, ttl) in [("", None), ("b", Some(0)), ("b", Some(901))] {
+            let e = issue_token(State(state.clone()), Path(name.clone()), req(aud, ttl)).await;
+            assert_eq!(e.unwrap_err().status, StatusCode::BAD_REQUEST);
+        }
+        let missing = issue_token(State(state.clone()), Path("nope".into()), req("b", None)).await;
+        assert_eq!(missing.unwrap_err().status, StatusCode::NOT_FOUND);
+
+        let Json(out) = issue_token(
+            State(state.clone()),
+            Path(name.clone()),
+            req("https://b", Some(60)),
+        )
+        .await
+        .unwrap();
+        let Json(key) = identity_key(State(state.clone()), Path(name.clone()))
+            .await
+            .unwrap();
+        let pk: [u8; 32] = hex::decode(key["public_key"].as_str().unwrap())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let claims = crate::identity::verify(
+            out["token"].as_str().unwrap(),
+            &pk,
+            "https://b",
+            Utc::now().timestamp(),
+        )
+        .unwrap();
+        assert_eq!(claims["agent"], name.as_str());
+        let rows = state.store.audit.list(None, usize::MAX).await.unwrap();
+        let row = rows
+            .iter()
+            .find(|r| r.action == "identity.issue")
+            .expect("an identity.issue row");
+        assert!(!row
+            .detail
+            .to_string()
+            .contains(out["token"].as_str().unwrap()));
+
+        state
+            .store
+            .halt
+            .pause_agent(&name, "test".into())
+            .await
+            .unwrap();
+        let stopped = issue_token(State(state.clone()), Path(name), req("b", None)).await;
+        assert_eq!(stopped.unwrap_err().status, StatusCode::CONFLICT);
     }
 
     #[tokio::test]

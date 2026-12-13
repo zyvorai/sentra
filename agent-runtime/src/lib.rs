@@ -52,6 +52,7 @@ pub mod goals;
 pub mod guard;
 pub mod guardrails;
 pub mod halt;
+pub mod identity;
 pub mod l7;
 pub mod mcp;
 pub mod mcp_gateway;

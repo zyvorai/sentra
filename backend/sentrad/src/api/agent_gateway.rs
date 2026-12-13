@@ -225,6 +225,15 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         (["agents", name, "shadow"], "POST") if is_agent_name(name) => {
             Some(rule(format!("/v1/agents/{name}/shadow"), Access::Admin))
         }
+        // A token makes the agent speak for itself to others: minting is admin. The public key is for checking.
+        (["agents", name, "identity-token"], "POST") if is_agent_name(name) => Some(rule(
+            format!("/v1/agents/{name}/identity-token"),
+            Access::Admin,
+        )),
+        (["agents", name, "identity-key"], "GET") if is_agent_name(name) => Some(rule(
+            format!("/v1/agents/{name}/identity-key"),
+            Access::Read,
+        )),
         (["agents", name, "redteam"], "POST") if is_agent_name(name) => {
             Some(rule(format!("/v1/agents/{name}/redteam"), Access::Admin))
         }
@@ -468,6 +477,13 @@ mod tests {
         assert_eq!(red.access, Access::Admin);
         assert_eq!(red.upstream, "/v1/agents/code-fixer/redteam");
         assert_eq!(get("redteam-runs").unwrap().upstream, "/v1/redteam-runs");
+        let tok = classify(&Method::POST, "agents/code-fixer/identity-token").unwrap();
+        assert_eq!(tok.access, Access::Admin);
+        assert_eq!(tok.upstream, "/v1/agents/code-fixer/identity-token");
+        let key = get("agents/code-fixer/identity-key").unwrap();
+        assert_eq!(key.access, Access::Read);
+        assert!(classify(&Method::POST, "agents/code-fixer/identity-key").is_none());
+        assert!(get("agents/code-fixer/identity-token").is_none());
         assert_eq!(
             get(&format!("redteam-runs/{ID}")).unwrap().access,
             Access::Admin
