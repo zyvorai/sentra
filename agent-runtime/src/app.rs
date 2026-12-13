@@ -6218,6 +6218,37 @@ mod tests {
         assert_eq!(got["result"]["contextId"], "ctx-1");
         assert_eq!(got["result"]["id"], id.to_string());
         assert!(got["result"].get("artifacts").is_none());
+        // An undecided approval shows as input-required, with no detail of what is being approved.
+        let mut approval = ApprovalRecord {
+            id: Uuid::new_v4(),
+            session_id: id,
+            kind: ApprovalKind::Custom,
+            subject: Some("https://secret.example/path".into()),
+            planned_action: None,
+            prompt: "delete the production database".into(),
+            status: ApprovalStatus::Pending,
+            comment: None,
+            created_at: Utc::now(),
+            decided_at: None,
+            source_seq: None,
+            grant_scope: None,
+            preview: None,
+            broker_held: false,
+            apply_error: None,
+            decided_by: None,
+        };
+        state.store.save_approval(approval.clone()).await.unwrap();
+        let waiting = a2a(&state, "a", get(id)).await;
+        assert_eq!(waiting["result"]["status"]["state"], "input-required");
+        let said = waiting["result"]["status"]["message"].to_string();
+        assert!(said.contains("approve a step"));
+        assert!(!said.contains("secret.example") && !said.contains("production database"));
+        approval.status = ApprovalStatus::Denied;
+        state.store.save_approval(approval).await.unwrap();
+        assert_eq!(
+            a2a(&state, "a", get(id)).await["result"]["status"]["state"],
+            "working"
+        );
         // Another agent's endpoint does not see it.
         let other = session_with_manifest(&state, json!({})).await;
         assert_ne!(other.id, id);

@@ -106,19 +106,41 @@ pub fn task_state(status: SessionStatus) -> &'static str {
     }
 }
 
+/// True when the session has an approval no one has decided yet.
+async fn has_pending_approval(state: &AppState, id: Uuid) -> bool {
+    state
+        .store
+        .list_approvals()
+        .await
+        .iter()
+        .any(|a| a.session_id == id && a.status == crate::model::ApprovalStatus::Pending)
+}
+
 fn text_message(role: &str, text: &str) -> Value {
     json!({"kind": "message", "role": role, "messageId": Uuid::new_v4(), "parts": [{"kind": "text", "text": text}]})
 }
 
 /// The A2A task for a session; `result` is its final result once it has one.
-pub fn task_of(session: &SessionRecord, result: Option<&Value>) -> Value {
+pub fn task_of(session: &SessionRecord, result: Option<&Value>, waiting: bool) -> Value {
     let context = session
         .input
         .pointer("/a2a/context_id")
         .and_then(Value::as_str)
         .map_or_else(|| session.id.to_string(), str::to_string);
-    let mut status =
-        json!({"state": task_state(session.status), "timestamp": session.updated_at.to_rfc3339()});
+    // A person has to decide an approval in Sentra; the caller cannot answer it, and the message says so.
+    let waiting = waiting && !session.status.is_terminal();
+    let state = if waiting {
+        "input-required"
+    } else {
+        task_state(session.status)
+    };
+    let mut status = json!({"state": state, "timestamp": session.updated_at.to_rfc3339()});
+    if waiting {
+        status["message"] = text_message(
+            "agent",
+            "waiting for a person to approve a step in Sentra; there is nothing to send here",
+        );
+    }
     if matches!(
         session.status,
         SessionStatus::Failed | SessionStatus::Expired
@@ -247,7 +269,7 @@ async fn send(state: &Arc<AppState>, agent: &str, params: &Value) -> Result<Valu
         Ok((_, Json(view))) => {
             let record = state.store.get_session(view.id).await;
             match record {
-                Some(r) => Ok(task_of(&r, None)),
+                Some(r) => Ok(task_of(&r, None, false)),
                 None => Err((INTERNAL, "the task was not stored".into())),
             }
         }
@@ -295,7 +317,8 @@ pub(crate) async fn rpc(
                 } else {
                     None
                 };
-                Ok(task_of(&s, result.as_ref()))
+                let waiting = has_pending_approval(&state, s.id).await;
+                Ok(task_of(&s, result.as_ref(), waiting))
             }
             Err(e) => Err(e),
         },
@@ -305,7 +328,7 @@ pub(crate) async fn rpc(
             }
             Ok(s) => match cancel_session(State(state.clone()), Path(s.id)).await {
                 Ok(_) => match state.store.get_session(s.id).await {
-                    Some(after) => Ok(task_of(&after, None)),
+                    Some(after) => Ok(task_of(&after, None, false)),
                     None => Err((INTERNAL, "the task disappeared".into())),
                 },
                 Err(e) => Err((NOT_CANCELABLE, e.message().to_string())),
