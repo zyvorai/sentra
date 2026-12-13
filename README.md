@@ -63,8 +63,9 @@
 | **Registry** | Agents and versions, each with its reach (sealed, scoped or wide) and per-version results; make any version live or roll back, held back by the eval gate when it regresses |
 | **Tools, Triggers, Memory** | Tool servers and skills agents may use, what starts them (schedules, webhooks) and what they remember |
 | **Evals** | Run an agent against known cases; flag regressions between versions |
+| **Security tests** (a tab on Evals) | Attack an agent version with bundled prompt-injection and exfiltration attempts on shadow runs (no writes), score each category, run nightly and alert when one works |
 | **Usage and budgets** | Spend per agent and model against the limits you set |
-| **Governance** | Agent audit and infrastructure audit, access control, and which model endpoints agents may send text to (revocable) |
+| **Governance** | Agent audit and infrastructure audit, access control, which model endpoints agents may send text to (revocable), and signed evidence packs with a printable readable copy |
 | **Infrastructure** | VMs, networks, storage, backups and monitoring: the platform underneath |
 
 <p align="center">

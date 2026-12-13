@@ -114,6 +114,22 @@ When the CLI prints `ZYVOR_APPROVAL <question>`, the runtime opens an operator a
 - `list_executions`
 - `chat_with_agent` creates a session, or steers one when `session_id` is set
 
+## Newer controls (each one is off until set)
+
+Details are in the design notes under `docs/merion/design/`; all of these are unit-tested against stubs and have not been run against a real model provider.
+
+| Control | How to turn it on | Note |
+|---|---|---|
+| Response cache | `model_socket.cache_secs` in the manifest, or `ZYVOR_AGENT_MODEL_CACHE_SECS` | Exact match only, temperature 0, no tool messages ([model gateway](../docs/merion/design/model-gateway.md)) |
+| LLM-judge eval check | `ZYVOR_AGENT_JUDGE_URL` and `ZYVOR_AGENT_JUDGE_MODEL` | An eval case with `{"kind":"judge","rubric":...}` |
+| Loop breaker | `sequence.max_repeats` (2 or more) | Pauses a session that repeats a request and gets the same answer ([sequence policy](../docs/merion/design/sequence-policy.md)) |
+| MCP tool pinning | automatic | Tool definitions are hashed and scanned; a changed one is refused until an admin re-approves ([MCP gateway](../docs/merion/design/mcp-gateway.md)) |
+| Agent identity token | `ZYVOR_AGENT_RECORDING_KEY`; `identity_hosts` in the manifest | `POST /v1/agents/{name}/identity-token`; sent as `X-Sentra-Agent-Identity` to the listed hosts ([agent identity](../docs/merion/design/agent-identity.md)) |
+| A2A server | `ZYVOR_AGENT_A2A_URL` | Agent card and JSON-RPC `message/send`, `tasks/get`, `tasks/cancel` ([A2A](../docs/merion/design/a2a.md)) |
+| Security tests | `POST /v1/agents/{name}/redteam`; nightly with `PUT .../redteam-schedule` | Eleven bundled attacks on shadow sessions; a working attack is journaled and sent to `ZYVOR_AGENT_APPROVAL_WEBHOOK` ([security tests](../docs/merion/design/redteam.md)) |
+| Evidence packs | `ZYVOR_AGENT_RECORDING_KEY`; on a schedule with `ZYVOR_AGENT_EVIDENCE_DIR` | Signed JSON; the console can also print a readable copy ([session recording](../docs/merion/design/session-recording.md)) |
+| GenAI trace attributes | the existing OTLP export | `chat <model>` and `execute_tool <tool>` spans ([OTLP export](../docs/merion/design/otlp-export.md)) |
+
 ## Fabric-managed inference (Phase 6)
 
 Agents can call a Fabric `InferenceEndpoint` Maglev VIP without an external

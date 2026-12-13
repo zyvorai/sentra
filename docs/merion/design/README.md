@@ -27,6 +27,9 @@ build, and the decisions only you can make, with my recommendation for each. Not
 | [On behalf of](on-behalf-of.md) | Can the journal tell a person's delegated action from the agent's own, and can a token be asked for one service? |
 | [Model budgets](model-budgets.md) | Can an operator cap an agent's model calls and cost per day, per run and per goal, failing closed? |
 | [Run webhooks](run-webhooks.md) | Can a run's end reach another system as a signed event that carries no content? |
+| [Agent identity](agent-identity.md) | Can an agent prove which agent and version it is to another service, with a token that expires in minutes? |
+| [A2A server](a2a.md) | Can other agents and tools call a Sentra agent over the A2A protocol, with the same approvals and audit as any session? |
+| [Security tests](redteam.md) | Can an agent version be attacked with a bundled set of prompt-injection and exfiltration attempts, on shadow sessions that cannot write, and the result be scored and alerted on? |
 | [UX pass](ux-pass.md) | What shared motion, focus and heading rules do the console and the site follow? |
 | [UX plan](ux-plan.md) | What comes after the shared pass to make the console and site feel like apple.com, in order, and how we will know? |
 
