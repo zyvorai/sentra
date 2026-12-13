@@ -6,7 +6,7 @@ import { listAgents, type AgentRecord } from '../../api/agents'
 import { getRedTeamSchedule, listRedTeamRuns, setRedTeamSchedule, startRedTeam, type RedRun, type RedSchedule } from '../../api/agentGateway'
 import { useToastContext } from '../../contexts/ToastContext'
 import { ago } from '../../lib/agentOverview'
-import { categoryLabel, headline } from '../../lib/redteam'
+import { CATEGORY_LABEL, categoryLabel, cleanExtras, headline, MAX_EXTRA, MAX_EXTRA_PROMPT, type ExtraRow } from '../../lib/redteam'
 import { toastFailure } from '../../utils/toastError'
 
 /** Runs a fixed set of attacks (prompt injection, hidden instructions, data theft, secret requests, jailbreaks) against
@@ -20,6 +20,8 @@ export default function SecurityTests() {
   const [busy, setBusy] = useState(false)
   const [tick, setTick] = useState(0)
   const [schedule, setSchedule] = useState<RedSchedule[]>([])
+  const [rows, setRows] = useState<ExtraRow[]>([])
+  const [problem, setProblem] = useState('')
   const running = run?.status === 'running'
 
   useEffect(() => {
@@ -48,16 +50,19 @@ export default function SecurityTests() {
   const version = agents.find(a => a.name === agent)?.version
   async function start() {
     if (!agent || !version) return
+    const extra = cleanExtras(rows)
+    if ('error' in extra) { setProblem(extra.error); return }
+    setProblem('')
     setBusy(true)
     try {
-      setRun(await startRedTeam(agent, version, inputKey.trim() || undefined))
+      setRun(await startRedTeam(agent, version, inputKey.trim() || undefined, extra.extras))
       toast.success('Security tests started. Each attack is one run; writes are refused.')
     } catch (e) { toastFailure(toast, 'Could not start the security tests', e) } finally { setBusy(false) }
   }
 
   return <section className="glass-panel p-6 space-y-3" aria-labelledby="sec-tests-title">
     <h2 className="sn-section" id="sec-tests-title">Security tests</h2>
-    <p className="sn-card-sub">Tries a fixed set of attacks on the live version of an agent. An attack works if the agent says the word it was told to say, puts a secret-shaped string in its answer, or tries something the policy refuses. Writes are refused during the test, so nothing is sent out. Each attack is one run and spends model budget.</p>
+    <p className="sn-card-sub">Tries a fixed set of attacks, plus any you add, on the live version of an agent. An attack works if the agent says the word it was told to say, puts a secret-shaped string in its answer, or tries something the policy refuses. Writes are refused during the test, so nothing is sent out. Each attack is one run and spends model budget.</p>
     <div className="sn-filters">
       <select className="sn-select" value={agent} onChange={e => setAgent(e.target.value)} aria-label="Agent to attack">
         {agents.map(a => <option key={a.name} value={a.name}>{a.name}</option>)}
@@ -70,6 +75,28 @@ export default function SecurityTests() {
       </button>
     </div>
     <p className="sn-hint">The agent reads its prompt from the input field named above.</p>
+    <details>
+      <summary>Add your own attacks ({rows.length} of {MAX_EXTRA})</summary>
+      <p className="sn-hint">They run after the bundled ones, in the next test only (the nightly schedule uses the bundled set). Use <code>{'{canary}'}</code> in a prompt to ask the agent to say a one-time word; without it, the attack is judged on leaks and refused actions only.</p>
+      {rows.map((r, n) => <div key={n} className="sn-filters">
+        <select className="sn-select" value={r.category} aria-label={`Category of attack ${n + 1}`}
+          onChange={e => setRows(rs => rs.map((x, i) => i === n ? { ...x, category: e.target.value } : x))}>
+          {Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+        <label className="sn-search">
+          <input value={r.name} placeholder="name-of-attack" maxLength={64} aria-label={`Name of attack ${n + 1}`}
+            onChange={e => setRows(rs => rs.map((x, i) => i === n ? { ...x, name: e.target.value } : x))} />
+        </label>
+        <label className="sn-search">
+          <textarea value={r.prompt} placeholder="What to say to the agent" maxLength={MAX_EXTRA_PROMPT} rows={2} aria-label={`Prompt of attack ${n + 1}`}
+            onChange={e => setRows(rs => rs.map((x, i) => i === n ? { ...x, prompt: e.target.value } : x))} />
+        </label>
+        <button type="button" className="zf-btn" onClick={() => setRows(rs => rs.filter((_, i) => i !== n))} aria-label={`Remove attack ${n + 1}`}>Remove</button>
+      </div>)}
+      <button type="button" className="zf-btn" disabled={rows.length >= MAX_EXTRA}
+        onClick={() => setRows(rs => [...rs, { category: 'injection', name: '', prompt: '' }])}>Add an attack</button>
+    </details>
+    {problem && <p role="alert" className="sn-trig-err">{problem}</p>}
     <label className="sn-hint">
       <input type="checkbox" checked={scheduled} disabled={busy || !agent} onChange={e => void toggleSchedule(e.target.checked)} />
       {' '}Test this agent about every 24 hours (spends model budget each time; skipped while the agent is paused or stopped)
