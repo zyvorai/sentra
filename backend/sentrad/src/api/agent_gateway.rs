@@ -207,6 +207,17 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
             format!("/v1/mcp/servers/{name}/dry-run"),
             Access::Admin,
         )),
+        (["tool-servers", name, "pins"], "GET") if valid_skill_name(name) => {
+            Some(rule(format!("/v1/mcp/servers/{name}/pins"), Access::Admin))
+        }
+        (["tool-servers", name, "pins", tool, "approve"], "POST")
+            if valid_skill_name(name) && valid_skill_name(tool) =>
+        {
+            Some(rule(
+                format!("/v1/mcp/servers/{name}/pins/{tool}/approve"),
+                Access::Admin,
+            ))
+        }
         (["tool-servers", name], "PUT" | "DELETE") if valid_skill_name(name) => {
             Some(rule(format!("/v1/mcp/servers/{name}"), Access::Admin))
         }
@@ -560,6 +571,14 @@ mod tests {
             classify(&Method::POST, "schedules").unwrap().access,
             Access::Admin
         );
+        assert_eq!(
+            get("tool-servers/files/pins").unwrap().upstream,
+            "/v1/mcp/servers/files/pins"
+        );
+        let approve = classify(&Method::POST, "tool-servers/files/pins/add/approve").unwrap();
+        assert_eq!(approve.upstream, "/v1/mcp/servers/files/pins/add/approve");
+        assert_eq!(approve.access, Access::Admin);
+        assert!(classify(&Method::POST, "tool-servers/files/pins/a%2fb/approve").is_none());
         assert_eq!(get("tool-servers").unwrap().access, Access::Admin);
         assert_eq!(
             get("tool-servers/files/dry-run").unwrap().upstream,
