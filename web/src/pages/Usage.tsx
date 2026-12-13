@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { useEffect, useMemo, useState } from 'react'
-import { getModelUsage, getUsage, type UsageView } from '../api/agentGateway'
-import { BatchPlanner, ModelReview } from './UsagePlanning'
+import { getModelBudgets, getModelUsage, getUsage, type ModelBudgets, type UsageView } from '../api/agentGateway'
+import { BatchPlanner, BudgetCaps, ModelReview } from './UsagePlanning'
 import { usageGauges } from '../lib/governance'
 import { useAuth } from '../contexts/AuthContext'
 import { formatUserError } from '../utils/apiError'
@@ -17,6 +17,7 @@ export default function Usage() {
 function UsageDashboard({ isAdmin }: { isAdmin: boolean }) {
   const [usage, setUsage] = useState<UsageView | null>(null)
   const [spend, setSpend] = useState<{ raw: Record<string, unknown>; fetchedAt: string } | null>(null)
+  const [caps, setCaps] = useState<ModelBudgets | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [modelError, setModelError] = useState<string | null>(null)
 
@@ -43,7 +44,12 @@ function UsageDashboard({ isAdmin }: { isAdmin: boolean }) {
         setSpend(null)
         setModelError(formatUserError(e))
       })
-      await Promise.all([personal, models])
+      const budgets = isAdmin && getModelBudgets().then(value => {
+        if (active) setCaps(value)
+      }).catch(() => {
+        if (active) setCaps(null)
+      })
+      await Promise.all([personal, models, budgets])
       if (active) timer = setTimeout(load, 15000)
     }
     void load()
@@ -92,6 +98,7 @@ function UsageDashboard({ isAdmin }: { isAdmin: boolean }) {
 
       {usage && <BatchPlanner view={usage} />}
       {isAdmin && modelError && <Notice tone="error">Could not load model activity. {modelError}</Notice>}
+      {isAdmin && caps?.configured && <BudgetCaps view={caps} />}
       {isAdmin && spend && <ModelReview {...spend} />}
     </div>
   )

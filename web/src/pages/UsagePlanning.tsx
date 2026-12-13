@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { useMemo, useState } from 'react'
-import type { UsageView } from '../api/agentGateway'
+import type { ModelBudgets, UsageView } from '../api/agentGateway'
 import { judgeUsage, spendRows } from '../lib/governance'
 import { capacity, groups, priced, rate, report, selectModels, sorts, successful, summarize } from '../lib/usagePlan'
 import '../styles/usagePlanning.css'
@@ -101,5 +101,26 @@ export function ModelReview({ raw, fetchedAt }: { raw: Record<string, unknown>; 
       <button className="zf-btn zf-btn-sm" onClick={download}>Download filtered JSON</button>
       <p>The report includes endpoint and model names. Review before sharing.</p>
     </>}
+  </section>
+}
+
+export function BudgetCaps({ view }: { view: ModelBudgets }) {
+  const unit = view.currency ? ' ' + view.currency : ''
+  const cap = (used: number, max: number | null, money = false) =>
+    max === null ? '—' : `${money ? amount(used) : used} of ${money ? amount(max) : max}`
+  return <section className="glass-panel up-panel">
+    <h2 className="sn-section">Agent budgets · last 24 hours</h2>
+    <p>Each agent with a model budget and how much of every cap it has used. Budgets are set in the prices file.</p>
+    {!view.agents.length ? <p>No registered agent has a budget.</p> : <div className="sn-table-wrap" tabIndex={0} role="region" aria-label="Agent budgets">
+      <table className="sn-table">
+        <thead><tr>{['Agent', 'Cap', 'Calls', 'Cost' + unit, 'Used', 'State'].map(t => <th key={t}>{t}</th>)}</tr></thead>
+        <tbody>{view.agents.flatMap(a => a.scopes.map(s => <tr key={a.agent + s.scope}>
+          <td>{a.agent}{!a.own_budget && ' (default)'}</td><td>{s.scope}</td>
+          <td>{cap(s.calls.used, s.calls.max)}</td><td>{cap(s.cost.used, s.cost.max, true)}</td>
+          <td>{Math.round(s.fraction * 100)}%</td><td>{s.reached ? 'Reached' : s.warn ? 'Near the cap' : 'Within'}</td>
+        </tr>))}</tbody>
+      </table>
+    </div>}
+    {!!view.users.length && <p>Per-person allowances: {view.users.map(u => u.user).join(', ')}.</p>}
   </section>
 }

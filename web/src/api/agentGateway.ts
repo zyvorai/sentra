@@ -204,6 +204,22 @@ export const deleteToolServer = (name: string) => apiDelete(agentPath('tool-serv
 export const getUsage = (since?: string) =>
   apiGet<UsageView>(since ? `${agentPath('usage')}?since=${encodeURIComponent(since)}` : agentPath('usage'))
 export const getModelUsage = () => apiGet<Record<string, unknown>>(agentPath('model-usage'))
+/** One cap's use over the rolling day, from `/model-budgets`. */
+export interface BudgetScope {
+  scope: string
+  calls: { used: number; max: number | null }
+  cost: { used: number; max: number | null; currency: string }
+  fraction: number
+  reached: boolean
+  warn: boolean
+}
+export interface ModelBudgets {
+  configured: boolean
+  currency?: string
+  agents: { agent: string; own_budget: boolean; scopes: BudgetScope[] }[]
+  users: { user: string; limits: { max_calls_per_day: number | null; max_cost_per_day: number | null; warn_at: number } }[]
+}
+export const getModelBudgets = () => apiGet<ModelBudgets>(agentPath('model-budgets'))
 /** One approved place a use case may send text: the endpoint, the model and which stored credential signs it. */
 export interface ModelGrant {
   key: string
