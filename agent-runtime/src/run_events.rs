@@ -9,21 +9,36 @@
 //! `x-zyvor-event: run.finished`.
 //!
 //! The body names the run and how it ended, never why: no free-text error, input, output or user. A receiver that wants
-//! more asks the operator API. Delivery is best effort, retried twice, and never blocks the runtime; a delivery that
-//! finally fails is logged. A restart can lose an event still in the queue.
+//! more asks the operator API. Delivery never blocks the runtime. Each event is written to a spool directory
+//! (`<state dir>/run-webhook-spool`) before it is sent and removed once the receiver accepts it. A delivery that fails
+//! after its quick retries stays there and is tried again every minute, including after a restart, until the receiver
+//! accepts it or the event is a day old. If the spool cannot be written the event is still sent once from memory.
 
 use crate::{
     model::SessionRecord,
     notify::{deliver_event, ApprovalWebhook},
 };
 use serde_json::json;
-use std::{sync::OnceLock, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    sync::OnceLock,
+    time::{Duration, SystemTime},
+};
 use tokio::sync::mpsc;
 
 const QUEUE: usize = 256;
 const RETRY_DELAYS: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(4)];
+const SWEEP_EVERY: Duration = Duration::from_secs(60);
+/// An event the receiver has not accepted after this long is dropped, with a warning.
+const MAX_AGE: Duration = Duration::from_secs(24 * 3600);
 
-static QUEUE_TX: OnceLock<mpsc::Sender<Vec<u8>>> = OnceLock::new();
+struct Job {
+    file: Option<PathBuf>,
+    body: Vec<u8>,
+}
+
+static QUEUE_TX: OnceLock<mpsc::Sender<Job>> = OnceLock::new();
+static SPOOL: OnceLock<PathBuf> = OnceLock::new();
 
 /// The webhook from the environment. `None` when off or unusable (no secret, or an unsafe URL).
 pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Option<ApprovalWebhook> {
@@ -35,25 +50,80 @@ pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Option<ApprovalWebhook>
         .then_some(ApprovalWebhook { url, secret })
 }
 
-/// Start the sender if the environment asks for it. Call once, inside the Tokio runtime.
-pub fn init(http: reqwest::Client) {
+/// Start the sender if the environment asks for it. Call once, inside the Tokio runtime. `spool` is where events wait
+/// until the receiver has accepted them.
+pub fn init(http: reqwest::Client, spool: PathBuf) {
     let Some(webhook) = from_env(|k| std::env::var(k).ok()) else {
         return;
     };
-    let (tx, mut rx) = mpsc::channel::<Vec<u8>>(QUEUE);
+    let (tx, mut rx) = mpsc::channel::<Job>(QUEUE);
     if QUEUE_TX.set(tx).is_err() {
         return;
     }
+    let _ = SPOOL.set(spool.clone());
+    if let Err(error) = std::fs::create_dir_all(&spool) {
+        tracing::warn!(%error, "run webhook spool unavailable; events are not kept across a restart");
+    }
     tracing::info!("run webhook on");
     tokio::spawn(async move {
-        while let Some(body) = rx.recv().await {
-            if let Err(error) =
-                deliver_event(&http, &webhook, "run.finished", &body, &RETRY_DELAYS).await
-            {
-                tracing::warn!(%error, "run webhook delivery failed");
+        let mut tick = tokio::time::interval(SWEEP_EVERY);
+        loop {
+            tokio::select! {
+                // the first tick is immediate, so events left by a previous run go out at start
+                _ = tick.tick() => { sweep(&http, &webhook, &spool, &RETRY_DELAYS, MAX_AGE).await; }
+                Some(job) = rx.recv() => {
+                    match deliver_event(&http, &webhook, "run.finished", &job.body, &RETRY_DELAYS).await {
+                        Ok(()) => { if let Some(f) = job.file { let _ = std::fs::remove_file(f); } }
+                        Err(error) => tracing::warn!(%error, kept = job.file.is_some(), "run webhook delivery failed"),
+                    }
+                }
             }
         }
     });
+}
+
+/// Try every spooled event, oldest first, removing each the receiver accepts and each older than `max_age`. Returns how
+/// many were delivered.
+pub async fn sweep(
+    http: &reqwest::Client,
+    webhook: &ApprovalWebhook,
+    dir: &Path,
+    retry_delays: &[Duration],
+    max_age: Duration,
+) -> usize {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut files: Vec<PathBuf> = read
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
+    files.sort();
+    let mut sent = 0;
+    for file in files {
+        let age = std::fs::metadata(&file)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| SystemTime::now().duration_since(t).ok())
+            .unwrap_or_default();
+        if age > max_age {
+            tracing::warn!(file = %file.display(), "run webhook event dropped: never accepted");
+            let _ = std::fs::remove_file(&file);
+            continue;
+        }
+        let Ok(body) = std::fs::read(&file) else {
+            continue;
+        };
+        if deliver_event(http, webhook, "run.finished", &body, retry_delays)
+            .await
+            .is_ok()
+        {
+            let _ = std::fs::remove_file(&file);
+            sent += 1;
+        }
+    }
+    sent
 }
 
 /// What the receiver gets for a finished run.
@@ -73,7 +143,18 @@ pub fn payload(s: &SessionRecord) -> Vec<u8> {
 /// Queue the event for a session that has just reached a final status. A no-op when the webhook is off; never blocks.
 pub fn finished(s: &SessionRecord) {
     if let Some(tx) = QUEUE_TX.get() {
-        let _ = tx.try_send(payload(s));
+        let body = payload(s);
+        let file = SPOOL.get().and_then(|dir| {
+            // unique and sortable: time first, then the session
+            let name = format!(
+                "{:020}-{}.json",
+                chrono::Utc::now().timestamp_micros(),
+                s.id
+            );
+            let path = dir.join(name);
+            std::fs::write(&path, &body).ok().map(|()| path)
+        });
+        let _ = tx.try_send(Job { file, body });
     }
 }
 
@@ -149,7 +230,8 @@ mod tests {
             format!("http://127.0.0.1:{port}/hook"),
         );
         std::env::set_var("ZYVOR_AGENT_RUN_WEBHOOK_SECRET", "whsec");
-        init(reqwest::Client::new());
+        let spool = tempfile::tempdir().unwrap();
+        init(reqwest::Client::new(), spool.path().to_path_buf());
 
         let state = crate::goals::tests::test_state().await;
         let mut record: SessionRecord = serde_json::from_value(json!({
@@ -194,5 +276,67 @@ mod tests {
             assert!(!text.contains(leaked), "{leaked} leaked");
         }
         assert!(text.contains("\"status\":\"completed\""), "{text}");
+    }
+
+    #[tokio::test]
+    async fn a_waiting_event_survives_a_restart_and_goes_out_once_the_receiver_is_back() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let hits = Arc::new(AtomicUsize::new(0));
+        let up = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (h, u) = (hits.clone(), up.clone());
+        let app = axum::Router::new().route(
+            "/hook",
+            axum::routing::post(move || {
+                let (h, u) = (h.clone(), u.clone());
+                async move {
+                    h.fetch_add(1, Ordering::SeqCst);
+                    if u.load(Ordering::SeqCst) {
+                        axum::http::StatusCode::OK
+                    } else {
+                        axum::http::StatusCode::SERVICE_UNAVAILABLE
+                    }
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let hook = ApprovalWebhook {
+            url: format!("http://127.0.0.1:{port}/hook"),
+            secret: "k".into(),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let http = reqwest::Client::new();
+        std::fs::write(dir.path().join("00000000000000000001-a.json"), b"{\"n\":1}").unwrap();
+        std::fs::write(dir.path().join("00000000000000000002-b.json"), b"{\"n\":2}").unwrap();
+        std::fs::write(dir.path().join("notes.txt"), b"not an event").unwrap();
+
+        // receiver down: nothing is accepted, nothing is lost
+        assert_eq!(sweep(&http, &hook, dir.path(), &[], MAX_AGE).await, 0);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
+
+        // receiver back: both go out and only they are removed
+        up.store(true, Ordering::SeqCst);
+        assert_eq!(sweep(&http, &hook, dir.path(), &[], MAX_AGE).await, 2);
+        let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().collect();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].file_name(), "notes.txt");
+
+        // an event nobody accepted for too long is dropped, not retried forever
+        up.store(false, Ordering::SeqCst);
+        std::fs::write(dir.path().join("00000000000000000003-c.json"), b"{}").unwrap();
+        let before = hits.load(Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(
+            sweep(&http, &hook, dir.path(), &[], Duration::from_millis(10)).await,
+            0
+        );
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            before,
+            "an expired event is not sent"
+        );
+        assert!(!dir.path().join("00000000000000000003-c.json").exists());
     }
 }

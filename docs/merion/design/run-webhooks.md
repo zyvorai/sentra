@@ -13,5 +13,11 @@ that ends a run sends it, and a session already final does not send a second one
 ## Not done
 
 - Other events (run started, goal and step lifecycle, approvals decided). The approval request webhook already exists.
-- A durable queue: an event waiting during a restart is lost, and a final failure is logged, not journaled.
+- Journaling a final failure: an event the receiver never accepts is dropped after 24 hours with a log line.
 - Per-event secrets or several receivers.
+
+## Durability
+
+Each event is written to `<state dir>/run-webhook-spool/` before it is sent and removed when the receiver answers 2xx. A failed delivery stays
+there and is retried every minute, and once at start, so a restart or a receiver outage loses nothing for up to 24 hours. Delivery is at least
+once: a receiver that answers after the runtime gave up may see an event twice, so dedupe on `session_id`.
