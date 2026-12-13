@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { ApprovalItem, AuditRow, SessionView } from '../api/agents'
-import { buildInbox, filterAudit, OVERDUE_MS, phaseCounts, spendRows, usageGauges } from './governance'
+import { buildInbox, filterAudit, judgeUsage, OVERDUE_MS, phaseCounts, spendRows, usageGauges } from './governance'
 
 const NOW = Date.parse('2026-03-02T12:00:00Z')
 const iso = (minsAgo: number) => new Date(NOW - minsAgo * 60000).toISOString()
@@ -104,5 +104,15 @@ describe('spendRows', () => {
   })
   it('is empty for nothing', () => {
     expect(spendRows(null)).toEqual({ rows: [], currency: null })
+  })
+})
+
+describe('judgeUsage', () => {
+  it('sums the grader tokens and is null when there were no judge calls', () => {
+    expect(judgeUsage(null)).toBeNull()
+    expect(judgeUsage({ items: [] })).toBeNull()
+    expect(judgeUsage({ judge: { calls: 3, failed: 1, prompt_tokens: 40, completion_tokens: 7 } })).toEqual({ calls: 3, failed: 1, tokens: 47 })
+    expect(judgeUsage({ judge: 'x' })).toBeNull()
+    expect(judgeUsage({ judge: {} })).toEqual({ calls: 0, failed: 0, tokens: 0 })
   })
 })
