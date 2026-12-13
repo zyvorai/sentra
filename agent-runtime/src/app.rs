@@ -1518,6 +1518,20 @@ async fn provision_guest(
             .await?
         }
     };
+    // The guest reaches the egress broker over the network. Some sandboxes come up with no route to it; a later call
+    // then fails with a bare "fetch failed" after a long connect timeout. Say so up front. It never fails the
+    // session: an agent that makes no brokered call runs fine without the route.
+    if let Some(note) = broker_unreachable(state, session, &host).await {
+        tracing::warn!(session = %session.id, %host, "{note}");
+        let _ = state
+            .store
+            .append_event(
+                session.id,
+                "sandbox.broker_unreachable",
+                json!({ "host": host, "port": state.config.egress_listen.port(), "detail": note }),
+            )
+            .await;
+    }
     // Confine before any agent code is written to or run in the guest, and fail
     // the session rather than run it unconfined.
     if state.config.confine_all || agent.manifest.confinement == crate::model::Confinement::Strict {
@@ -5237,6 +5251,52 @@ fn random_capability() -> String {
     format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
 }
 
+/// The command a guest runs to find out whether it can open a TCP connection to the broker. Exit 0: reachable, or no
+/// `node` to ask (then there is nothing to report). Exit 1: no connection within 3 seconds.
+fn broker_probe_command(host: &str, port: u16) -> String {
+    let script = format!(
+        "const s=require('net').connect({{host:{},port:{port}}});s.on('connect',()=>process.exit(0));s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),3000)",
+        serde_json::to_string(host).unwrap_or_else(|_| "\"\"".into())
+    );
+    format!(
+        "command -v node >/dev/null 2>&1 || exit 0; node -e {}",
+        shell_quote(&script)
+    )
+}
+
+/// Whether the probe's answer means the broker could not be reached. `None` when it could, or the answer is unusable.
+fn probe_failed(answer: &Value) -> bool {
+    answer
+        .get("exit_code")
+        .or_else(|| answer.get("data").and_then(|d| d.get("exit_code")))
+        .and_then(Value::as_i64)
+        == Some(1)
+}
+
+/// Try the broker from inside the sandbox, twice (a first connect can lose a packet). `Some(why)` only when both fail.
+async fn broker_unreachable(
+    state: &AppState,
+    session: &SessionRecord,
+    host: &str,
+) -> Option<String> {
+    let port = state.config.egress_listen.port();
+    let command = broker_probe_command(host, port);
+    for _ in 0..2 {
+        let answer = with_timeout(
+            HEALTH_CHECK_ATTEMPT_TIMEOUT,
+            state.fluxvm.process(session.sandbox_id, &command, Some(6)),
+        )
+        .await
+        .ok()?;
+        if !probe_failed(&answer) {
+            return None;
+        }
+    }
+    Some(format!(
+        "this sandbox cannot open a connection to the egress broker at {host}:{port}; any model call or brokered request from the agent will fail until the sandbox network is fixed (check the host's route to that address)"
+    ))
+}
+
 fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
@@ -5263,6 +5323,52 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_broker_probe_names_the_host_and_port_and_reads_the_exit_code() {
+        let c = broker_probe_command("10.42.0.1", 18082);
+        assert!(c.contains("command -v node"), "{c}");
+        assert!(c.contains("\"10.42.0.1\"") && c.contains("18082"), "{c}");
+        // A hostile advertise host cannot break out of the quoting: run the command under sh with a stand-in `node`
+        // that records its argument, and check the text arrived as data and nothing it names ran.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = std::env::temp_dir().join(format!("zyvor-probe-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let marker = dir.join("pwned");
+            let seen = dir.join("seen");
+            let node = dir.join("node");
+            std::fs::write(
+                &node,
+                format!("#!/bin/sh\nprintf '%s' \"$2\" > '{}'\n", seen.display()),
+            )
+            .unwrap();
+            std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let hostile = format!("x'; touch {}; '", marker.display());
+            let c = broker_probe_command(&hostile, 1);
+            let status = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(&c)
+                .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
+                .status()
+                .unwrap();
+            assert!(status.success());
+            assert!(!marker.exists(), "the host text was executed");
+            let script = std::fs::read_to_string(&seen).unwrap();
+            assert!(
+                script.contains(&format!("touch {}", marker.display())),
+                "{script}"
+            );
+        }
+        assert!(probe_failed(&json!({"exit_code": 1})));
+        assert!(probe_failed(&json!({"data": {"exit_code": 1}})));
+        assert!(!probe_failed(&json!({"exit_code": 0})));
+        assert!(
+            !probe_failed(&json!({"stdout": ""})),
+            "an unusable answer reports nothing"
+        );
+    }
 
     #[test]
     fn quotes_shell_values() {
