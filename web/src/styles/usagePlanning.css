@@ -1,0 +1,10 @@
+.up-panel { display: grid; grid-template-columns: minmax(0,1fr); padding: 1.25rem; gap: .95rem; min-width: 0; overflow-wrap: anywhere; }
+.up-panel p { color: var(--zf-secondary); font-size: .9rem; line-height: 1.5; }
+.up-panel output { font-weight: 600; }
+.up-panel > button { justify-self: start; }
+.up-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(14rem,100%),1fr)); gap: .9rem; }
+.up-fields label { min-width: 0; font-size: .9rem; }
+.up-fields .sn-input { display: block; width: 100%; margin-top: .4rem; min-width: 0; }
+.up-cell { padding: .9rem; border: 1px solid var(--zf-hairline); border-radius: .85rem; }
+.up-panel .sn-table-wrap { overflow-x: auto; }
+.up-panel .sn-table { white-space: nowrap; }
