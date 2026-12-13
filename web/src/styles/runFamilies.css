@@ -1,0 +1,17 @@
+.rf-panel { overflow-wrap: anywhere; min-width: 0; }
+.rf-panel > * + *, .rf-timeline > * + * { margin-top: .85rem; }
+.rf-line, .rf-card { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; }
+.rf-card, .rf-timeline { padding: 1rem; border-radius: 16px; }
+.rf-card { justify-content: space-between; }
+.rf-panel p, .rf-panel small { color: var(--zf-secondary); line-height: 1.55; font-size: .9rem; }
+.rf-line label { min-width: 0; }
+.rf-line select { max-width: 100%; }
+.rf-panel .rf-alert { color: var(--zf-danger-text); }
+.rf-timeline li { padding: .85rem .5rem; border-top: 1px solid var(--zf-hairline); display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 1rem; align-items: center; }
+.rf-branch { display: grid; min-width: 0; gap: .4rem; border-inline-start: 2px solid var(--zf-hairline); }
+.rf-branch > * { margin-inline-start: .5rem; }
+.rf-timeline li[aria-current=true] { background: var(--zf-canvas); }
+.rf-track { background: var(--zf-hairline); border-radius: .5rem; overflow: hidden; }
+.rf-track div { height: .65rem; min-width: 2px; border-radius: .5rem; background: var(--zf-link); }
+.rf-track div[data-status=failed], .rf-track div[data-status=expired] { background: var(--zf-danger-text); }
+@media (max-width: 720px) { .rf-timeline li { grid-template-columns: minmax(0,1fr); gap: .6rem; } }
