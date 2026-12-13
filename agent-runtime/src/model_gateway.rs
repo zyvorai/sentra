@@ -657,7 +657,21 @@ pub fn summarize(rows: &[crate::audit::AuditEntry], prices: Option<&Prices>) -> 
     }
     let mut by: BTreeMap<(String, String), Row> = BTreeMap::new();
     let mut failovers = 0u64;
+    // Eval grader calls: counted apart, because they are outside every agent's budget.
+    let (mut judge_ok, mut judge_failed, mut judge_prompt, mut judge_completion) =
+        (0u64, 0u64, 0u64, 0u64);
     for r in rows {
+        if r.action == "judge.call" {
+            if r.phase == AuditPhase::Performed {
+                judge_ok += 1;
+                let n = |k: &str| r.detail.get(k).and_then(Value::as_u64).unwrap_or(0);
+                judge_prompt += n("prompt_tokens");
+                judge_completion += n("completion_tokens");
+            } else if r.phase == AuditPhase::Failed {
+                judge_failed += 1;
+            }
+            continue;
+        }
         if r.action == "model.failover" {
             failovers += 1;
             continue;
@@ -729,6 +743,12 @@ pub fn summarize(rows: &[crate::audit::AuditEntry], prices: Option<&Prices>) -> 
     let mut out = serde_json::json!({ "items": items, "failovers": failovers });
     if let Some(p) = prices {
         out["currency"] = serde_json::json!(p.currency);
+    }
+    if judge_ok + judge_failed > 0 {
+        out["judge"] = serde_json::json!({
+            "calls": judge_ok, "failed": judge_failed,
+            "prompt_tokens": judge_prompt, "completion_tokens": judge_completion,
+        });
     }
     out
 }
@@ -1220,5 +1240,41 @@ mod tests {
         assert_eq!(cache_get("k-ttl", Duration::from_secs(60)), Some(json!(1)));
         assert_eq!(cache_get("k-ttl", Duration::ZERO), None);
         assert_eq!(cache_get("k-ttl", Duration::from_secs(60)), None);
+    }
+
+    #[test]
+    fn judge_calls_are_summed_apart_and_only_when_there_are_some() {
+        use crate::audit::AuditPhase;
+        let row = |phase, detail: Value| {
+            let mut e = crate::audit::AuditEntry {
+                seq: 1,
+                at: chrono::Utc::now(),
+                session_id: None,
+                phase,
+                action: "judge.call".into(),
+                subject: None,
+                detail,
+                prev_hash: String::new(),
+                hash: String::new(),
+            };
+            e.seq = 1;
+            e
+        };
+        assert!(summarize(&[], None).get("judge").is_none());
+        let rows = [
+            row(
+                AuditPhase::Performed,
+                json!({"prompt_tokens": 40, "completion_tokens": 7}),
+            ),
+            row(AuditPhase::Performed, json!({"prompt_tokens": 10})),
+            row(AuditPhase::Failed, json!({})),
+        ];
+        let s = summarize(&rows, None);
+        assert_eq!(s["judge"]["calls"], 2);
+        assert_eq!(s["judge"]["failed"], 1);
+        assert_eq!(s["judge"]["prompt_tokens"], 50);
+        assert_eq!(s["judge"]["completion_tokens"], 7);
+        // They are not endpoint rows.
+        assert!(s["items"].as_array().unwrap().is_empty());
     }
 }

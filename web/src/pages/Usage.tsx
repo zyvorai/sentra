@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getModelUsage, getUsage, type UsageView } from '../api/agentGateway'
-import { spendRows, usageGauges } from '../lib/governance'
+import { judgeUsage, spendRows, usageGauges } from '../lib/governance'
 import { useAuth } from '../contexts/AuthContext'
 import { formatUserError } from '../utils/apiError'
 import { Notice } from '../components/ui'
@@ -35,6 +35,7 @@ export default function Usage() {
   const gauges = useMemo(() => (usage ? usageGauges(usage) : []), [usage])
   const { rows, currency } = useMemo(() => spendRows(spend), [spend])
   const anyCache = rows.some((r) => r.cacheHits > 0)
+  const judge = useMemo(() => judgeUsage(spend), [spend])
 
   return (
     <div className="space-y-5">
@@ -112,6 +113,11 @@ export default function Usage() {
               </table>
             </div>
           )}
+          {judge ? (
+            <p className="sn-stat-note">
+              Eval judge: {judge.calls.toLocaleString()} calls{judge.failed > 0 ? ` (${judge.failed} failed)` : ''}, {judge.tokens.toLocaleString()} tokens. These are not in the table above and are not counted against any agent's budget.
+            </p>
+          ) : null}
         </section>
       ) : null}
     </div>

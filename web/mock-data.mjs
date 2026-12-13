@@ -709,7 +709,7 @@ export function mockBody(path) {
   if (/^\/agent\/tool-servers\/[^/]+\/dry-run$/.test(p)) return { server: 'x', would_have_blocked: 0, by_tool: {}, items: [] }
   if (p === '/agent/tool-servers') return { items: TOOL_SERVERS }
   if (p === '/agent/usage') return { usage: { user_id: 'admin', runs: 8, artifacts: 14, artifact_bytes: 52000, model_calls: 83, session_seconds: 5400 }, limits: { max_runs_per_day: 10, max_artifacts: 200, max_model_calls_per_day: 100 } }
-  if (p === '/agent/model-usage') return { currency: 'USD', failovers: 1, items: [{ host: 'api.anthropic.com', model: 'claude', calls: 60, failed: 2, prompt_tokens: 120000, completion_tokens: 30000, avg_latency_ms: 380, calls_unpriced: 0, cost: 4.8, cache_hits: 12, saved_cost: 0.9 }, { host: 'api.openai.com', model: 'gpt', calls: 23, failed: 0, prompt_tokens: 40000, completion_tokens: 9000 }] }
+  if (p === '/agent/model-usage') return { currency: 'USD', failovers: 1, judge: { calls: 14, failed: 1, prompt_tokens: 9000, completion_tokens: 1100 }, items: [{ host: 'api.anthropic.com', model: 'claude', calls: 60, failed: 2, prompt_tokens: 120000, completion_tokens: 30000, avg_latency_ms: 380, calls_unpriced: 0, cost: 4.8, cache_hits: 12, saved_cost: 0.9 }, { host: 'api.openai.com', model: 'gpt', calls: 23, failed: 0, prompt_tokens: 40000, completion_tokens: 9000 }] }
   m = p.match(/^\/sessions\/([^/]+)$/)
   if (m) return SESSIONS.find((s) => s.id === m[1]) ?? SESSIONS[0]
   m = p.match(/^\/users\/([^/]+)\/changeset-policies\/([^/]+)$/)

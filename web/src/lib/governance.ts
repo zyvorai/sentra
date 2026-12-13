@@ -111,6 +111,14 @@ export interface SpendRow {
   saved: number | null
 }
 
+/** Eval grader calls from `/model-usage`, or null when there were none. They sit outside every agent's budget. */
+export function judgeUsage(raw: Record<string, unknown> | null | undefined): { calls: number; failed: number; tokens: number } | null {
+  const j = raw?.judge
+  if (typeof j !== 'object' || j === null) return null
+  const o = j as Record<string, unknown>
+  return { calls: num(o.calls), failed: num(o.failed), tokens: num(o.prompt_tokens) + num(o.completion_tokens) }
+}
+
 /** One row per endpoint from `/model-usage`, tokens summed, cost only when the operator priced it. */
 export function spendRows(raw: Record<string, unknown> | null | undefined): { rows: SpendRow[]; currency: string | null } {
   const items = Array.isArray(raw?.items) ? (raw!.items as Record<string, unknown>[]) : []
