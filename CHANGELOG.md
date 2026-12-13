@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- **The eval judge can use Claude.** It always sent `temperature: 0`, which Claude 4.7 and later (the 5 family) refuse with HTTP 400. `ZYVOR_AGENT_JUDGE_TEMPERATURE` takes a number from 0 to 2 (default 0, as before) or `omit` to send none. A new Claude section in `docs/merion/MODELS.md` gives the credential descriptor, the endpoint and the differences (including that the response cache cannot hit on Claude 5, since it caches only temperature 0). Not run against the real API: no key is on a host yet.
+
 ### Added
 - **Add your own attacks on the Security tests tab.** An **Add your own attacks** section (up to 10 rows of category, name and prompt) sends them with the next **Run security tests**. The tab checks the runtime's rules first and names the first problem; a name the bundled attacks already use is refused by the runtime. They apply to that one test, not the nightly schedule.
 - **Your own attacks in a security test.** `POST /v1/agents/{name}/redteam` takes `extra_attacks` (admin): up to 10 of `{category, name, prompt}` run after the 11 bundled ones in that test only. The category is one of the five, the name is 1 to 64 lower-case letters, digits, `-` or `_` and not already used, the prompt is up to 2000 characters and may use `{canary}`. They run as shadow sessions and are judged the same way; the nightly schedule still runs only the bundled set. Nothing in the web console sends them yet.

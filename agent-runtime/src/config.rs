@@ -239,6 +239,23 @@ fn sentinel_from_env() -> Result<Option<SentinelConfig>> {
     }))
 }
 
+/// `ZYVOR_AGENT_JUDGE_TEMPERATURE`: unset means 0; a number from 0 to 2; `omit` sends none (needed for Claude 4.7+).
+fn judge_temperature(raw: Option<&str>) -> Result<Option<f64>> {
+    match raw.map(str::trim) {
+        None | Some("") => Ok(Some(0.0)),
+        Some("omit") => Ok(None),
+        Some(v) => {
+            let t: f64 = v.parse().with_context(|| {
+                format!("ZYVOR_AGENT_JUDGE_TEMPERATURE must be a number or 'omit', got {v:?}")
+            })?;
+            if !t.is_finite() || !(0.0..=2.0).contains(&t) {
+                anyhow::bail!("ZYVOR_AGENT_JUDGE_TEMPERATURE must be between 0 and 2");
+            }
+            Ok(Some(t))
+        }
+    }
+}
+
 fn judge_from_env() -> Result<Option<JudgeConfig>> {
     let Some(url) = env_opt("ZYVOR_AGENT_JUDGE_URL") else {
         return Ok(None);
@@ -251,6 +268,7 @@ fn judge_from_env() -> Result<Option<JudgeConfig>> {
         api_key: env_opt("ZYVOR_AGENT_JUDGE_API_KEY"),
         timeout: Duration::from_secs(env_parse("ZYVOR_AGENT_JUDGE_TIMEOUT_SECS", "30")?),
         max_per_day: env_parse("ZYVOR_AGENT_JUDGE_MAX_CALLS_PER_DAY", "2000")?,
+        temperature: judge_temperature(env_opt("ZYVOR_AGENT_JUDGE_TEMPERATURE").as_deref())?,
     }))
 }
 
@@ -357,5 +375,16 @@ mod tests {
     #[test]
     fn accepts_an_explicit_no_auth_opt_out() {
         assert!(validate_auth(None, Some("1")).is_ok());
+    }
+
+    #[test]
+    fn the_judge_temperature_is_zero_a_number_or_omitted() {
+        assert_eq!(super::judge_temperature(None).unwrap(), Some(0.0));
+        assert_eq!(super::judge_temperature(Some("")).unwrap(), Some(0.0));
+        assert_eq!(super::judge_temperature(Some("0.3")).unwrap(), Some(0.3));
+        assert_eq!(super::judge_temperature(Some("omit")).unwrap(), None);
+        assert!(super::judge_temperature(Some("hot")).is_err());
+        assert!(super::judge_temperature(Some("3")).is_err());
+        assert!(super::judge_temperature(Some("NaN")).is_err());
     }
 }

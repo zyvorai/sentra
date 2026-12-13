@@ -989,6 +989,7 @@ mod gate_tests {
             api_key: None,
             timeout: Duration::from_secs(5),
             max_per_day: 0,
+            temperature: Some(0.0),
         });
         let case = judge_case();
         let result = json!("hello");
