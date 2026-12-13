@@ -287,6 +287,10 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         (["agents", name, "versions"], "GET") if is_agent_name(name) => {
             Some(rule(format!("/v1/agents/{name}/versions"), Access::Read))
         }
+        // Retiring an agent removes it from every new session; admin only.
+        (["agents", name], "DELETE") if is_agent_name(name) => {
+            Some(rule(format!("/v1/agents/{name}"), Access::Admin))
+        }
         (["agents", name, "promote"], "POST") if is_agent_name(name) => {
             Some(rule(format!("/v1/agents/{name}/promote"), Access::Admin))
         }
@@ -567,6 +571,10 @@ mod tests {
         assert_eq!(p.upstream, "/v1/agents/code-fixer/promote");
         assert_eq!(p.access, Access::Admin);
         assert!(classify(&Method::GET, "agents/code-fixer/promote").is_none());
+        let d = classify(&Method::DELETE, "agents/code-fixer").unwrap();
+        assert_eq!(d.upstream, "/v1/agents/code-fixer");
+        assert_eq!(d.access, Access::Admin);
+        assert!(classify(&Method::DELETE, "agents/a%2fb").is_none());
         assert!(classify(&Method::POST, "agents/code-fixer/versions").is_none());
         assert!(classify(&Method::GET, "agents/../versions").is_none());
         assert!(classify(&Method::POST, "agents/a%2fb/promote").is_none());
