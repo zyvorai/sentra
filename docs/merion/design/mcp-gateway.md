@@ -29,3 +29,31 @@ approvals, the vault). This adds the registry and the relay on top, so none of t
 - No discovery or health checking of servers, no SSE or streaming responses, no session ids for stateful servers.
 - The rate limit is not shared across runtime replicas.
 - Tested with unit tests and a local stub server that answers every request with `ok`; not against a real MCP server.
+
+## Tool poisoning scan and pinning
+
+A tool's name, description and input schema are text the model reads. A server can plant instructions in them
+("tool poisoning"), or change them after an operator looked at them ("rug pull"). The gateway therefore reads each
+`tools/list` answer it relays (plain JSON only; an answer it cannot parse passes through untouched).
+
+- **Hash.** SHA-256 of the whole definition with object keys sorted, so key order never matters.
+- **Scan.** Hidden characters (zero-width, bidi controls, Unicode tag characters), the injection phrases of
+  `guardrails::scan_injection`, and three lures: an `<important>`/`<system>` tag, mentions of SSH keys, `.env`,
+  credentials or private keys, and "before/after using this tool, always/first" side instructions. Names of what
+  matched are kept, never the text.
+- **Pin.** A tool with nothing found and no earlier hash is approved as listed (trust on first use). Otherwise its
+  status is `flagged` (found something, never approved) or `changed` (hash differs from the approved one). Listing the
+  approved definition again clears `changed`.
+- **Enforce** (`pin_tools: true` on the server). `flagged` and `changed` tools are removed from the `tools/list`
+  answer the agent receives (the `content-length` header is dropped) and `tools/call` for them is refused with 403 and
+  journaled. Without `pin_tools` nothing is held back; pins and `mcp.tool_flagged` audit entries are still written, so
+  a server can be watched before enforcing.
+- **Approve.** `POST /v1/mcp/servers/{name}/pins/{tool}/approve` (admin; gateway `/api/agent/tool-servers/{name}/pins/{tool}/approve`)
+  accepts what the server lists now, including its findings, and records `merion.mcp_tool.approved` with the old and new
+  hash. `GET .../pins` lists every tool with status, findings and hashes. Pins are stored in `mcp_pins.json` and removed
+  with the server.
+
+Limits: it is a heuristic scan, not proof a definition is safe. A change is noticed only when the server is listed
+again; a `tools/call` by name without a fresh listing is judged against the last listing. Streamed (SSE) listings are
+not read. Unit and stub-server tests only; not run against a real MCP server.
+

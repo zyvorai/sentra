@@ -95,6 +95,18 @@ export interface ToolServer {
   rules?: ToolRule[]
   /** When true the rules only record what they would have refused. */
   dry_run?: boolean
+  /** Hold back a tool whose definition looks planted or changed after approval, until an admin approves it. */
+  pin_tools?: boolean
+}
+
+/** One tool a server listed, with what the definition scan and the approved hash say about it. */
+export interface ToolPin {
+  tool: string
+  status: 'approved' | 'changed' | 'flagged'
+  blocked: boolean
+  findings: string[]
+  approved: string | null
+  seen: string
 }
 
 export type ToolRuleAction = 'deny' | 'require_justification'
@@ -324,6 +336,11 @@ export const listShadowRuns = (agent?: string) =>
 /** Admin: replace a tool server's registration. The body is the whole server (url, credential, tools, limits, rules). */
 export const putToolServer = (name: string, server: Omit<ToolServer, 'name'>) =>
   apiPut<ToolServer>(agentPath('tool-servers', name), server)
+export const getToolPins = (name: string) =>
+  apiGet<{ server: string; pin_tools: boolean; tools: ToolPin[] }>(agentPath('tool-servers', name, 'pins'))
+/** Admin: accept the definition the server lists now for this tool. */
+export const approveToolPin = (name: string, tool: string) =>
+  apiPost<ToolPin>(agentPath('tool-servers', name, 'pins', tool, 'approve'), {})
 export const getToolDryRun = (name: string) => apiGet<DryRunReport>(agentPath('tool-servers', name, 'dry-run'))
 
 export async function pinMemory(id: string, pinned: boolean) {

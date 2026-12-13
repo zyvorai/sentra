@@ -24,12 +24,26 @@ export function rulesProblem(rules: ToolRule[]): string | null {
 }
 
 /** The registration to send: the server as it is, with the edited rules (blank rules dropped) and dry-run flag. */
-export function serverBody(server: ToolServer, rules: ToolRule[], dryRun: boolean): Omit<ToolServer, 'name'> {
-  const { name: _name, rules: _rules, dry_run: _dry, ...rest } = server
-  void _name; void _rules; void _dry
+export function serverBody(server: ToolServer, rules: ToolRule[], dryRun: boolean, pinTools = !!server.pin_tools): Omit<ToolServer, 'name'> {
+  const { name: _name, rules: _rules, dry_run: _dry, pin_tools: _pin, ...rest } = server
+  void _name; void _rules; void _dry; void _pin
   const clean = rules.map(r => ({ tool: r.tool.trim(), action: r.action }))
-  return { ...rest, ...(clean.length ? { rules: clean } : {}), ...(dryRun ? { dry_run: true } : {}) }
+  return { ...rest, ...(clean.length ? { rules: clean } : {}), ...(dryRun ? { dry_run: true } : {}), ...(pinTools ? { pin_tools: true } : {}) }
 }
+
+/** What a pin status means to the person reading it. */
+export const PIN_LABEL: Record<string, string> = {
+  approved: 'Approved',
+  changed: 'Changed since approval',
+  flagged: 'Looks planted',
+}
+export const FINDING_LABEL: Record<string, string> = {
+  'hidden-characters': 'hidden characters',
+  'important-tag': 'an <important> tag',
+  'secret-file-lure': 'mentions keys or secret files',
+  'side-instruction': 'extra instructions for the model',
+}
+export function findingText(f: string) { return FINDING_LABEL[f] ?? f.replace(/-/g, ' ') }
 
 /** One line for the table: what the policy does today. */
 export function policySummary(server: ToolServer): string {

@@ -698,6 +698,10 @@ export function mockBody(path) {
     { id: 'g3', title: 'Clean the vendor CSV', description: '', agent: 'csv-clean', status: 'open', autorun: false, updated_at: ago(7200), plan: [] },
   ] }
   if (p === '/agent/memory') return { enabled: true, items: [{ id: 'm1', text: 'Prefers invoice totals in EUR with two decimals', status: 'proposed', created_at: ago(1800) }, { id: 'm2', text: 'Finance reports go to the #finance channel', status: 'accepted', created_at: ago(86400 * 2) }, { id: 'm3', text: 'Fiscal year starts in April', status: 'accepted', created_at: ago(86400 * 6) }] }
+  if (/^\/agent\/tool-servers\/[^/]+\/pins$/.test(p)) return { server: 'x', pin_tools: false, tools: [
+    { tool: 'read_file', status: 'approved', blocked: false, findings: [], approved: 'a1', seen: 'a1' },
+    { tool: 'search', status: 'changed', blocked: true, findings: ['important-tag'], approved: 'b1', seen: 'b2' },
+  ] }
   if (/^\/agent\/tool-servers\/[^/]+\/dry-run$/.test(p)) return { server: 'x', would_have_blocked: 0, by_tool: {}, items: [] }
   if (p === '/agent/tool-servers') return { items: TOOL_SERVERS }
   if (p === '/agent/usage') return { usage: { user_id: 'admin', runs: 8, artifacts: 14, artifact_bytes: 52000, model_calls: 83, session_seconds: 5400 }, limits: { max_runs_per_day: 10, max_artifacts: 200, max_model_calls_per_day: 100 } }
