@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+import RunObjective from './RunObjective'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { Download, RefreshCw } from 'lucide-react'
@@ -184,6 +185,7 @@ export default function AgentInsights() {
         </div>)}
       </div>
       <p>Success excludes {report.current.active} active and {report.current.cancelled} cancelled sessions.</p>
+      {data && <RunObjective rows={data.rows} now={data.now} days={days} agent={agent} />}
       {report.current.runs === 0 ? <p className="sn-empty">No runs started in this window.</p> : <>
         <Volume key={days} report={report} />
         <Versions key={JSON.stringify([days,agent,report.now])} report={report} />
