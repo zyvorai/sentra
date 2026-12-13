@@ -13,6 +13,8 @@ import { formatUserError } from '../utils/apiError'
 import { toastFailure } from '../utils/toastError'
 import { Notice, Pill } from '../components/ui'
 
+import SchedulePlanner, { ScheduleStats } from './SchedulePlanner'
+
 const ICON = { schedule: Calendar, webhook: Webhook, folder: FolderOpen } as const
 const KIND_LABEL: Record<TriggerKind, string> = { schedule: 'Schedule', webhook: 'Webhook', folder: 'Folder' }
 
@@ -31,6 +33,7 @@ export default function Triggers() {
   const [schedules, setSchedules] = useState<Schedule[]>([])
   const [triggers, setTriggers] = useState<TriggerItem[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [planning, toggle] = useState(false)
   const [loaded, setLoaded] = useState(false)
 
   const load = useCallback(async () => {
@@ -66,7 +69,13 @@ export default function Triggers() {
       <header>
         <h1 className="sn-page-title">Triggers</h1>
         <p className="sn-page-sub">What starts your agents without you: schedules, webhooks and watched folders.</p>
+        {isAdmin && !planning && <button className="zf-btn zf-btn-primary" onClick={() => toggle(true)}>New schedule</button>}
       </header>
+      {isAdmin && planning && <SchedulePlanner schedules={schedules} close={() => toggle(false)} saved={() => {
+        toggle(false)
+        toast.success('Schedule activated')
+        void load()
+      }} />}
 
       {error ? (
         <Notice tone="error">
@@ -79,6 +88,7 @@ export default function Triggers() {
       ) : (
         <ul className="sn-trigs">
           {list.map((t) => {
+            const schedule = t.source === 'schedule' ? schedules.find(s => s.id === t.id) : undefined
             const Icon = ICON[t.kind]
             const canDelete = t.source === 'trigger' || isAdmin
             return (
@@ -87,13 +97,14 @@ export default function Triggers() {
                 <div className="sn-trig-main">
                   <strong>{t.agent}</strong>
                   <span>{t.when}</span>
+                  {schedule && <ScheduleStats schedule={schedule} />}
                   {t.error ? <span className="sn-trig-err">Last attempt failed: {t.error}</span> : null}
                 </div>
                 <div className="sn-trig-meta">
                   <Pill>{KIND_LABEL[t.kind]}</Pill>
                   {!t.enabled ? <Pill>paused</Pill> : null}
                   <span>
-                    {t.nextRunAt
+                    {!t.enabled && schedule ? null : t.nextRunAt
                       ? `Next ${until(t.nextRunAt)}`
                       : t.lastRunAt
                         ? `Last ${ago(t.lastRunAt)} · ${t.runs ?? 0} runs`
