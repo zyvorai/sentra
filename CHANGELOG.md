@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **A policy update no longer drops an agent's path and size limits.** Applying a policy used to reset every egress rule's `path_prefixes` and `max_body_bytes`, so a limit set at deploy silently disappeared. Policy entries now carry both (`allow[].path_prefixes`, `allow[].max_body_bytes`), and removing or loosening one counts as widening access, so it needs `X-Merion-Policy-Ack-Risk: 1` like a dropped method list.
+
 ### Added
 
 - **Retire an agent.** `DELETE /v1/agents/{name}` (admin) takes an agent out of the live registry so it starts no new sessions. It is refused while any of its sessions is running. Its versions, past runs and audit stay, and deploying the same name again continues the history. Schedules and triggers that name it are not removed and will fail until you delete them.

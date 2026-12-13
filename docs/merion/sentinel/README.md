@@ -31,6 +31,8 @@ taint:
 | `allow[]` | host / methods / action / ask (`always` \| `first` \| `never`) |
 | `allow[].rpc_methods` | JSON-RPC method names the request body may call (MCP: `tools/list`, `tools/call`, ...) |
 | `allow[].mcp_tools` | For an MCP `tools/call`, the tool names (`params.name`) that may be called |
+| `allow[].path_prefixes` | Paths the request may use (a prefix match, each starting with `/`); empty means any |
+| `allow[].max_body_bytes` | Largest request body in bytes; absent means unlimited |
 | `allow[].graphql_operations` | GraphQL operation types the body may run: `query`, `mutation`, `subscription` |
 | `allow[].binaries` | Programs in the cell that may reach the host: `path`, and optionally a pinned `sha256` |
 | `deny[]` | host patterns always refused |

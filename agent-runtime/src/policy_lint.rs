@@ -238,6 +238,33 @@ pub fn review_change(old: Option<&MerionPolicy>, new: &MerionPolicy) -> Vec<Find
                     ));
                 }
             }
+            // An empty path list means any path, so dropping it widens; a new prefix is fine only when an old one covers it.
+            if !p.path_prefixes.is_empty()
+                && (a.path_prefixes.is_empty()
+                    || !a
+                        .path_prefixes
+                        .iter()
+                        .all(|n| p.path_prefixes.iter().any(|o| n.starts_with(o.as_str()))))
+            {
+                out.push(Finding::new(
+                    Severity::High,
+                    "paths_widened",
+                    format!(
+                        "`{}` may now be called on paths it was not open to before",
+                        a.host
+                    ),
+                ));
+            }
+            // No size limit means unlimited, so removing or raising one widens.
+            if let Some(was) = p.max_body_bytes {
+                if a.max_body_bytes.is_none_or(|now| now > was) {
+                    out.push(Finding::new(
+                        Severity::High,
+                        "body_size_widened",
+                        format!("`{}` may now be sent larger request bodies", a.host),
+                    ));
+                }
+            }
             // A program is covered if the old entry named the same path with no hash pinned, or
             // with the same hash. Dropping the list, or adding a program, widens who may call.
             let covered = |b: &crate::model::BinaryRule| {
@@ -566,6 +593,29 @@ mod tests {
         let base = pol(BASE);
         let restricted = pol("version: 1\nallow:\n  - { host: api.github.com, methods: [GET], graphql_operations: [query], ask: first }\n");
         assert!(review_change(Some(&base), &restricted).is_empty());
+    }
+
+    #[test]
+    fn dropping_or_widening_a_path_or_size_limit_is_high() {
+        let old = pol("version: 1\nallow:\n  - { host: api.example.com, methods: [POST], path_prefixes: [/v1/chat], max_body_bytes: 4096, ask: first }\n");
+        let dropped =
+            pol("version: 1\nallow:\n  - { host: api.example.com, methods: [POST], ask: first }\n");
+        let f = review_change(Some(&old), &dropped);
+        assert_eq!(codes(&f), vec!["paths_widened", "body_size_widened"]);
+        assert!(needs_ack(&f));
+        let other_path = pol("version: 1\nallow:\n  - { host: api.example.com, methods: [POST], path_prefixes: [/v1/admin], max_body_bytes: 4096, ask: first }\n");
+        assert_eq!(
+            codes(&review_change(Some(&old), &other_path)),
+            vec!["paths_widened"]
+        );
+        let bigger = pol("version: 1\nallow:\n  - { host: api.example.com, methods: [POST], path_prefixes: [/v1/chat], max_body_bytes: 9999, ask: first }\n");
+        assert_eq!(
+            codes(&review_change(Some(&old), &bigger)),
+            vec!["body_size_widened"]
+        );
+        // Narrower or equal is quiet: a longer prefix under the old one, a smaller cap.
+        let narrower = pol("version: 1\nallow:\n  - { host: api.example.com, methods: [POST], path_prefixes: [/v1/chat/completions], max_body_bytes: 1024, ask: first }\n");
+        assert!(review_change(Some(&old), &narrower).is_empty());
     }
 
     #[test]
