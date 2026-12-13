@@ -126,6 +126,27 @@ async fn proxy_with_chain(
     if let Err(why) = crate::model_call::check_agent_budget(state, &agent, session).await {
         return Err((StatusCode::TOO_MANY_REQUESTS, why));
     }
+    // An identical, deterministic request the operator's agent opted to cache may be answered from memory.
+    // Only after the session is authenticated and not stopped, so a halted or paused agent gets nothing.
+    let mut cache_slot: Option<(String, std::time::Duration)> = None;
+    if let Some(secs) = socket.cache_secs {
+        let ttl = std::time::Duration::from_secs(secs);
+        let session = authenticate_session(state, headers).await?;
+        if session.agent_paused_reason.is_none() && state.store.halt.blocked(&agent).await.is_none()
+        {
+            if let Some(key) =
+                crate::model_gateway::cache_key(&agent, &session.agent_version, &request)
+            {
+                if let Some(hit) = crate::model_gateway::cache_get(&key, ttl) {
+                    let at = AuditTarget::from_request(headers, &request);
+                    journal_cache_hit(state, &at, &request, &hit).await;
+                    *target = at;
+                    return Ok(hit);
+                }
+                cache_slot = Some((key, ttl));
+            }
+        }
+    }
     let targets = match socket.fallback_chain.as_deref() {
         // A chain that cannot be read means no failover, never a different behaviour: the request is sent as
         // written and the problem is logged.
@@ -180,6 +201,11 @@ async fn proxy_with_chain(
         // being refused is final, since another place would be a different decision.
         let failed = unreachable || (index > 0 && result.is_err());
         if !failed {
+            if let (Some((key, ttl)), Ok(reply)) = (cache_slot.take(), &result) {
+                if crate::model_gateway::cacheable_reply(reply) {
+                    crate::model_gateway::cache_put(key, reply.clone(), ttl);
+                }
+            }
             if index > 0 {
                 if let Some(id) = attempt_target.session_id {
                     let _ = state
@@ -216,6 +242,34 @@ async fn proxy_with_chain(
     let (t, result) = last.expect("at least one attempt ran");
     *target = t;
     result
+}
+
+/// A `model.cache_hit` row: the model and the tokens the provider reported for the reply that was replayed, so
+/// usage can count what the hit saved. The text is never kept.
+async fn journal_cache_hit(state: &AppState, at: &AuditTarget, req: &EgressRequest, reply: &Value) {
+    let model = req
+        .body_base64
+        .as_deref()
+        .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
+        .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
+        .and_then(|v| v.get("model").and_then(Value::as_str).map(str::to_string));
+    let (p, c) = reply
+        .get("body_base64")
+        .and_then(Value::as_str)
+        .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
+        .map(|body| crate::model_gateway::tokens(&body))
+        .unwrap_or((None, None));
+    let _ = state
+        .store
+        .audit
+        .append(
+            at.session_id,
+            AuditPhase::Performed,
+            "model.cache_hit",
+            at.host.clone(),
+            json!({"host": at.host, "model": model, "path": "model_socket", "prompt_tokens": p, "completion_tokens": c}),
+        )
+        .await;
 }
 
 /// A `model.call` row for one attempt at the agent's model socket, the same shape the use-case step writes, so usage,
@@ -3273,6 +3327,17 @@ pub(crate) mod ask_tests {
         chain_host: &str,
         prices: Option<Value>,
     ) -> (Arc<AppState>, SessionRecord) {
+        socket_agent_cached(primary, chain_ports, named, chain_host, prices, None).await
+    }
+
+    async fn socket_agent_cached(
+        primary: u16,
+        chain_ports: &[u16],
+        named: bool,
+        chain_host: &str,
+        prices: Option<Value>,
+        cache_secs: Option<u64>,
+    ) -> (Arc<AppState>, SessionRecord) {
         let dir = std::env::temp_dir().join(format!("zyvor-sock-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let creds = dir.join("creds.json");
@@ -3308,6 +3373,7 @@ pub(crate) mod ask_tests {
                 model: Some("primary-m".into()),
                 credential: None,
                 fallback_chain: named.then(|| "main".to_string()),
+                cache_secs,
             });
         })
         .await;
@@ -3319,15 +3385,28 @@ pub(crate) mod ask_tests {
         session: &SessionRecord,
         primary: u16,
     ) -> Result<Value, (StatusCode, String)> {
+        chat_body(
+            state,
+            session,
+            primary,
+            json!({"model": "primary-m", "messages": [{"role": "user", "content": "hello"}]}),
+        )
+        .await
+    }
+
+    async fn chat_body(
+        state: &Arc<AppState>,
+        session: &SessionRecord,
+        primary: u16,
+        body: Value,
+    ) -> Result<Value, (StatusCode, String)> {
         let mut headers = HeaderMap::new();
         headers.insert(
             "x-zyvor-session-id",
             session.id.to_string().parse().unwrap(),
         );
         headers.insert("x-zyvor-egress-capability", "cap".parse().unwrap());
-        let body =
-            json!({"model": "primary-m", "messages": [{"role": "user", "content": "hello"}]})
-                .to_string();
+        let body = body.to_string();
         let request = EgressRequest {
             url: format!("http://127.0.0.1:{primary}/v1/chat/completions"),
             method: "POST".into(),
@@ -3359,6 +3438,68 @@ pub(crate) mod ask_tests {
         assert!(rows
             .iter()
             .any(|r| r.action == "model.failover" && r.detail["path"] == "model_socket"));
+    }
+
+    #[tokio::test]
+    async fn an_opted_in_agent_gets_an_identical_deterministic_request_from_memory() {
+        let (p1, seen) = chat_stub(200).await;
+        let prices = json!({"currency": "USD", "prices": {"primary-m": {"input_per_mtok": 2.0, "output_per_mtok": 4.0}}});
+        let (state, session) =
+            socket_agent_cached(p1, &[], false, "127.0.0.1", Some(prices), Some(60)).await;
+        let ask = |text: &str, temp: Option<f64>| {
+            let mut b =
+                json!({"model": "primary-m", "messages": [{"role": "user", "content": text}]});
+            if let Some(t) = temp {
+                b["temperature"] = json!(t);
+            }
+            b
+        };
+        let first = chat_body(&state, &session, p1, ask("same", Some(0.0)))
+            .await
+            .unwrap();
+        let second = chat_body(&state, &session, p1, ask("same", Some(0.0)))
+            .await
+            .unwrap();
+        assert_eq!(first, second);
+        assert_eq!(
+            seen.lock().unwrap().len(),
+            1,
+            "the second call never reached the provider"
+        );
+        // Different text, and a request that is not deterministic, both go upstream.
+        chat_body(&state, &session, p1, ask("other", Some(0.0)))
+            .await
+            .unwrap();
+        chat_body(&state, &session, p1, ask("same", None))
+            .await
+            .unwrap();
+        chat_body(&state, &session, p1, ask("same", None))
+            .await
+            .unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 4);
+        let rows = state.store.audit.list(Some(session.id), 50).await.unwrap();
+        assert_eq!(
+            rows.iter()
+                .filter(|r| r.action == "model.cache_hit")
+                .count(),
+            1
+        );
+        assert_eq!(rows.iter().filter(|r| r.action == "model.call").count(), 4);
+        let p =
+            crate::model_gateway::Prices::load(state.config.model_prices_file.as_deref()).unwrap();
+        let s = crate::model_gateway::summarize(&rows, p.as_ref());
+        assert_eq!(s["items"][0]["cache_hits"], 1);
+        assert!((s["items"][0]["saved_cost"].as_f64().unwrap() - 4.0).abs() < 1e-9);
+    }
+
+    #[tokio::test]
+    async fn without_the_opt_in_nothing_is_cached() {
+        let (p1, seen) = chat_stub(200).await;
+        let (state, session) = socket_agent(p1, &[], false, "127.0.0.1", None).await;
+        let body = json!({"model": "primary-m", "temperature": 0, "messages": [{"role": "user", "content": "x"}]});
+        chat_body(&state, &session, p1, body.clone()).await.unwrap();
+        chat_body(&state, &session, p1, body).await.unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 2);
     }
 
     #[tokio::test]

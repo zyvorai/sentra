@@ -162,6 +162,10 @@ pub struct ModelSocket {
     /// the operator decides where it leads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback_chain: Option<String>,
+    /// Seconds an identical chat request (same agent version, endpoint and body) may be answered from memory
+    /// instead of the provider. Off unless set. Only deterministic requests qualify (see `model_gateway::cache_key`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_secs: Option<u64>,
 }
 
 /// Preferred isolation for the untrusted agent cell.
@@ -283,6 +287,9 @@ impl AgentManifest {
                     "model_socket.fallback_chain must be 1-40 letters, digits, '-' or '_'".into(),
                 );
             }
+        }
+        if s.cache_secs.is_some_and(|n| !(1..=3600).contains(&n)) {
+            return Err("model_socket.cache_secs must be between 1 and 3600".into());
         }
         if let Some(cred) = &s.credential {
             if !self.credentials.iter().any(|c| c == cred) {

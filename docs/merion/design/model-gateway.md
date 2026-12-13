@@ -14,7 +14,9 @@ unchanged, spend budgets use the existing per-user daily allowance rather than a
 
 **Also built:** a per-person in-memory reply cache for the use-case step (`ZYVOR_AGENT_MODEL_CACHE_SECS`).
 
-**Not built:** the console page; a cache for the `model_socket` path.
+**Also built:** an opt-in response cache for the `model_socket` path (`model_socket.cache_secs`, 1 to 3600). Exact match only: the agent, its pinned version, the URL and the whole JSON body must be identical. A request qualifies only when `temperature` is explicitly 0, it is not streamed, and no message is a tool result or carries a tool call; a reply is kept only if it is a 200, under 256 KiB, and the guardrail scans (injection phrases, secret shapes) find nothing. A hit is answered after the session is authenticated and only while the agent is not halted or paused; it makes no provider call, writes a `model.cache_hit` row (model and the tokens the original reply reported, never text), and shows in `/v1/model-usage` as `cache_hits` and, with a price table, `saved_cost`. Hits do not count against call budgets. The cache is in memory (500 entries), so a restart empties it. No semantic matching: a near miss goes to the provider.
+
+**Not built:** the console page.
 
 ## The problem
 
