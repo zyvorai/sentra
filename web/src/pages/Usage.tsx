@@ -1,42 +1,56 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { getModelUsage, getUsage, type UsageView } from '../api/agentGateway'
-import { judgeUsage, spendRows, usageGauges } from '../lib/governance'
+import { BatchPlanner, ModelReview } from './UsagePlanning'
+import { usageGauges } from '../lib/governance'
 import { useAuth } from '../contexts/AuthContext'
 import { formatUserError } from '../utils/apiError'
 import { Notice } from '../components/ui'
 
 export default function Usage() {
   const { user } = useAuth()
-  const isAdmin = user?.role === 'admin'
-  const [usage, setUsage] = useState<UsageView | null>(null)
-  const [spend, setSpend] = useState<Record<string, unknown> | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  return <UsageDashboard key={JSON.stringify([user?.tenant, user?.id, user?.role])} isAdmin={user?.role === 'admin'} />
+}
 
-  const load = useCallback(async () => {
-    try {
-      const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString()
-      setUsage(await getUsage(since))
-      if (isAdmin) setSpend(await getModelUsage())
-      setError(null)
-    } catch (e) {
-      setError(formatUserError(e))
-    }
-  }, [isAdmin])
+function UsageDashboard({ isAdmin }: { isAdmin: boolean }) {
+  const [usage, setUsage] = useState<UsageView | null>(null)
+  const [spend, setSpend] = useState<{ raw: Record<string, unknown>; fetchedAt: string } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [modelError, setModelError] = useState<string | null>(null)
 
   useEffect(() => {
+    let active = true
+    let timer: ReturnType<typeof setTimeout>
+    async function load() {
+      const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString()
+      const personal = getUsage(since).then(value => {
+        if (!active) return
+        setUsage(value)
+        setError(null)
+      }).catch(e => {
+        if (!active) return
+        setUsage(null)
+        setError(formatUserError(e))
+      })
+      const models = isAdmin && getModelUsage().then(raw => {
+        if (!active) return
+        setSpend({ raw, fetchedAt: new Date().toISOString() })
+        setModelError(null)
+      }).catch(e => {
+        if (!active) return
+        setSpend(null)
+        setModelError(formatUserError(e))
+      })
+      await Promise.all([personal, models])
+      if (active) timer = setTimeout(load, 15000)
+    }
     void load()
-    const t = setInterval(() => void load(), 15000)
-    return () => clearInterval(t)
-  }, [load])
+    return () => { active = false; clearTimeout(timer) }
+  }, [isAdmin])
 
   const gauges = useMemo(() => (usage ? usageGauges(usage) : []), [usage])
-  const { rows, currency } = useMemo(() => spendRows(spend), [spend])
-  const anyCache = rows.some((r) => r.cacheHits > 0)
-  const judge = useMemo(() => judgeUsage(spend), [spend])
-
   return (
     <div className="space-y-5">
       <header>
@@ -76,50 +90,9 @@ export default function Usage() {
         ))}
       </div>
 
-      {isAdmin ? (
-        <section className="glass-panel p-6">
-          <h2 className="sn-section">Model spend across all agents</h2>
-          {rows.length === 0 ? (
-            <p className="sn-empty">No model calls recorded yet.</p>
-          ) : (
-            <div className="sn-table-wrap">
-              <table className="sn-table">
-                <thead>
-                  <tr>
-                    <th>Endpoint</th>
-                    <th>Model</th>
-                    <th>Calls</th>
-                    <th>Failed</th>
-                    <th>Tokens</th>
-                    <th>Cost{currency ? ` (${currency})` : ''}</th>
-                    {anyCache ? <th>Cache hits</th> : null}
-                    {anyCache ? <th>Saved{currency ? ` (${currency})` : ''}</th> : null}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <tr key={`${r.host}|${r.model}`}>
-                      <td>{r.host}</td>
-                      <td>{r.model}</td>
-                      <td>{r.calls.toLocaleString()}</td>
-                      <td>{r.failed}</td>
-                      <td>{r.tokens.toLocaleString()}</td>
-                      <td>{r.cost === null ? 'not priced' : r.cost.toFixed(2)}</td>
-                      {anyCache ? <td>{r.cacheHits.toLocaleString()}</td> : null}
-                      {anyCache ? <td>{r.saved === null ? '–' : r.saved.toFixed(2)}</td> : null}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {judge ? (
-            <p className="sn-stat-note">
-              Eval judge: {judge.calls.toLocaleString()} calls{judge.failed > 0 ? ` (${judge.failed} failed)` : ''}, {judge.tokens.toLocaleString()} tokens. These are not in the table above and are not counted against any agent's budget.
-            </p>
-          ) : null}
-        </section>
-      ) : null}
+      {usage && <BatchPlanner view={usage} />}
+      {isAdmin && modelError && <Notice tone="error">Could not load model activity. {modelError}</Notice>}
+      {isAdmin && spend && <ModelReview {...spend} />}
     </div>
   )
 }

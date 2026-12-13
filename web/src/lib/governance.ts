@@ -99,6 +99,9 @@ export function usageGauges(view: UsageView): Gauge[] {
 }
 
 export interface SpendRow {
+  latency: number | null
+  unpriced: number | null
+  unreported: number | null
   host: string
   model: string
   calls: number
@@ -122,15 +125,20 @@ export function judgeUsage(raw: Record<string, unknown> | null | undefined): { c
 /** One row per endpoint from `/model-usage`, tokens summed, cost only when the operator priced it. */
 export function spendRows(raw: Record<string, unknown> | null | undefined): { rows: SpendRow[]; currency: string | null } {
   const items = Array.isArray(raw?.items) ? (raw!.items as Record<string, unknown>[]) : []
+  const count = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null
+  const amount = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null
   const rows = items.map((i) => ({
+    latency: amount(i.avg_latency_ms),
+    unpriced: count(i.calls_unpriced),
+    unreported: count(i.tokens_unreported),
     host: typeof i.host === 'string' ? i.host : '?',
     model: typeof i.model === 'string' ? i.model : '?',
     calls: num(i.calls),
     failed: num(i.failed),
     tokens: num(i.prompt_tokens) + num(i.completion_tokens),
-    cost: typeof i.cost === 'number' ? i.cost : null,
+    cost: amount(i.cost),
     cacheHits: num(i.cache_hits),
-    saved: typeof i.saved_cost === 'number' ? i.saved_cost : null,
+    saved: amount(i.saved_cost),
   }))
   rows.sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0) || b.tokens - a.tokens)
   return { rows, currency: typeof raw?.currency === 'string' ? raw.currency : null }
