@@ -17,12 +17,24 @@ export function agentPath(...parts: (string | undefined)[]): string {
 }
 
 export interface GoalStep {
+  input?: unknown
+  detail?: string | null
+  requires_approval?: boolean
+  approval_reason?: string | null
+  session_id?: string | null
+  attempts?: number
+  next_attempt_at?: string | null
+  last_error?: string | null
+  blocked_on?: string | null
   id?: string
   title: string
   status?: string
 }
 
 export interface Goal {
+  proposed_plan?: { steps: GoalStep[]; session_id: string; proposed_at: string; tainted?: boolean } | null
+  planning_session_id?: string | null
+  max_attempts?: number
   id: string
   title: string
   description: string
@@ -132,11 +144,12 @@ export const listGoals = () => apiGet<{ items: Goal[] }>(agentPath('goals'))
 export const getGoal = (id: string) => apiGet<Goal>(agentPath('goals', id))
 export const createGoal = (body: { title: string; description?: string; agent: string }) =>
   apiPost<Goal>(agentPath('goals'), body)
-export const planGoal = (id: string) => apiPost<Goal>(agentPath('goals', id, 'plan'))
-export const acceptGoalPlan = (id: string) => apiPost<Goal>(agentPath('goals', id, 'plan', 'accept'))
+export const planGoal = (id: string, planner?: string) => apiPost<{ goal_id: string; session_id: string }>(agentPath('goals', id, 'plan'), planner ? { planner } : {})
+export const acceptGoalPlan = (id: string, confirmed = false) =>
+  apiPost<Goal>(agentPath('goals', id, 'plan', 'accept'), { confirm_tainted: confirmed })
 export const rejectGoalPlan = (id: string) => apiPost<Goal>(agentPath('goals', id, 'plan', 'reject'))
-export const advanceGoal = (id: string) => apiPost<Goal>(agentPath('goals', id, 'advance'))
-export async function patchGoal(id: string, body: { status?: string; autorun?: boolean }): Promise<Goal> {
+export const advanceGoal = (id: string, step: { step_id: string; status: string }) => apiPost<Goal>(agentPath('goals', id, 'advance'), step)
+export async function patchGoal(id: string, body: { status?: string; autorun?: boolean; max_attempts?: number }): Promise<Goal> {
   const res = await apiFetch(agentPath('goals', id), {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },

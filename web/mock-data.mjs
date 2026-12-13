@@ -696,6 +696,7 @@ export function mockBody(path) {
       { id: 'msg-2', seq: 2, role: 'assistant', text: 'Two do not: INV-204 is 12.40 over its purchase order and INV-219 has no purchase order.', created_at: ago(3500), session_id: '2b1f9d60-7c3a-4e55-9a10-5d2a9b7c1e01' },
       { id: 'msg-3', seq: 3, role: 'user', text: 'Thanks, hold both.', created_at: ago(1200) },
     ] } }
+  if (p === '/agent/goals/g1') return mockBody('/agent/goals').items[0]
   if (p === '/agent/goals') return { items: [
     { id: 'g1', title: 'Reconcile March invoices', description: '', agent: 'invoice-check', status: 'proposed', autorun: false, updated_at: ago(900), plan: [{ title: 'Collect the March invoices' }, { title: 'Match each against its purchase order' }, { title: 'List the ones that do not match' }] },
     { id: 'g2', title: 'Triage last night\'s error logs', description: '', agent: 'log-triage', status: 'active', autorun: true, updated_at: ago(3600), plan: [{ title: 'Group errors by service', status: 'done' }, { title: 'Rank by frequency', status: 'pending' }] },

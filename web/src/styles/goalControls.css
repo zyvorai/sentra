@@ -1,0 +1,16 @@
+.gc-description { grid-column: 1 / -1; }
+.gc-description textarea { display: block; width: 100%; margin-top: .4rem; }
+.gc-panel, .gc-decision { display: grid; gap: .85rem; grid-template-columns: minmax(0,1fr); overflow-wrap: anywhere; }
+.gc-panel { margin-top: .85rem; }
+.gc-panel li { padding-block: .4rem; }
+.gc-panel summary { cursor: pointer; }
+.gc-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: .75rem; background: var(--zf-canvas); }
+.gc-panel input:not([type=checkbox]) { padding: .4rem; border: 1px solid var(--zf-hairline); border-radius: .5rem; max-width: 100%; }
+.gc-panel .sn-goal-actions, .gc-filters { display: flex; gap: .7rem; flex-wrap: wrap; align-items: center; }
+.gc-panel label { min-width: 0; }
+.gc-filters .sn-input { min-width: 0; flex: 1 1 14rem; }
+.gc-decision { padding: 1rem; border: 1px solid var(--zf-hairline); border-radius: .85rem; }
+.gc-decision [role=alert] { font-weight: 600; }
+.sn-goal-head { overflow-wrap: anywhere; flex-wrap: wrap; }
+.sn-goal-form > button { justify-self: start; grid-column: 1 / -1; }
+.sn-goal-form { grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem),1fr)); }
