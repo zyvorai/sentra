@@ -4,7 +4,8 @@
 //! Guardrails on what comes back to an agent: prompt-injection phrases and personal data in brokered responses.
 //!
 //! Both are heuristics and say so: a phrase list catches the common attacks, not a determined one, and the PII
-//! patterns cover emails, US social security numbers and payment card numbers (Luhn-checked). What they give is
+//! patterns cover emails, US social security numbers, payment card numbers (Luhn-checked) and credentials with a
+//! recognisable prefix (AWS, GitHub, Slack, Google, `sk-` keys, PEM private keys). What they give is
 //! a reliable audit trail and an optional hard stop, not a guarantee. They run on text responses only (JSON, XML,
 //! HTML, plain text, up to 1 MiB, not compressed) and journal names of what matched, never the matched text.
 
@@ -132,6 +133,19 @@ fn card() -> &'static Regex {
     R.get_or_init(|| Regex::new(r"\b(?:\d[ -]?){12,18}\d\b").expect("card"))
 }
 
+/// Credentials with a recognisable shape: AWS access key ids, GitHub, Slack, Google and `sk-` API keys, and the
+/// header of a PEM private key. Prefixes are specific on purpose; a generic "long random string" rule would redact
+/// ordinary ids and hashes.
+fn secret() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| {
+        Regex::new(
+            r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9]{36,}\b|\bxox[abprs]-[A-Za-z0-9-]{10,}|\bAIza[0-9A-Za-z_-]{35}\b|\bsk-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----",
+        )
+        .expect("secret")
+    })
+}
+
 fn luhn(digits: &str) -> bool {
     let nums: Vec<u32> = digits.chars().filter_map(|c| c.to_digit(10)).collect();
     if !(13..=19).contains(&nums.len()) {
@@ -179,6 +193,7 @@ pub fn redact_pii(text: &str) -> (String, Vec<&'static str>) {
     apply("card", card(), &|m| luhn(m), &mut out);
     apply("ssn", ssn(), &|_| true, &mut out);
     apply("email", email(), &|_| true, &mut out);
+    apply("secret", secret(), &|_| true, &mut out);
     (out, found)
 }
 
@@ -231,6 +246,24 @@ mod tests {
             "mail [redacted:email], ssn [redacted:ssn], card [redacted:card]."
         );
         assert_eq!(kinds, vec!["card", "ssn", "email"]);
+    }
+
+    #[test]
+    fn credentials_are_redacted_and_ordinary_ids_are_not() {
+        let aws = format!("AKIA{}", "ABCDEFGHIJKLMNOP");
+        let gh = format!("ghp_{}", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8");
+        let text = format!(
+            "key {aws}, token {gh}, sk-ant-api03-abcdefghijklmnopqrstuvwx, -----BEGIN RSA PRIVATE KEY-----"
+        );
+        let (out, kinds) = redact_pii(&text);
+        assert_eq!(
+            out,
+            "key [redacted:secret], token [redacted:secret], [redacted:secret], [redacted:secret]"
+        );
+        assert_eq!(kinds, vec!["secret"]);
+        let (same, none) =
+            redact_pii("commit 9fceb02d0ae598e95dc970b74767f19372d61724 skip-this-task");
+        assert!(none.is_empty(), "{same}");
     }
 
     #[test]
