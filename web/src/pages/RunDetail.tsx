@@ -7,6 +7,7 @@ import { ArrowLeft } from 'lucide-react'
 import { getSession, listAudit, type AuditRow, type SessionView } from '../api/agents'
 import { buildTrace, formatDuration, layoutBars, runDurationMs, TraceStep } from '../lib/runTrace'
 import { TERMINAL } from '../lib/agentOverview'
+import { familyLink } from '../lib/runFamilies'
 import { auditLink, windowSize } from '../lib/auditInvestigation'
 import { formatUserError } from '../utils/apiError'
 import { Notice } from '../components/ui'
@@ -84,6 +85,7 @@ export default function RunDetail() {
                 {session.user_id ? ` · ${session.user_id}` : ''}
               </p>
             </div>
+            <Link to={familyLink(session.id)} className="auth-link">Run family</Link>
             <Link to={auditLink(session.id)} className="auth-link">Open run audit</Link>
             <Link to={`/app/merion/${session.id}`} className="zf-btn zf-btn-primary">
               Open live view

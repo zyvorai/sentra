@@ -1,8 +1,9 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import RunFamilies from './RunFamilies'
 import { Search } from 'lucide-react'
 import { listSessions, type SessionView } from '../api/agents'
 import { ago } from '../lib/agentOverview'
@@ -27,6 +28,9 @@ function tone(status: string): PillTone {
 
 export default function Runs() {
   const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const family = params.get('family')
+  const [now, tick] = useState(Date.now)
   const [picked, setPicked] = useState<string[]>([])
   const [sessions, setSessions] = useState<SessionView[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -35,23 +39,30 @@ export default function Runs() {
   const [agent, setAgent] = useState('')
   const [query, setQuery] = useState('')
 
-  const load = useCallback(async () => {
-    try {
-      const res = await listSessions()
-      setSessions(res.items ?? [])
-      setError(null)
-    } catch (e) {
-      setError(formatUserError(e))
-    } finally {
-      setLoaded(true)
-    }
-  }, [])
-
   useEffect(() => {
+    let active = true
+    let timer: ReturnType<typeof setTimeout>
+    async function load() {
+      try {
+        const res = await listSessions()
+        if (!active) return
+        const items = res.items ?? []
+        setSessions(items)
+        setPicked(ids => ids.filter(id => items.some(item => item.id === id)))
+        tick(Date.now())
+        setError(null)
+      } catch (e) {
+        if (active) setError(formatUserError(e))
+      } finally {
+        if (active) {
+          setLoaded(true)
+          timer = setTimeout(load, 5000)
+        }
+      }
+    }
     void load()
-    const t = setInterval(() => void load(), 5000)
-    return () => clearInterval(t)
-  }, [load])
+    return () => { active = false; clearTimeout(timer) }
+  }, [])
 
   /** Pick up to two; choosing a third drops the oldest pick. */
   const toggle = (id: string) =>
@@ -66,6 +77,10 @@ export default function Runs() {
         <h1 className="sn-page-title">Runs</h1>
         <p className="sn-page-sub">Every agent run, newest first. Open one to see each step as a timeline.</p>
       </header>
+
+      <Segmented label="View" value={family === null ? 'list' : 'families'}
+        onChange={(view: string) => setParams(view === 'list' ? {} : { family: '' })}
+        options={[{ value: 'list', label: 'Run list' }, { value: 'families', label: 'Run families' }]} />
 
       <div className="sn-filters">
         <Segmented
@@ -117,6 +132,8 @@ export default function Runs() {
         </Notice>
       ) : null}
 
+      {family !== null ? loaded ? <RunFamilies sessions={sessions} matches={rows} focus={family}
+        select={id => setParams({ family: id })} picked={picked} toggle={toggle} now={now} /> : <p>Loading runs…</p> :
       <div className="glass-panel sn-table-wrap">
         <table className="sn-table">
           <thead>
@@ -164,7 +181,7 @@ export default function Runs() {
             {!loaded ? 'Loading…' : sessions.length === 0 ? 'No runs yet.' : 'No runs match these filters.'}
           </p>
         ) : null}
-      </div>
+      </div>}
     </div>
   )
 }
