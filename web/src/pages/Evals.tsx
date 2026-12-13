@@ -6,7 +6,6 @@ import { Link } from 'react-router'
 import { AlertTriangle, Check, Play, Plus, Trash2, X } from 'lucide-react'
 import { listAgents, type AgentRecord } from '../api/agents'
 import {
-  createEval,
   deleteEval,
   listEvalRuns,
   listEvals,
@@ -18,68 +17,16 @@ import {
 import { useAuth } from '../contexts/AuthContext'
 import { useToastContext } from '../contexts/ToastContext'
 import { ago } from '../lib/agentOverview'
-import { CASES_TEMPLATE, checkLabel, parseCases, summarizeEval } from '../lib/evals'
+import { checkLabel, summarizeEval } from '../lib/evals'
 import { formatUserError } from '../utils/apiError'
 import { toastFailure } from '../utils/toastError'
 import { Notice } from '../components/ui'
 import CompareRuns from './evals/CompareRuns'
 import { completedRuns } from '../lib/evalComparison'
+import EvalEditor from './evals/EvalEditor'
 import SecurityTests from './evals/SecurityTests'
 
-function NewEval({ agents, onCreated }: { agents: AgentRecord[]; onCreated: () => void }) {
-  const toast = useToastContext()
-  const [name, setName] = useState('')
-  const [agent, setAgent] = useState(agents[0]?.name ?? '')
-  const [text, setText] = useState(CASES_TEMPLATE)
-  const [busy, setBusy] = useState(false)
-  const parsed = useMemo(() => parseCases(text), [text])
-  const problem = !name.trim() ? 'Give the eval a name.' : !agent ? 'Choose an agent.' : 'error' in parsed ? parsed.error : null
-
-  const submit = async () => {
-    if (problem || !('cases' in parsed)) return
-    setBusy(true)
-    try {
-      await createEval({ name: name.trim(), agent, cases: parsed.cases })
-      toast.success('Eval saved')
-      onCreated()
-    } catch (e) {
-      toastFailure(toast, 'Could not save the eval', e)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <section className="glass-panel p-6 space-y-3">
-      <h2 className="sn-section">New eval</h2>
-      <div className="sn-filters">
-        <label className="sn-search">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, for example Invoice basics" aria-label="Eval name" />
-        </label>
-        <select className="sn-select" value={agent} onChange={(e) => setAgent(e.target.value)} aria-label="Agent to test">
-          {agents.map((a) => (
-            <option key={a.name} value={a.name}>
-              {a.name}
-            </option>
-          ))}
-        </select>
-      </div>
-      <label className="sn-field-label" htmlFor="eval-cases">
-        Cases. Each runs the agent once with its input, then every check must pass.
-      </label>
-      <textarea id="eval-cases" className="sn-code" rows={12} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
-      <p className="sn-hint">
-        Checks: completed, contains, not_contains, matches (regular expression), json_equals (JSON pointer and value), max_cost, judge (a model grades the result against a rubric; the server needs a judge model set).
-      </p>
-      {problem ? <p className="sn-note">{problem}</p> : null}
-      <button type="button" className="zf-btn zf-btn-primary" disabled={busy || !!problem} onClick={() => void submit()}>
-        <Plus className="w-4 h-4" aria-hidden /> Save eval
-      </button>
-    </section>
-  )
-}
-
-function EvalCard({ set, runs, isAdmin, onChanged }: { set: EvalSet; runs: EvalRun[]; isAdmin: boolean; onChanged: () => void }) {
+function EvalCard({ set, runs, isAdmin, onChanged, onCopy }: { set: EvalSet; runs: EvalRun[]; isAdmin: boolean; onChanged: () => void; onCopy?: () => void }) {
   const toast = useToastContext()
   const [comparing, compare] = useState(false)
   const complete = completedRuns(runs.filter(run => run.agent === set.agent))
@@ -157,6 +104,7 @@ function EvalCard({ set, runs, isAdmin, onChanged }: { set: EvalSet; runs: EvalR
             {open ? 'Hide results' : 'Results'}
           </button>
         ) : null}
+        <button type="button" className="zf-btn zf-btn-sm" disabled={!onCopy} onClick={onCopy}>Copy eval</button>
         {(complete.length >= 2 || comparing) && <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm"
           aria-expanded={comparing} onClick={() => compare(!comparing)}>
           {comparing ? 'Close comparison' : 'Compare runs'}
@@ -209,7 +157,7 @@ export default function Evals() {
   const [agents, setAgents] = useState<AgentRecord[]>([])
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
-  const [adding, setAdding] = useState(false)
+  const [draft, setDraft] = useState<EvalSet | null | undefined>(undefined)
   const [tab, setTab] = useState<'evals' | 'security'>('evals')
 
   const load = useCallback(async () => {
@@ -237,7 +185,7 @@ export default function Evals() {
           <p className="sn-page-sub">Run an agent against known cases and see, version by version, whether it got better or worse.</p>
         </div>
         {isAdmin ? (
-          <button type="button" className="zf-btn zf-btn-primary" onClick={() => setAdding(!adding)}>
+          <button type="button" className="zf-btn zf-btn-primary" disabled={draft !== undefined} onClick={() => { setTab('evals'); setDraft(null) }}>
             <Plus className="w-4 h-4" aria-hidden /> New eval
           </button>
         ) : null}
@@ -251,27 +199,26 @@ export default function Evals() {
             <button type="button" role="tab" id="tab-evals" aria-selected={tab === 'evals'} aria-controls="panel-evals" className="zf-btn zf-btn-ghost zf-btn-sm" onClick={() => setTab('evals')}>Evals</button>
             <button type="button" role="tab" id="tab-security" aria-selected={tab === 'security'} aria-controls="panel-security" className="zf-btn zf-btn-ghost zf-btn-sm" onClick={() => setTab('security')}>Security tests</button>
           </div>
+          {draft !== undefined && <div hidden={tab !== 'evals'}>
+            <EvalEditor agents={agents} source={draft} close={saved => {
+              setDraft(undefined)
+              if (saved) void load()
+            }} />
+          </div>}
           {tab === 'security' ? <div role="tabpanel" id="panel-security" aria-labelledby="tab-security"><SecurityTests /></div> : <div role="tabpanel" id="panel-evals" aria-labelledby="tab-evals" className="space-y-5">
           {error ? (
             <Notice tone="error">
               Could not load evals: {error}
             </Notice>
           ) : null}
-          {adding ? (
-            <NewEval
-              agents={agents}
-              onCreated={() => {
-                setAdding(false)
-                void load()
-              }}
-            />
-          ) : null}
           {sets.length === 0 ? (
             <p className="sn-empty">{loaded ? 'No evals yet. Create one to start catching regressions.' : 'Loading…'}</p>
           ) : (
             <ul className="sn-cards eval-cards">
               {sets.map((s) => (
-                <EvalCard key={s.id} set={s} runs={runs.filter((r) => r.eval_id === s.id)} isAdmin={isAdmin} onChanged={() => void load()} />
+                <EvalCard key={s.id} set={s} runs={runs.filter((r) => r.eval_id === s.id)} isAdmin={isAdmin}
+                  onCopy={draft === undefined ? () => { setDraft(s); window.requestAnimationFrame(() => document.querySelector('.ea-editor')?.scrollIntoView()) } : undefined}
+                  onChanged={() => void load()} />
               ))}
             </ul>
           )}
