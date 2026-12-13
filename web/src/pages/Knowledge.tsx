@@ -4,8 +4,11 @@ import { Link } from 'react-router'
 import { FileText, Lock, Search, Upload } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { getMemory, saveKnowledgeNote } from '../api/agentGateway'
-import { byteCount, indexDocuments, memoryText, readDocuments, search, validateCollection, type DocumentText } from '../lib/knowledge'
+import { byteCount, indexDocuments, memoryText, readDocuments, validateCollection, type DocumentText } from '../lib/knowledge'
 import { seal, unseal } from '../lib/knowledgeArchive'
+import { buildGraph, discover, keyOf, type Passage } from '../lib/discovery'
+import { MAX_SOURCES, toggleSource, type Excerpt } from '../lib/brief'
+import KnowledgeBrief from './KnowledgeBrief'
 import '../styles/knowledge.css'
 
 type Selection = { title: string; part: number; text: string }
@@ -65,6 +68,11 @@ function Collection() {
   const [query, setQuery] = useState('')
   const [scope, select] = useState('')
   const [related, expand] = useState(false)
+  const [connected, connect] = useState(false)
+  const [depth, setDepth] = useState<1 | 2>(2)
+  const [focus, setFocus] = useState<Passage>()
+  const [sources, update] = useState<Excerpt[]>([])
+  const included = new Set(sources.map(keyOf))
   const [chosen, choose] = useState<string[]>([])
   const [title, setTitle] = useState('')
   const [draft, setDraft] = useState('')
@@ -77,7 +85,9 @@ function Collection() {
   const files = useRef<HTMLInputElement>(null)
   const archive = useRef<HTMLInputElement>(null)
   const index = useMemo(() => indexDocuments(scope ? docs.filter(d => d.title === scope) : docs), [docs, scope])
-  const { hits, expansions } = useMemo(() => search(index, query, related), [index, query, related])
+  const graph = useMemo(() => connected ? buildGraph(index) : null, [connected, index])
+  const { hits, expansions } = useMemo(() => discover(index, query, related, graph, focus, depth),
+    [index, query, related, graph, focus, depth])
   const selected = docs.filter(d => chosen.includes(d.title))
 
   useEffect(() => {
@@ -99,6 +109,8 @@ function Collection() {
 
   function replace(next: DocumentText[]) {
     setDocs(validateCollection(next))
+    setFocus(undefined)
+    update(current => current.filter(x => next.some(doc => doc.title === x.title)))
     select('')
     setQuery('')
     choose([])
@@ -149,7 +161,7 @@ function Collection() {
                 {chosen.length === docs.length ? 'Deselect all' : 'Select all'}
               </button>
               <button className="auth-link" disabled={!chosen.length} onClick={() => {
-                if (window.confirm('Remove the selected documents from this tab?')) replace(docs.filter(d => !chosen.includes(d.title)))
+                if (window.confirm('Remove the selected documents and their brief excerpts from this tab?')) replace(docs.filter(d => !chosen.includes(d.title)))
               }}>Remove selected</button>
             </div>
             <div className="kb-files">
@@ -184,21 +196,56 @@ function Collection() {
         </fieldset>
         <section className="kb-panel glass-panel">
           <label className="sn-search"><Search size={16} /><input type="search" placeholder="Search passages"
-            aria-label="Search passages" maxLength={256} value={query} onChange={e => { setQuery(e.target.value); show(10) }} /></label>
+            aria-label="Search passages" maxLength={256} value={query} onChange={e => { setQuery(e.target.value); setFocus(undefined); show(10) }} /></label>
           <div className="kb-line">
-            <select aria-label="Document scope" className="sn-input" value={scope} onChange={e => { select(e.target.value); show(10) }}>
+            <select aria-label="Document scope" className="sn-input" value={scope} onChange={e => { select(e.target.value); setFocus(undefined); show(10) }}>
               <option value="">All documents</option>{docs.map(doc => <option key={doc.title}>{doc.title}</option>)}
             </select>
-            <label><input type="checkbox" checked={related} onChange={e => expand(e.target.checked)} /> Include related passages</label>
+            <label><input type="checkbox" disabled={connected} checked={!connected && related} onChange={e => expand(e.target.checked)} /> Include related passages</label>
           </div>
+          <div className="kb-line">
+            <label><input type="checkbox" checked={connected} onChange={e => {
+              connect(e.target.checked)
+              setFocus(undefined)
+              show(10)
+            }} /> Explore connections</label>
+            {connected && <select className="sn-input" aria-label="Connection depth" value={depth}
+              onChange={e => { setDepth(e.target.value === '1' ? 1 : 2); show(10) }}>
+              <option value="1">One link</option>
+              <option value="2">Up to two links</option>
+            </select>}
+          </div>
+          {connected && <p>Find passages through shared words. The trail shows why each result was included.
+            A connection does not establish agreement.</p>}
+          {focus && <div className="kb-line">
+            <strong>Connected to {focus.title} · {focus.part}</strong>
+            <button className="zf-btn" onClick={() => { setFocus(undefined); show(10) }}>Return to search</button>
+          </div>}
+          {sources.length > 0 && <KnowledgeBrief sources={sources} update={update} />}
           {expansions.length > 0 && <p>Related terms · {expansions.join(', ')}</p>}
           <h2 aria-live="polite">{hits.length} matching passages</h2>
           {!docs.length && <p>Import a document or paste text to start. Search uses word frequency and optional terms shared by matching passages.</p>}
           {docs.length > 0 && !hits.length && <p>Try a different word or change the document scope.</p>}
-          {hits.slice(0, limit).map(({ p, context }) => <article key={JSON.stringify([p.title, p.part])}>
-            <div className="kb-line"><strong><FileText size={15} /> {p.title} · {p.part}</strong>{context > 0 && <span>Related</span>}</div>
+          {hits.slice(0, limit).map(({ p, context, trail }) => <article className="kb-hit" key={keyOf(p)}>
+            <div className="kb-line"><strong><FileText size={15} /> {p.title} · {p.part}</strong>{context > 0 && <span>{trail.length ? 'Connected' : 'Related'}</span>}</div>
+            {trail.length > 0 && <ol className="kb-trail">
+              {trail.map(({ via, terms }) => <li key={keyOf(via)}>
+                From {via.title} · {via.part} through <strong>{terms.join(', ')}</strong>
+              </li>)}
+            </ol>}
             <pre>{p.text}</pre>
+            <div className="kb-line">
             <button className="zf-btn" disabled={busy} onClick={() => review({ title: p.title, text: p.text, part: p.part })}>Review for memory</button>
+            <button className="zf-btn" disabled={busy || (!included.has(keyOf(p)) && sources.length >= MAX_SOURCES)}
+              aria-pressed={included.has(keyOf(p))} onClick={() => update(toggleSource(sources, p))}>
+              {included.has(keyOf(p)) ? 'Remove from brief' : 'Add to brief'}
+            </button>
+            <button className="zf-btn" disabled={busy} onClick={() => {
+              connect(true)
+              setFocus(p)
+              show(10)
+            }}>Find connections</button>
+            </div>
           </article>)}
           {hits.length > limit && <button className="zf-btn" onClick={() => show(limit + 10)}>Show more</button>}
         </section>

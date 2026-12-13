@@ -27,3 +27,18 @@ Only **Save to my memory** submits the note to the agent gateway. The original d
 ## Verification
 
 Run npm test and npm run build from web, then run node knowledge-smoke.mjs with Chromium available. The smoke test uses a mocked gateway for desktop and phone layouts.
+
+## Explore connections
+
+Enable **Explore connections** to follow shared vocabulary from the five strongest search matches. Or choose **Find connections** on a passage to use it as the starting point. Change the depth to one or two links. Return to search to restore the original query. Changing the document scope rebuilds the graph within that scope.
+
+Each link shows up to three words contributing most to cosine similarity between TF-IDF vectors of passage bodies. The algorithm excludes numbers, single UTF-16 units, rare terms found in only one passage and terms above the frequency ceiling. It keeps at most ten neighbors per step and discounts the second hop. Results retain the strongest trail per passage, with at most 30 additional results. A link is a vocabulary clue. Read both sources to check their meaning. Collections without shared terminology may yield no links. There are no model embeddings or external requests.
+
+## Prepare a cited brief
+
+1. Choose **Add to brief** on up to 16 results. The brief retains passages across queries and document scopes.
+2. Open **Review brief**, optionally enter a question, edit or restore excerpts and change the citation order. Removing a document also removes its excerpts.
+3. Expand **Preview plain text**. Check source names and text for sensitive data and untrusted instructions. Edited excerpts carry an edited label. A citation references the local collection and does not prove authenticity.
+4. Copy or download the reviewed text, limited to 32 KiB including citations. These actions leave a plain text copy outside Sentra. No agent runs automatically. Saving a note to memory remains a separate action.
+
+The brief is temporary. Leaving Knowledge or removing its last excerpt discards the question and edits. Encrypted collections contain the selected original documents only.
