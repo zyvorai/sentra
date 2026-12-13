@@ -528,6 +528,7 @@ export async function listApprovals(): Promise<ApprovalItem[]> {
 }
 
 export interface AuditRow {
+  prev_hash?: string
   seq: number
   at: string
   session_id?: string | null
