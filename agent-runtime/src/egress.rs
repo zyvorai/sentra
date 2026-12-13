@@ -3552,6 +3552,87 @@ pub(crate) mod ask_tests {
         proxy_with_chain(state, &headers, request, None, &mut target).await
     }
 
+    /// Live check of the model socket against the real Claude API. Ignored: it spends a few tokens and needs a key, so
+    /// it runs only when asked: `ANTHROPIC_API_KEY=... cargo test live_claude -- --ignored`. It goes through the egress
+    /// broker with a vault credential, so it proves the descriptor, the bearer injection, the HTTPS call to
+    /// `api.anthropic.com`, and the `model.call` journal row with the reply's token counts.
+    #[tokio::test]
+    #[ignore = "calls the real Claude API; set ANTHROPIC_API_KEY and pass --ignored"]
+    async fn live_claude_answers_through_the_model_socket_and_is_journaled() {
+        if std::env::var("ANTHROPIC_API_KEY").is_err() {
+            eprintln!("ANTHROPIC_API_KEY is not set; nothing to check");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("zyvor-live-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let creds = dir.join("creds.json");
+        std::fs::write(
+            &creds,
+            json!({"anthropic": {
+                "host": "api.anthropic.com", "header": "authorization", "prefix": "Bearer ",
+                "env": "ANTHROPIC_API_KEY", "allowed_methods": ["POST"], "path_prefixes": ["/v1/"]
+            }})
+            .to_string(),
+        )
+        .unwrap();
+        let (state, session) = state_and_session_cfg(|c| c.credentials_file = Some(creds)).await;
+        let session = deploy_local_agent(&state, &session, |m| {
+            m.egress_allow_hosts = vec!["api.anthropic.com".into()];
+            m.allow_private_networks = false;
+            m.credentials = vec!["anthropic".into()];
+            m.model_socket = Some(crate::model::ModelSocket {
+                base_url: "https://api.anthropic.com/v1".into(),
+                model: Some("claude-haiku-5-5".into()),
+                credential: Some("anthropic".into()),
+                fallback_chain: None,
+                cache_secs: None,
+            });
+        })
+        .await;
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-zyvor-session-id",
+            session.id.to_string().parse().unwrap(),
+        );
+        headers.insert("x-zyvor-egress-capability", "cap".parse().unwrap());
+        // No temperature: Claude 4.7 and later refuse a value below 1.
+        let body = json!({
+            "model": "claude-haiku-5-5", "max_tokens": 20,
+            "messages": [{"role": "user", "content": "Reply with the single word: pong"}]
+        })
+        .to_string();
+        let request = EgressRequest {
+            url: "https://api.anthropic.com/v1/chat/completions".into(),
+            method: "POST".into(),
+            headers: Default::default(),
+            body_base64: Some(base64::engine::general_purpose::STANDARD.encode(body)),
+            // The guest names the credential; the broker adds the key itself.
+            credential: Some("anthropic".into()),
+        };
+        let mut target = AuditTarget::from_request(&headers, &request);
+        let out = proxy_with_chain(&state, &headers, request, None, &mut target)
+            .await
+            .unwrap_or_else(|e| panic!("the call failed: {} {}", e.0, e.1));
+        assert_eq!(out["status"], 200, "{out}");
+        let rows = state.store.audit.list(Some(session.id), 50).await.unwrap();
+        let row = rows
+            .iter()
+            .find(|r| r.action == "model.call" && r.phase == AuditPhase::Performed)
+            .expect("a performed model.call row");
+        assert_eq!(row.detail["path"], "model_socket");
+        assert!(
+            row.detail["prompt_tokens"].as_u64().unwrap_or(0) > 0,
+            "{row:?}"
+        );
+        assert!(
+            row.detail["completion_tokens"].as_u64().unwrap_or(0) > 0,
+            "{row:?}"
+        );
+        // The key never reaches the journal.
+        let key = std::env::var("ANTHROPIC_API_KEY").unwrap();
+        assert!(!serde_json::to_string(&rows).unwrap().contains(&key));
+    }
+
     #[tokio::test]
     async fn a_failing_model_socket_hands_over_to_the_chain_with_only_the_model_changed() {
         let (p1, seen1) = chat_stub(503).await;
