@@ -1,0 +1,18 @@
+.sn-cards.eval-cards { grid-template-columns: repeat(auto-fill, minmax(min(21rem, 100%), 1fr)); }
+.eval-cards .sn-card { min-width: 0; overflow-wrap: anywhere; }
+.eval-cards .ec-open { grid-column: 1 / -1; }
+.eval-compare { display: grid; grid-template-columns: minmax(0,1fr); gap: .85rem; font-size: .9rem; }
+.eval-compare p, .eval-compare small { color: var(--zf-secondary); line-height: 1.55; }
+.eval-compare > button { justify-self: start; }
+.eval-compare .sn-input { min-width: 0; width: 100%; max-width: 100%; }
+.ec-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .85rem; }
+.ec-grid label, .ec-grid section { min-width: 0; }
+.ec-grid label select { display: block; margin-top: .4rem; }
+.eval-compare details, .ec-summary { padding: .85rem; border: 1px solid var(--zf-hairline); border-radius: 12px; }
+.eval-compare summary { cursor: pointer; }
+.eval-compare details[open] summary { margin-bottom: .7rem; }
+.eval-compare details .ec-grid { margin-top: .65rem; }
+@media (max-width: 760px) {
+  .ec-grid { grid-template-columns: minmax(0,1fr); }
+  .eval-cards .sn-card { padding: 1rem; }
+}
