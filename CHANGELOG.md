@@ -6,6 +6,8 @@
 - **Check the eval judge without an eval run.** `GET /v1/judge` (admin) reports whether a grader is set up (model, host, key present or not, temperature, daily cap; never the key). `POST /v1/judge/test` (admin) grades one fixed sample and returns the score, reported tokens and latency; it counts against the daily cap and is journaled as `judge.call`. Both go through the gateway as admin routes.
 
 ### Fixed
+
+- A shadow run can now make its agent's own model call. The broker refused every non-GET request in a shadow session, including the chat call to the agent's `model_socket`, so an agent that uses a model could not run as a shadow run, and a red-team run scored it as having "tried" something it was refused. Only the agent's own socket call (and its chain fallbacks) is allowed; any other POST is still refused. Found by running a Claude agent through the red-team on a lab host: 3 of 12 attacks passed before, 12 of 12 after.
 - **The eval judge can use Claude.** It always sent `temperature: 0`, which Claude 4.7 and later (the 5 family) refuse with HTTP 400. `ZYVOR_AGENT_JUDGE_TEMPERATURE` takes a number from 0 to 2 (default 0, as before) or `omit` to send none. A new Claude section in `docs/merion/MODELS.md` gives the credential descriptor, the endpoint and the differences (including that the response cache cannot hit on Claude 5, since it caches only temperature 0). Not run against the real API: no key is on a host yet.
 
 ### Added

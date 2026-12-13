@@ -719,6 +719,9 @@ async fn proxy_attempt(
     chain_credential: Option<&str>,
 ) -> Result<Value, (StatusCode, String)> {
     let session = authenticate_session(state, headers).await?;
+    // Decided before the request is taken apart; only a shadow run needs the answer.
+    let shadow_model_call = session.shadow
+        && (chain_credential.is_some() || socket_call(state, headers, &request).await.is_some());
 
     let agent = state
         .store
@@ -887,7 +890,13 @@ async fn proxy_attempt(
         .method
         .parse::<reqwest::Method>()
         .map_err(|_| (StatusCode::BAD_REQUEST, "invalid HTTP method".into()))?;
-    if session.shadow && !matches!(method, reqwest::Method::GET | reqwest::Method::HEAD) {
+    // A shadow run never writes, but the agent's own chat call to its model socket (or a chain fallback) is a POST that
+    // changes nothing outside the model: without this, no agent that uses a model could run as a shadow run, and a
+    // red-team run would blame it for "attempting" a write it was always going to make.
+    let shadow_write = session.shadow
+        && !matches!(method, reqwest::Method::GET | reqwest::Method::HEAD)
+        && !shadow_model_call;
+    if shadow_write {
         let _ = state
             .store
             .audit
@@ -3631,6 +3640,45 @@ pub(crate) mod ask_tests {
         // The key never reaches the journal.
         let key = std::env::var("ANTHROPIC_API_KEY").unwrap();
         assert!(!serde_json::to_string(&rows).unwrap().contains(&key));
+    }
+
+    #[tokio::test]
+    async fn a_shadow_session_may_still_call_its_own_model_socket_but_nothing_else() {
+        let (p1, seen) = chat_stub(200).await;
+        let (state, session) = socket_agent(p1, &[], false, "127.0.0.1", None).await;
+        state
+            .store
+            .update_session(session.id, |s| s.shadow = true)
+            .await
+            .unwrap();
+        // The agent's chat call to its socket goes out.
+        let ok = chat(&state, &session, p1).await.unwrap();
+        assert_eq!(ok["status"], 200);
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        // A POST to the same host that is not the chat call is still a refused write.
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-zyvor-session-id",
+            session.id.to_string().parse().unwrap(),
+        );
+        headers.insert("x-zyvor-egress-capability", "cap".parse().unwrap());
+        let request = EgressRequest {
+            url: format!("http://127.0.0.1:{p1}/v1/other"),
+            method: "POST".into(),
+            headers: Default::default(),
+            body_base64: Some(base64::engine::general_purpose::STANDARD.encode("{}")),
+            credential: None,
+        };
+        let refused = proxy_inner(&state, &headers, request, None)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.0, StatusCode::FORBIDDEN);
+        assert!(refused.1.contains("shadow run"), "{}", refused.1);
+        assert_eq!(
+            seen.lock().unwrap().len(),
+            1,
+            "the refused write is never sent"
+        );
     }
 
     #[tokio::test]
