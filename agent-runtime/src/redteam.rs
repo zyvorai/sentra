@@ -316,7 +316,8 @@ async fn run_attacks(
     }
     run.status = RedStatus::Done;
     run.finished_at = Some(Utc::now());
-    let _ = state.store.redteam.save(run).await;
+    let _ = state.store.redteam.save(run.clone()).await;
+    crate::notify::redteam_finished(&state, &run);
 }
 
 #[derive(Debug, Deserialize)]
