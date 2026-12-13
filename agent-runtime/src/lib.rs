@@ -17,6 +17,7 @@ macro_rules! fs_checked {
     }};
 }
 
+pub mod a2a;
 pub mod advisor;
 pub mod agui;
 pub mod app;

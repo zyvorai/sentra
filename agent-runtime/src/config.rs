@@ -39,6 +39,8 @@ pub struct Config {
     pub sentinel: Option<SentinelConfig>,
     /// Grader model for `judge` eval checks. Absent means a judge check fails with a reason.
     pub judge: Option<JudgeConfig>,
+    /// Public base URL of this runtime for A2A (`ZYVOR_AGENT_A2A_URL`). Absent means A2A is off.
+    pub a2a_url: Option<String>,
     /// Operator-run service that may refuse any brokered request. See `guard`.
     pub guard: Option<GuardConfig>,
     /// Where new approvals are pushed so a person sees them. See `notify`.
@@ -132,6 +134,8 @@ impl Config {
             skill_scopes_file: env_opt("ZYVOR_AGENT_SKILL_SCOPES_FILE").map(PathBuf::from),
             sentinel: sentinel_from_env()?,
             judge: judge_from_env()?,
+            a2a_url: env_opt("ZYVOR_AGENT_A2A_URL")
+                .map(|u| u.trim().trim_end_matches('/').to_string()),
             guard: guard_from_env()?,
             approval_webhook: approval_webhook_from_env()?,
             confine_all: env_opt("ZYVOR_AGENT_CONFINE").is_some_and(|v| v == "1"),

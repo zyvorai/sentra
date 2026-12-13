@@ -225,6 +225,16 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         (["agents", name, "shadow"], "POST") if is_agent_name(name) => {
             Some(rule(format!("/v1/agents/{name}/shadow"), Access::Admin))
         }
+        // A2A: the card describes an agent (read); the JSON-RPC endpoint starts and cancels runs (admin).
+        (["agents", name, ".well-known", "agent-card.json"], "GET") if is_agent_name(name) => {
+            Some(rule(
+                format!("/v1/agents/{name}/.well-known/agent-card.json"),
+                Access::Read,
+            ))
+        }
+        (["a2a", name], "POST") if is_agent_name(name) => {
+            Some(rule(format!("/v1/a2a/{name}"), Access::Admin))
+        }
         // A token makes the agent speak for itself to others: minting is admin. The public key is for checking.
         (["agents", name, "identity-token"], "POST") if is_agent_name(name) => Some(rule(
             format!("/v1/agents/{name}/identity-token"),
@@ -477,6 +487,17 @@ mod tests {
         assert_eq!(red.access, Access::Admin);
         assert_eq!(red.upstream, "/v1/agents/code-fixer/redteam");
         assert_eq!(get("redteam-runs").unwrap().upstream, "/v1/redteam-runs");
+        let card = get("agents/code-fixer/.well-known/agent-card.json").unwrap();
+        assert_eq!(card.access, Access::Read);
+        assert_eq!(
+            card.upstream,
+            "/v1/agents/code-fixer/.well-known/agent-card.json"
+        );
+        let rpc = classify(&Method::POST, "a2a/code-fixer").unwrap();
+        assert_eq!(rpc.access, Access::Admin);
+        assert_eq!(rpc.upstream, "/v1/a2a/code-fixer");
+        assert!(get("a2a/code-fixer").is_none());
+        assert!(classify(&Method::POST, "a2a/Bad Name").is_none());
         let tok = classify(&Method::POST, "agents/code-fixer/identity-token").unwrap();
         assert_eq!(tok.access, Access::Admin);
         assert_eq!(tok.upstream, "/v1/agents/code-fixer/identity-token");

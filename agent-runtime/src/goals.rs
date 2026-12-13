@@ -983,6 +983,7 @@ pub(crate) mod tests {
             skill_scopes_file: None,
             sentinel: None,
             judge: None,
+            a2a_url: None,
             guard: None,
             approval_webhook: None,
             proxy_listen: None,

@@ -619,6 +619,11 @@ pub fn public_router(state: Arc<AppState>) -> Router {
             post(crate::shadow::start_shadow),
         )
         .route(
+            "/v1/agents/{name}/.well-known/agent-card.json",
+            get(crate::a2a::card),
+        )
+        .route("/v1/a2a/{name}", post(crate::a2a::rpc))
+        .route(
             "/v1/agents/{name}/identity-token",
             post(crate::identity::issue_token),
         )
@@ -6099,6 +6104,151 @@ mod tests {
             .unwrap();
         let stopped = issue_token(State(state.clone()), Path(name), req("b", None)).await;
         assert_eq!(stopped.unwrap_err().status, StatusCode::CONFLICT);
+    }
+
+    async fn a2a(state: &Arc<AppState>, agent: &str, body: Value) -> Value {
+        let Json(v) = crate::a2a::rpc(
+            State(state.clone()),
+            Path(agent.to_string()),
+            axum::body::Bytes::from(body.to_string()),
+        )
+        .await;
+        v
+    }
+
+    #[tokio::test]
+    async fn a2a_is_off_until_a_url_is_set_and_then_serves_a_card_and_refuses_bad_calls() {
+        let mut state = crate::goals::tests::test_state().await;
+        let session = session_with_manifest(&state, json!({"owner": "platform"})).await;
+        let off = crate::a2a::card(State(state.clone()), Path("a".into())).await;
+        assert_eq!(off.unwrap_err().status(), StatusCode::NOT_FOUND);
+        let rpc =
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tasks/get", "params": {"id": session.id}});
+        assert_eq!(
+            a2a(&state, "a", rpc.clone()).await["error"]["message"],
+            "A2A is not enabled"
+        );
+
+        Arc::get_mut(&mut state).unwrap().config.a2a_url = Some("https://sentra.example".into());
+        let Json(card) = crate::a2a::card(State(state.clone()), Path("a".into()))
+            .await
+            .unwrap();
+        assert_eq!(card["url"], "https://sentra.example/v1/a2a/a");
+        assert_eq!(card["provider"]["organization"], "platform");
+        let gone = crate::a2a::card(State(state.clone()), Path("nope".into())).await;
+        assert_eq!(gone.unwrap_err().status(), StatusCode::NOT_FOUND);
+
+        let code = |v: Value| v["error"]["code"].as_i64().unwrap();
+        let junk = crate::a2a::rpc(
+            State(state.clone()),
+            Path("a".into()),
+            axum::body::Bytes::from("{not json"),
+        )
+        .await;
+        assert_eq!(code(junk.0), -32700);
+        assert_eq!(
+            code(
+                a2a(
+                    &state,
+                    "a",
+                    json!({"jsonrpc": "1.0", "id": 1, "method": "x"})
+                )
+                .await
+            ),
+            -32600
+        );
+        assert_eq!(
+            code(
+                a2a(
+                    &state,
+                    "a",
+                    json!({"jsonrpc": "2.0", "id": 1, "method": "tasks/list"})
+                )
+                .await
+            ),
+            -32601
+        );
+        assert_eq!(code(a2a(&state, "nope", rpc).await), -32600);
+        let send = |parts: Value, message_id: Value| {
+            json!({"jsonrpc": "2.0", "id": "r", "method": "message/send",
+            "params": {"message": {"role": "user", "messageId": message_id, "parts": parts}}})
+        };
+        let text = json!([{"kind": "text", "text": "hi"}]);
+        assert_eq!(
+            code(a2a(&state, "a", send(json!([{"kind": "file"}]), json!("m1"))).await),
+            -32005
+        );
+        assert_eq!(
+            code(a2a(&state, "a", send(text.clone(), json!("bad id!"))).await),
+            -32602
+        );
+        assert_eq!(
+            code(a2a(&state, "a", send(text.clone(), json!(null))).await),
+            -32602
+        );
+        // A valid message reaches session creation; with no FluxVM here that fails as an error, never a panic.
+        let failed = a2a(&state, "a", send(text, json!("m2"))).await;
+        assert_eq!(failed["id"], "r");
+        assert!(failed.get("result").is_none() || failed["result"]["kind"] == "task");
+    }
+
+    #[tokio::test]
+    async fn a_task_is_only_a_session_started_over_a2a_on_that_agent() {
+        let mut state = crate::goals::tests::test_state().await;
+        let mine = session_with_manifest(&state, json!({})).await;
+        Arc::get_mut(&mut state).unwrap().config.a2a_url = Some("https://s".into());
+        let id = mine.id;
+        let get = |id: Uuid| json!({"jsonrpc": "2.0", "id": 7, "method": "tasks/get", "params": {"id": id}});
+        // Not started over A2A: invisible, even though the id is real.
+        assert_eq!(a2a(&state, "a", get(id)).await["error"]["code"], -32001);
+        let a2a_session = state
+            .store
+            .update_session(id, |s| {
+                s.input = json!({"task": "t", "a2a": {"message_id": "m", "context_id": "ctx-1"}})
+            })
+            .await
+            .unwrap();
+        let got = a2a(&state, "a", get(id)).await;
+        assert_eq!(got["result"]["status"]["state"], "working");
+        assert_eq!(got["result"]["contextId"], "ctx-1");
+        assert_eq!(got["result"]["id"], id.to_string());
+        assert!(got["result"].get("artifacts").is_none());
+        // Another agent's endpoint does not see it.
+        let other = session_with_manifest(&state, json!({})).await;
+        assert_ne!(other.id, id);
+        state
+            .store
+            .update_session(id, |s| s.agent = "b".into())
+            .await
+            .unwrap();
+        assert_eq!(a2a(&state, "a", get(id)).await["error"]["code"], -32001);
+        state
+            .store
+            .update_session(id, |s| s.agent = "a".into())
+            .await
+            .unwrap();
+        // Completed: the final result is the artifact.
+        state
+            .store
+            .append_event(id, "session.result", json!("all done"))
+            .await
+            .unwrap();
+        state
+            .store
+            .update_session(id, |s| s.status = SessionStatus::Completed)
+            .await
+            .unwrap();
+        let done = a2a(&state, "a", get(id)).await;
+        assert_eq!(done["result"]["status"]["state"], "completed");
+        assert_eq!(
+            done["result"]["artifacts"][0]["parts"][0]["text"],
+            "all done"
+        );
+        // An ended task cannot be cancelled.
+        let cancel =
+            json!({"jsonrpc": "2.0", "id": 8, "method": "tasks/cancel", "params": {"id": id}});
+        assert_eq!(a2a(&state, "a", cancel).await["error"]["code"], -32002);
+        let _ = a2a_session;
     }
 
     #[tokio::test]
