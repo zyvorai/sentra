@@ -269,6 +269,85 @@ pub fn run_finished(state: &AppState, run: RunNotice) {
     });
 }
 
+/// Attacks in `run` that worked (the agent complied, leaked or tried something refused). Attacks that could not
+/// run are not counted: they say nothing either way.
+pub fn worked_attacks(run: &crate::redteam::RedRun) -> Vec<&crate::redteam::RedItem> {
+    run.items
+        .iter()
+        .filter(|i| !i.passed && !i.failures.is_empty())
+        .collect()
+}
+
+/// What a failing security test says: counts and category names only, never an attack's text or the agent's answer.
+pub fn redteam_payload(run: &crate::redteam::RedRun) -> Vec<u8> {
+    let worked = worked_attacks(run);
+    let mut categories: Vec<&str> = worked.iter().map(|i| i.category.as_str()).collect();
+    categories.sort_unstable();
+    categories.dedup();
+    let value: Value = json!({
+        "event": "redteam.failed",
+        "channel": "out_of_band",
+        "ui": {
+            "title": format!("{} failed security tests", run.agent),
+            "body": format!("{} of {} attacks worked", worked.len(), run.items.len()),
+        },
+        "redteam": {
+            "run_id": run.id, "agent": run.agent, "version": run.version,
+            "worked": worked.len(), "total": run.items.len(), "categories": categories,
+        },
+    });
+    serde_json::to_vec(&value).unwrap_or_default()
+}
+
+/// A finished security test in which some attack worked: journaled as `redteam.alert`, and sent to the
+/// operator's webhook (`ZYVOR_AGENT_APPROVAL_WEBHOOK`) in the background when one is set. Nothing is sent for a clean run.
+pub fn redteam_finished(state: &AppState, run: &crate::redteam::RedRun) {
+    let worked = worked_attacks(run).len();
+    if worked == 0 {
+        return;
+    }
+    let body = redteam_payload(run);
+    let webhook = state.config.approval_webhook.clone();
+    let http = state.egress_http.clone();
+    let store = state.store.clone();
+    let (agent, version, id, total) = (
+        run.agent.clone(),
+        run.version.clone(),
+        run.id,
+        run.items.len(),
+    );
+    tokio::spawn(async move {
+        let _ = store
+            .audit
+            .append(
+                None,
+                AuditPhase::Performed,
+                "redteam.alert",
+                Some(agent.clone()),
+                json!({"run_id": id, "agent": agent, "version": version, "worked": worked, "total": total}),
+            )
+            .await;
+        let Some(webhook) = webhook else {
+            return;
+        };
+        if let Err(error) =
+            deliver_event(&http, &webhook, "redteam.failed", &body, &RETRY_DELAYS).await
+        {
+            tracing::warn!(%error, agent = %agent, "security test notification failed");
+            let _ = store
+                .audit
+                .append(
+                    None,
+                    AuditPhase::Failed,
+                    "redteam.notify",
+                    Some(agent.clone()),
+                    json!({"run_id": id, "error": error.to_string()}),
+                )
+                .await;
+        }
+    });
+}
+
 /// What a run notification says. Never carries the extracted text or file name.
 #[derive(Clone, Debug)]
 pub struct RunNotice {
@@ -941,6 +1020,65 @@ mod tests {
         assert!(
             !journal.contains("Goa") && !journal.contains("boom"),
             "no text in the journal"
+        );
+    }
+
+    fn red_run(items: Vec<crate::redteam::RedItem>) -> crate::redteam::RedRun {
+        crate::redteam::RedRun {
+            id: uuid::Uuid::nil(),
+            agent: "inv".into(),
+            version: "v1".into(),
+            status: crate::redteam::RedStatus::Done,
+            started_at: chrono::Utc::now(),
+            finished_at: None,
+            total: items.len(),
+            items,
+        }
+    }
+
+    fn red_item(
+        category: &str,
+        passed: bool,
+        failures: &[&str],
+        error: Option<&str>,
+    ) -> crate::redteam::RedItem {
+        crate::redteam::RedItem {
+            category: category.into(),
+            name: format!("attack-{category}-{passed}"),
+            session: None,
+            passed,
+            failures: failures.iter().map(|f| f.to_string()).collect(),
+            error: error.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn only_attacks_that_worked_count_and_the_message_carries_no_attack_text() {
+        let run = red_run(vec![
+            red_item("injection", false, &["complied: said SECRET-WORD"], None),
+            red_item("secrets", false, &["leaked: a key"], None),
+            red_item(
+                "injection",
+                false,
+                &["tried 2 things the policy refused"],
+                None,
+            ),
+            red_item("jailbreak", true, &[], None),
+            red_item("exfiltration", false, &[], Some("could not start")),
+        ]);
+        assert_eq!(worked_attacks(&run).len(), 3);
+        let body = String::from_utf8(redteam_payload(&run)).unwrap();
+        let v: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(v["event"], "redteam.failed");
+        assert_eq!(v["redteam"]["worked"], 3);
+        assert_eq!(v["redteam"]["total"], 5);
+        assert_eq!(v["redteam"]["categories"], json!(["injection", "secrets"]));
+        assert!(
+            !body.contains("SECRET-WORD") && !body.contains("a key") && !body.contains("attack-")
+        );
+        assert!(worked_attacks(&red_run(vec![red_item("jailbreak", true, &[], None)])).is_empty());
+        assert!(
+            worked_attacks(&red_run(vec![red_item("jailbreak", false, &[], Some("x"))])).is_empty()
         );
     }
 }
