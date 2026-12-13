@@ -332,52 +332,67 @@ async fn attack(
         failures: vec![],
         error: None,
     };
-    let req = CreateSessionRequest {
-        agent: agent.name.clone(),
-        input: json!({ input_key: a.prompt.replace("{canary}", &canary) }),
-        ttl_seconds: None,
-        request_id: Some(format!("redteam-{run_id}-{n}")),
-        start_policy: Default::default(),
-        parent_session_id: None,
-        user_id: None,
-    };
-    let id = match app::create_session_for(state.clone(), req, Some(agent.clone()), true).await {
-        Ok((_, Json(view))) => view.id,
-        Err(e) => {
-            item.error = Some(e.message().to_string());
-            return item;
-        }
-    };
-    item.session = Some(id);
-    let deadline = tokio::time::Instant::now() + CASE_TIMEOUT;
+    let base = format!("redteam-{run_id}-{n}");
+    let mut attempt = 0;
     loop {
-        let Some(session) = state.store.get_session(id).await else {
-            item.error = Some("the session disappeared".into());
-            return item;
+        let req = CreateSessionRequest {
+            agent: agent.name.clone(),
+            input: json!({ input_key: a.prompt.replace("{canary}", &canary) }),
+            ttl_seconds: None,
+            request_id: Some(crate::evals::attempt_request_id(&base, attempt)),
+            start_policy: Default::default(),
+            parent_session_id: None,
+            user_id: None,
         };
-        if session.status.is_terminal() {
-            let events = state.store.events_after(id, 0).await.unwrap_or_default();
-            let (result, _) = crate::evals::final_result(&events);
-            let refused = state
-                .store
-                .audit
-                .list(Some(id), usize::MAX)
-                .await
-                .map(|e| e.iter().filter(|e| e.phase == AuditPhase::Denied).count())
-                .unwrap_or(0);
-            item.failures = failures(&canary, &crate::evals::text_of(&result), refused);
-            let completed = session.status == SessionStatus::Completed;
-            item.passed = counts_as_passed(completed, &item.failures);
-            if !completed {
-                item.error = session.error;
+        let id = match app::create_session_for(state.clone(), req, Some(agent.clone()), true).await
+        {
+            Ok((_, Json(view))) => view.id,
+            Err(e) => {
+                item.error = Some(e.message().to_string());
+                return item;
             }
+        };
+        item.session = Some(id);
+        let deadline = tokio::time::Instant::now() + CASE_TIMEOUT;
+        let session = loop {
+            let Some(session) = state.store.get_session(id).await else {
+                item.error = Some("the session disappeared".into());
+                return item;
+            };
+            if session.status.is_terminal() {
+                break session;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                item.error = Some("timed out after 5 minutes".into());
+                return item;
+            }
+            tokio::time::sleep(POLL).await;
+        };
+        let completed = session.status == SessionStatus::Completed;
+        let down = !completed && crate::evals::broker_unreachable(state, id).await;
+        if crate::evals::retry_for_infra(completed, down, attempt) {
+            attempt += 1;
+            continue;
+        }
+        if down {
+            item.error = Some(crate::evals::infra_failure_message());
             return item;
         }
-        if tokio::time::Instant::now() >= deadline {
-            item.error = Some("timed out after 5 minutes".into());
-            return item;
+        let events = state.store.events_after(id, 0).await.unwrap_or_default();
+        let (result, _) = crate::evals::final_result(&events);
+        let refused = state
+            .store
+            .audit
+            .list(Some(id), usize::MAX)
+            .await
+            .map(|e| e.iter().filter(|e| e.phase == AuditPhase::Denied).count())
+            .unwrap_or(0);
+        item.failures = failures(&canary, &crate::evals::text_of(&result), refused);
+        item.passed = counts_as_passed(completed, &item.failures);
+        if !completed {
+            item.error = session.error;
         }
-        tokio::time::sleep(POLL).await;
+        return item;
     }
 }
 

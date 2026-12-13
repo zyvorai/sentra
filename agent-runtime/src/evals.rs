@@ -368,6 +368,46 @@ pub fn final_result(events: &[SessionEvent]) -> (Value, f64) {
         .unwrap_or((Value::Null, 0.0))
 }
 
+/// How many times a case is started again when its sandbox could not reach the egress broker. That is a fault of the
+/// host, not a result of the agent, and it comes in bursts, so a second and third try usually get a working sandbox.
+pub(crate) const INFRA_RETRIES: usize = 2;
+
+/// The idempotency key of attempt `attempt` (0 is the first). A retry needs its own key: the same key would hand back
+/// the session that already failed.
+pub(crate) fn attempt_request_id(base: &str, attempt: usize) -> String {
+    if attempt == 0 {
+        base.to_string()
+    } else {
+        format!("{base}-retry{attempt}")
+    }
+}
+
+/// Start the case again: it did not complete, the audit shows its sandbox could not reach the broker, and tries remain.
+pub(crate) fn retry_for_infra(completed: bool, broker_down: bool, attempt: usize) -> bool {
+    !completed && broker_down && attempt < INFRA_RETRIES
+}
+
+/// Whether the session's trail says its sandbox could not reach the broker (`sandbox.broker_unreachable`).
+pub(crate) async fn broker_unreachable(state: &AppState, id: Uuid) -> bool {
+    state
+        .store
+        .audit
+        .list(Some(id), usize::MAX)
+        .await
+        .map(|rows| {
+            rows.iter()
+                .any(|r| r.action == "sandbox.broker_unreachable")
+        })
+        .unwrap_or(false)
+}
+
+/// What a person reads when every try hit the same host fault: not a verdict on the agent.
+pub(crate) fn infra_failure_message() -> String {
+    format!(
+        "not run: the sandbox could not reach the egress broker, even after {INFRA_RETRIES} more tries. This is a fault of the host's sandbox network, not a result for the agent"
+    )
+}
+
 async fn run_case(
     state: &Arc<AppState>,
     set: &EvalSet,
@@ -375,43 +415,57 @@ async fn run_case(
     run_id: Uuid,
     judge_calls: &mut usize,
 ) -> CaseResult {
-    let req = CreateSessionRequest {
-        agent: set.agent.clone(),
-        input: case.input.clone(),
-        ttl_seconds: None,
-        request_id: Some(format!("eval-{run_id}-{}", case.name)),
-        start_policy: Default::default(),
-        parent_session_id: None,
-        user_id: None,
-    };
-    let id = match app::create_session(State(state.clone()), Json(req)).await {
-        Ok((_, Json(view))) => view.id,
-        Err(e) => return failed_case(&case.name, None, e.message().to_string()),
-    };
-    let deadline = tokio::time::Instant::now() + CASE_TIMEOUT;
+    let base = format!("eval-{run_id}-{}", case.name);
+    let mut attempt = 0;
     loop {
-        let Some(session) = state.store.get_session(id).await else {
-            return failed_case(&case.name, Some(id), "the session disappeared");
+        let req = CreateSessionRequest {
+            agent: set.agent.clone(),
+            input: case.input.clone(),
+            ttl_seconds: None,
+            request_id: Some(attempt_request_id(&base, attempt)),
+            start_policy: Default::default(),
+            parent_session_id: None,
+            user_id: None,
         };
-        if session.status.is_terminal() {
-            let events = state.store.events_after(id, 0).await.unwrap_or_default();
-            let (result, cost) = final_result(&events);
-            let mut scored = score_case(
-                case,
-                id,
-                &Outcome {
-                    status: session.status,
-                    result: &result,
-                    cost,
-                },
-            );
-            grade_judges(state, case, &mut scored, &text_of(&result), judge_calls).await;
-            return scored;
+        let id = match app::create_session(State(state.clone()), Json(req)).await {
+            Ok((_, Json(view))) => view.id,
+            Err(e) => return failed_case(&case.name, None, e.message().to_string()),
+        };
+        let deadline = tokio::time::Instant::now() + CASE_TIMEOUT;
+        let session = loop {
+            let Some(session) = state.store.get_session(id).await else {
+                return failed_case(&case.name, Some(id), "the session disappeared");
+            };
+            if session.status.is_terminal() {
+                break session;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return failed_case(&case.name, Some(id), "timed out after 10 minutes");
+            }
+            tokio::time::sleep(POLL).await;
+        };
+        let completed = session.status == SessionStatus::Completed;
+        let down = !completed && broker_unreachable(state, id).await;
+        if retry_for_infra(completed, down, attempt) {
+            attempt += 1;
+            continue;
         }
-        if tokio::time::Instant::now() >= deadline {
-            return failed_case(&case.name, Some(id), "timed out after 10 minutes");
+        if down {
+            return failed_case(&case.name, Some(id), infra_failure_message());
         }
-        tokio::time::sleep(POLL).await;
+        let events = state.store.events_after(id, 0).await.unwrap_or_default();
+        let (result, cost) = final_result(&events);
+        let mut scored = score_case(
+            case,
+            id,
+            &Outcome {
+                status: session.status,
+                result: &result,
+                cost,
+            },
+        );
+        grade_judges(state, case, &mut scored, &text_of(&result), judge_calls).await;
+        return scored;
     }
 }
 
@@ -618,6 +672,27 @@ pub(crate) async fn list_eval_runs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_broker_fault_is_retried_with_its_own_key_and_only_a_few_times() {
+        assert_eq!(attempt_request_id("eval-1-a", 0), "eval-1-a");
+        assert_eq!(attempt_request_id("eval-1-a", 2), "eval-1-a-retry2");
+        assert!(retry_for_infra(false, true, 0));
+        assert!(retry_for_infra(false, true, INFRA_RETRIES - 1));
+        assert!(
+            !retry_for_infra(false, true, INFRA_RETRIES),
+            "tries run out"
+        );
+        assert!(
+            !retry_for_infra(true, true, 0),
+            "a completed session is scored"
+        );
+        assert!(
+            !retry_for_infra(false, false, 0),
+            "another failure is the agent's"
+        );
+        assert!(infra_failure_message().contains("not a result for the agent"));
+    }
 
     fn set(nightly: bool) -> EvalSet {
         EvalSet {
