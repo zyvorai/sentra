@@ -982,6 +982,7 @@ pub(crate) mod tests {
             model_cache_secs: None,
             skill_scopes_file: None,
             sentinel: None,
+            judge: None,
             guard: None,
             approval_webhook: None,
             proxy_listen: None,

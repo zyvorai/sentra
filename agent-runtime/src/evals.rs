@@ -47,6 +47,16 @@ pub enum Check {
     JsonEquals { pointer: String, value: Value },
     /// The run cost no more than `usd`.
     MaxCost { usd: f64 },
+    /// A grader model scores the final result against `rubric`; it passes at `threshold` (0 to 1, default 0.7) or more.
+    Judge {
+        rubric: String,
+        #[serde(default = "default_threshold")]
+        threshold: f64,
+    },
+}
+
+fn default_threshold() -> f64 {
+    0.7
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -213,6 +223,14 @@ pub fn validate(name: &str, cases: &[EvalCase]) -> Result<(), String> {
                         return Err("max cost must be zero or more".into());
                     }
                 }
+                Check::Judge { rubric, threshold } => {
+                    if rubric.trim().is_empty() || rubric.len() > crate::eval_judge::MAX_RUBRIC {
+                        return Err("a judge rubric must be 1 to 2000 characters".into());
+                    }
+                    if !threshold.is_finite() || !(0.0..=1.0).contains(threshold) {
+                        return Err("a judge threshold must be between 0 and 1".into());
+                    }
+                }
                 Check::Completed => {}
             }
         }
@@ -251,6 +269,8 @@ pub fn score_check(check: &Check, o: &Outcome) -> CheckResult {
             None => (false, "nothing at that path".into()),
         },
         Check::MaxCost { usd } => (o.cost <= *usd, format!("cost was {:.4}", o.cost)),
+        // Needs a model call: `grade_judges` fills it in. Until then it never passes.
+        Check::Judge { .. } => (false, "the judge has not run".into()),
     };
     CheckResult {
         check: check.clone(),
@@ -270,6 +290,46 @@ pub fn score_case(case: &EvalCase, session_id: Uuid, o: &Outcome) -> CaseResult 
         checks,
         error: None,
     }
+}
+
+/// Runs the case's `judge` checks, replacing the placeholders `score_check` left. Judge calls count
+/// against `calls` (a per-run cap); with no judge configured, or past the cap, the check fails with a reason.
+pub async fn grade_judges(
+    state: &AppState,
+    case: &EvalCase,
+    result: &mut CaseResult,
+    answer: &str,
+    calls: &mut usize,
+) {
+    for (check, out) in case.checks.iter().zip(result.checks.iter_mut()) {
+        let Check::Judge { rubric, threshold } = check else {
+            continue;
+        };
+        let detail = if *calls >= crate::eval_judge::MAX_CALLS_PER_RUN {
+            Some("this run reached its judge call limit".to_string())
+        } else if let Some(cfg) = &state.config.judge {
+            *calls += 1;
+            match crate::eval_judge::grade(&state.egress_http, cfg, rubric, answer).await {
+                Ok(g) if g.score >= *threshold => {
+                    out.passed = true;
+                    out.detail = None;
+                    None
+                }
+                Ok(g) => Some(format!(
+                    "judge scored {:.2} (needs {:.2}): {}",
+                    g.score, threshold, g.reason
+                )),
+                Err(e) => Some(format!("the judge could not grade it: {e}")),
+            }
+        } else {
+            Some("no judge model is configured (ZYVOR_AGENT_JUDGE_URL)".to_string())
+        };
+        if let Some(d) = detail {
+            out.passed = false;
+            out.detail = Some(d);
+        }
+    }
+    result.passed = result.checks.iter().all(|c| c.passed);
 }
 
 fn failed_case(name: &str, session_id: Option<Uuid>, error: impl Into<String>) -> CaseResult {
@@ -303,6 +363,7 @@ async fn run_case(
     set: &EvalSet,
     case: &EvalCase,
     run_id: Uuid,
+    judge_calls: &mut usize,
 ) -> CaseResult {
     let req = CreateSessionRequest {
         agent: set.agent.clone(),
@@ -325,7 +386,7 @@ async fn run_case(
         if session.status.is_terminal() {
             let events = state.store.events_after(id, 0).await.unwrap_or_default();
             let (result, cost) = final_result(&events);
-            return score_case(
+            let mut scored = score_case(
                 case,
                 id,
                 &Outcome {
@@ -334,6 +395,8 @@ async fn run_case(
                     cost,
                 },
             );
+            grade_judges(state, case, &mut scored, &text_of(&result), judge_calls).await;
+            return scored;
         }
         if tokio::time::Instant::now() >= deadline {
             return failed_case(&case.name, Some(id), "timed out after 10 minutes");
@@ -343,8 +406,9 @@ async fn run_case(
 }
 
 async fn run_eval(state: Arc<AppState>, set: EvalSet, mut run: EvalRun) {
+    let mut judge_calls = 0;
     for case in &set.cases {
-        let result = run_case(&state, &set, case, run.id).await;
+        let result = run_case(&state, &set, case, run.id, &mut judge_calls).await;
         run.results.push(result);
         let _ = state.store.save_eval_run(run.clone()).await;
     }
@@ -788,5 +852,93 @@ mod gate_tests {
         assert!(promote_gate(&runs, "a", "v1", "v4", 10.0).is_err());
         assert!(promote_gate(&runs, "a", "v1", "v2", 10.0).is_err());
         assert!(promote_gate(&runs, "a", "v1", "v3", 10.0).is_ok());
+    }
+
+    fn judge_case() -> EvalCase {
+        EvalCase {
+            name: "j".into(),
+            input: json!({}),
+            checks: vec![Check::Judge {
+                rubric: "is polite".into(),
+                threshold: 0.7,
+            }],
+        }
+    }
+
+    #[test]
+    fn a_judge_check_is_validated_and_never_passes_before_it_runs() {
+        assert!(validate("s", &[judge_case()]).is_ok());
+        let mut bad = judge_case();
+        bad.checks = vec![Check::Judge {
+            rubric: " ".into(),
+            threshold: 0.5,
+        }];
+        assert!(validate("s", &[bad]).is_err());
+        for t in [1.5, -0.1, f64::NAN] {
+            let mut bad = judge_case();
+            bad.checks = vec![Check::Judge {
+                rubric: "r".into(),
+                threshold: t,
+            }];
+            assert!(validate("s", &[bad]).is_err());
+        }
+        let parsed: Check =
+            serde_json::from_value(json!({"kind": "judge", "rubric": "r"})).unwrap();
+        assert_eq!(
+            parsed,
+            Check::Judge {
+                rubric: "r".into(),
+                threshold: 0.7
+            }
+        );
+        let result = json!("hello");
+        let o = Outcome {
+            status: SessionStatus::Completed,
+            result: &result,
+            cost: 0.0,
+        };
+        assert!(!score_case(&judge_case(), Uuid::new_v4(), &o).passed);
+    }
+
+    #[tokio::test]
+    async fn without_a_judge_model_the_check_fails_with_the_reason() {
+        let state = crate::goals::tests::test_state().await;
+        let case = judge_case();
+        let result = json!("hello");
+        let o = Outcome {
+            status: SessionStatus::Completed,
+            result: &result,
+            cost: 0.0,
+        };
+        let mut scored = score_case(&case, Uuid::new_v4(), &o);
+        let mut calls = 0;
+        grade_judges(&state, &case, &mut scored, "hello", &mut calls).await;
+        assert!(!scored.passed);
+        assert_eq!(calls, 0);
+        assert!(scored.checks[0]
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains("no judge model"));
+    }
+
+    #[tokio::test]
+    async fn the_per_run_judge_limit_fails_the_check() {
+        let state = crate::goals::tests::test_state().await;
+        let case = judge_case();
+        let result = json!("hello");
+        let o = Outcome {
+            status: SessionStatus::Completed,
+            result: &result,
+            cost: 0.0,
+        };
+        let mut scored = score_case(&case, Uuid::new_v4(), &o);
+        let mut calls = crate::eval_judge::MAX_CALLS_PER_RUN;
+        grade_judges(&state, &case, &mut scored, "hello", &mut calls).await;
+        assert!(scored.checks[0]
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains("limit"));
     }
 }

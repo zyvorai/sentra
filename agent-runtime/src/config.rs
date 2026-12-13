@@ -1,7 +1,9 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-use crate::{guard::GuardConfig, notify::ApprovalWebhook, sentinel::SentinelConfig};
+use crate::{
+    eval_judge::JudgeConfig, guard::GuardConfig, notify::ApprovalWebhook, sentinel::SentinelConfig,
+};
 use anyhow::{Context, Result};
 use std::{net::SocketAddr, path::PathBuf, time::Duration};
 
@@ -35,6 +37,8 @@ pub struct Config {
     /// Reviewer model for `egress_mode: "sentinel"`. Absent means sentinel
     /// agents fall back to asking an operator.
     pub sentinel: Option<SentinelConfig>,
+    /// Grader model for `judge` eval checks. Absent means a judge check fails with a reason.
+    pub judge: Option<JudgeConfig>,
     /// Operator-run service that may refuse any brokered request. See `guard`.
     pub guard: Option<GuardConfig>,
     /// Where new approvals are pushed so a person sees them. See `notify`.
@@ -127,6 +131,7 @@ impl Config {
                 .map(|n| n.min(86_400)),
             skill_scopes_file: env_opt("ZYVOR_AGENT_SKILL_SCOPES_FILE").map(PathBuf::from),
             sentinel: sentinel_from_env()?,
+            judge: judge_from_env()?,
             guard: guard_from_env()?,
             approval_webhook: approval_webhook_from_env()?,
             confine_all: env_opt("ZYVOR_AGENT_CONFINE").is_some_and(|v| v == "1"),
@@ -227,6 +232,20 @@ fn sentinel_from_env() -> Result<Option<SentinelConfig>> {
         api_key: env_opt("ZYVOR_AGENT_SENTINEL_API_KEY"),
         timeout: Duration::from_secs(env_parse("ZYVOR_AGENT_SENTINEL_TIMEOUT_SECS", "15")?),
         can_allow: env_opt("ZYVOR_AGENT_SENTINEL_CAN_ALLOW").is_some_and(|v| v == "1"),
+    }))
+}
+
+fn judge_from_env() -> Result<Option<JudgeConfig>> {
+    let Some(url) = env_opt("ZYVOR_AGENT_JUDGE_URL") else {
+        return Ok(None);
+    };
+    let model = env_opt("ZYVOR_AGENT_JUDGE_MODEL")
+        .context("ZYVOR_AGENT_JUDGE_MODEL is required when ZYVOR_AGENT_JUDGE_URL is set")?;
+    Ok(Some(JudgeConfig {
+        url,
+        model,
+        api_key: env_opt("ZYVOR_AGENT_JUDGE_API_KEY"),
+        timeout: Duration::from_secs(env_parse("ZYVOR_AGENT_JUDGE_TIMEOUT_SECS", "30")?),
     }))
 }
 
