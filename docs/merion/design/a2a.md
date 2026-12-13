@@ -27,5 +27,5 @@ A task is visible only through the agent it was started on, and only if it was s
 
 - Streaming (`message/stream`), push notifications, `tasks/resubscribe`, `input-required` (an approval wait shows as `working`), file or data parts (refused with `-32005`).
 - Per-user ownership of tasks: all callers share the admin gate.
-- The client side and attaching identity tokens to outbound calls.
+- A client helper: an agent calls another over A2A with ordinary brokered HTTP to `/v1/a2a/{name}` (egress allowlist, approvals and audit apply as for any request). List the peer's host in `identity_hosts` and the broker adds the caller's identity token ([agent-identity.md](agent-identity.md)). The runtime does not run the call or parse the card for the agent.
 - The only end-to-end check so far is unit tests: no real FluxVM session was started over A2A.

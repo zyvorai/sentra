@@ -21,8 +21,16 @@ A standard JWT, `alg: EdDSA`, header `kid` = first 16 hex characters of the key'
 
 `GET /v1/agents/{name}/identity-key` returns `public_key` (hex), `x` (base64url) and `kid`. Verify the signature, then `iss`, `aud` and `exp`. `agent-runtime/src/identity.rs` has `verify` as a reference.
 
+## Calling another service as this agent
+
+An agent manifest can list `identity_hosts` (up to 20 lower-case host names). For a brokered request to one of them, the egress broker adds `X-Sentra-Agent-Identity: <token>`: a fresh token (60 seconds, audience = the host name without port, `iss`/`sub`/`agent`/`version` of the running session). The request still goes through the normal egress policy, approvals, credentials and audit; the header only says who is calling, and it does not grant anything.
+
+- Only the JSON egress API adds the header. The transparent forward proxy (`ZYVOR_AGENT_PROXY_LISTEN`, CONNECT and TLS interception) does not, so an agent that reaches a listed host through the proxy goes out without it.
+- A caller-supplied `X-Sentra-Agent-Identity` header is always dropped, so an agent cannot present another's identity.
+- Fail closed: if the host is listed but `ZYVOR_AGENT_RECORDING_KEY` is not set, the request is refused with 503 instead of going out anonymous.
+- The receiving side must check the signature against `GET /v1/agents/{name}/identity-key` on the issuing runtime and compare `aud` with its own host name.
+
 ## Not built
 
 - No revocation list: a token is good until it expires, so the 15-minute cap is the limit. Pausing the agent stops new tokens, not ones already issued.
-- Nothing attaches a token automatically yet; the egress broker will do that for A2A calls.
 - The agent itself cannot ask for a token from inside its sandbox; minting is an operator call.

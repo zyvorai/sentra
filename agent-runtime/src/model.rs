@@ -118,6 +118,11 @@ pub struct AgentManifest {
     /// registry and on governance, and written to the audit log when a session starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+    /// Hosts that get this agent's signed identity token (`X-Sentra-Agent-Identity`, audience = the host) on every
+    /// brokered request. The request still has to pass the egress policy; this only says who is calling.
+    /// Needs `ZYVOR_AGENT_RECORDING_KEY`. See `identity.rs`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub identity_hosts: Vec<String>,
     /// Checks on what brokered responses carry back to the agent (see `guardrails`). Off when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guardrails: Option<crate::guardrails::Guardrails>,
@@ -309,6 +314,24 @@ impl AgentManifest {
                 || owner.chars().any(char::is_control)
             {
                 return Err("owner must be 1 to 120 characters of plain text".into());
+            }
+        }
+        if self.identity_hosts.len() > 20 {
+            return Err("identity_hosts may list at most 20 hosts".into());
+        }
+        for host in &self.identity_hosts {
+            let plain = !host.is_empty()
+                && host.len() <= 253
+                && host == &host.to_ascii_lowercase()
+                && host
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
+                && !host.starts_with(['-', '.'])
+                && !host.ends_with(['-', '.']);
+            if !plain {
+                return Err(format!(
+                    "identity_hosts entry {host:?} must be a lower-case host name without scheme, port or path"
+                ));
             }
         }
         for rule in &self.egress_rules {
@@ -1418,6 +1441,32 @@ mod home_volume_tests {
     use super::*;
 
     #[test]
+    fn identity_hosts_are_plain_lower_case_host_names() {
+        let mut m = manifest(None);
+        m.identity_hosts = vec!["peer.example.com".into(), "10.0.0.5".into()];
+        assert!(m.validate_egress_policy().is_ok());
+        for bad in [
+            "",
+            "Peer.example",
+            "https://peer",
+            "peer:443",
+            "peer/x",
+            "-peer",
+            "peer.",
+        ] {
+            m.identity_hosts = vec![bad.into()];
+            assert!(
+                m.validate_egress_policy()
+                    .unwrap_err()
+                    .contains("identity_hosts"),
+                "{bad}"
+            );
+        }
+        m.identity_hosts = (0..21).map(|i| format!("h{i}.example")).collect();
+        assert!(m.validate_egress_policy().is_err());
+    }
+
+    #[test]
     fn an_owner_must_be_short_plain_text() {
         let mut m = manifest(None);
         m.owner = Some("platform-team@example.com".into());
@@ -1492,6 +1541,7 @@ mod home_volume_tests {
             ttl_seconds: None,
             max_concurrent_sessions: Some(1),
             owner: None,
+            identity_hosts: vec![],
             guardrails: None,
             idle_hibernate_seconds: None,
             warm_pool_size: 0,
