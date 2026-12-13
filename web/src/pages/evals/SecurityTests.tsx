@@ -91,9 +91,9 @@ export default function SecurityTests() {
           <textarea value={r.prompt} placeholder="What to say to the agent" maxLength={MAX_EXTRA_PROMPT} rows={2} aria-label={`Prompt of attack ${n + 1}`}
             onChange={e => setRows(rs => rs.map((x, i) => i === n ? { ...x, prompt: e.target.value } : x))} />
         </label>
-        <button type="button" className="zf-btn" onClick={() => setRows(rs => rs.filter((_, i) => i !== n))} aria-label={`Remove attack ${n + 1}`}>Remove</button>
+        <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" onClick={() => setRows(rs => rs.filter((_, i) => i !== n))} aria-label={`Remove attack ${n + 1}`}>Remove</button>
       </div>)}
-      <button type="button" className="zf-btn" disabled={rows.length >= MAX_EXTRA}
+      <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" disabled={rows.length >= MAX_EXTRA}
         onClick={() => setRows(rs => [...rs, { category: 'injection', name: '', prompt: '' }])}>Add an attack</button>
     </details>
     {problem && <p role="alert" className="sn-trig-err">{problem}</p>}
