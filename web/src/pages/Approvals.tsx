@@ -1,197 +1,172 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { Check, ChevronDown, X } from 'lucide-react'
-import {
-  decideApproval,
-  getSessionCockpit,
-  listApprovals,
-  listSessions,
-  type ApprovalItem,
-  type SessionView,
-} from '../api/agents'
-import { ChangesetDiff } from '../components/merion/ChangesetDiff'
-import { ago } from '../lib/agentOverview'
+import { listApprovals, listSessions, type ApprovalItem, type SessionView } from '../api/agents'
 import { buildInbox, type InboxItem } from '../lib/governance'
+import { elapsed, emptyFilter, filterQueue, queueStats, type QueueFilter } from '../lib/approvalReview'
 import { formatDuration } from '../lib/runTrace'
-import { useToastContext } from '../contexts/ToastContext'
-import { toastFailure } from '../utils/toastError'
 import { formatUserError } from '../utils/apiError'
 import { Notice, Pill, Segmented, toneOfStatus } from '../components/ui'
+import ApprovalReview from './ApprovalReview'
+import '../styles/approvalQueue.css'
 
 type Tab = 'pending' | 'decided'
+const batch = 25
 
-function ApprovalCard({
-  item,
-  onDecided,
-}: {
-  item: InboxItem
-  onDecided: () => void
-}) {
-  const toast = useToastContext()
-  const { approval: a } = item
-  const [open, setOpen] = useState(false)
-  const [planned, setPlanned] = useState<unknown>(null)
-  const [loading, setLoading] = useState(false)
-  const [busy, setBusy] = useState(false)
+function RunLink({ item }: { item: InboxItem }) {
+  return <Link to={'/app/runs/' + encodeURIComponent(item.approval.session_id)} className="auth-link">
+    {item.agent || 'View run'}
+  </Link>
+}
 
-  const toggle = async () => {
-    const next = !open
-    setOpen(next)
-    if (next && planned === null && a.kind === 'changeset') {
-      setLoading(true)
-      try {
-        const cockpit = await getSessionCockpit(a.session_id)
-        setPlanned(cockpit.pending_approvals?.find((p) => p.id === a.id)?.planned_action ?? false)
-      } catch (e) {
-        toastFailure(toast, 'Could not load the changes', e)
-        setPlanned(false)
-      } finally {
-        setLoading(false)
-      }
-    }
-  }
-
-  const decide = async (decision: 'approved' | 'denied') => {
-    setBusy(true)
-    try {
-      await decideApproval(a.id, { decision, comment: `console ${decision}` })
-      toast.success(decision === 'approved' ? 'Approved' : 'Denied')
-      onDecided()
-    } catch (e) {
-      toastFailure(toast, 'Approval decision failed', e)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <li className="glass-panel sn-appr" data-overdue={item.overdue || undefined}>
-      <div className="sn-appr-head">
-        <div className="sn-appr-main">
-          <strong>{a.subject || a.kind}</strong>
-          <span>{a.prompt}</span>
-          <span className="sn-appr-meta">
-            {item.agent ? <Link to={`/app/runs/${a.session_id}`} className="auth-link">{item.agent}</Link> : 'unknown agent'} ·
-            waiting {formatDuration(item.waitingMs)}
-            {item.overdue ? ' · overdue' : ''}
-          </span>
-        </div>
-        <div className="sn-appr-actions">
-          <button type="button" className="zf-btn zf-btn-ghost" onClick={() => void toggle()} aria-expanded={open}>
-            Review <ChevronDown className="w-4 h-4" aria-hidden />
-          </button>
-          <button type="button" className="zf-btn zf-btn-ghost" disabled={busy} onClick={() => void decide('denied')}>
-            <X className="w-4 h-4" aria-hidden /> Deny
-          </button>
-          <button type="button" className="zf-btn zf-btn-primary" disabled={busy} onClick={() => void decide('approved')}>
-            <Check className="w-4 h-4" aria-hidden /> Approve
-          </button>
-        </div>
+function ApprovalCard({ item, refresh }: { item: InboxItem; refresh: () => Promise<void> }) {
+  const [open, toggle] = useState(false)
+  const a = item.approval
+  return <li className="glass-panel sn-appr" data-overdue={item.overdue || undefined}>
+    <div className="sn-appr-head">
+      <div className="sn-appr-main">
+        <strong>{a.subject || a.kind}</strong>
+        <span>{a.prompt}</span>
+        <span className="sn-appr-meta">
+          <RunLink item={item} /> · {a.kind} · {Number.isFinite(Date.parse(a.created_at)) ?
+            'waiting ' + formatDuration(item.waitingMs) : 'wait unknown'}
+          {item.overdue && ' · overdue'}
+        </span>
       </div>
-      {open ? (
-        <div className="sn-appr-body">
-          {loading ? <p className="sn-empty">Loading the changes…</p> : null}
-          {!loading && planned ? <ChangesetDiff planned={planned} /> : null}
-          {!loading && planned === false ? (
-            <p className="sn-empty">
-              {a.kind === 'changeset' ? 'No change details are available for this approval.' : 'This approval has no file changes to show.'}
-            </p>
-          ) : null}
+      <button className="zf-btn zf-btn-ghost" onClick={() => toggle(!open)} aria-expanded={open}>
+        {open ? 'Close review' : 'Review'}
+      </button>
+    </div>
+    {open && <ApprovalReview approval={a} refresh={refresh} />}
+  </li>
+}
+
+function History({ items }: { items: InboxItem[] }) {
+  return <ul className="sn-appr-list">
+    {items.map(item => {
+      const a = item.approval
+      const ms = elapsed(a)
+      return <li key={a.id} className="glass-panel sn-appr">
+        <div className="sn-appr-head">
+          <div className="sn-appr-main">
+            <strong>{a.subject || a.kind}</strong>
+            <span>{a.prompt}</span>
+            <span className="sn-appr-meta"><RunLink item={item} /> · {a.kind}
+              {a.decided_at && ' · ' + new Date(a.decided_at).toLocaleString()}
+              {ms !== null && ' · elapsed ' + formatDuration(ms)}
+            </span>
+          </div>
+          <Pill tone={toneOfStatus(a.status)}>{a.status}</Pill>
         </div>
-      ) : null}
-    </li>
-  )
+        {a.apply_error && <p className="aq-failure">Change not applied · {a.apply_error}</p>}
+        <details>
+          <summary>Decision details</summary>
+          <p>Request {a.id}</p>
+          <p>Requested {new Date(a.created_at).toLocaleString()}</p>
+          {a.decided_by && <p>Decided by {a.decided_by}</p>}
+          {a.grant_scope && <p>Grant scope · {a.grant_scope}</p>}
+          <p>{a.comment || 'No comment recorded.'}</p>
+        </details>
+      </li>
+    })}
+  </ul>
 }
 
 export default function Approvals() {
   const [approvals, setApprovals] = useState<ApprovalItem[]>([])
   const [sessions, setSessions] = useState<SessionView[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [missingNames, setMissingNames] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [tab, setTab] = useState<Tab>('pending')
-
+  const [filters, setFilters] = useState(emptyFilter)
+  const [limit, show] = useState(batch)
+  const generation = useRef(0)
+  const loading = useRef(false)
   const load = useCallback(async () => {
+    const request = ++generation.current
+    loading.current = true
     const [a, s] = await Promise.allSettled([listApprovals(), listSessions()])
+    if (request !== generation.current) return
+    loading.current = false
     if (a.status === 'fulfilled') setApprovals(a.value ?? [])
     if (s.status === 'fulfilled') setSessions(s.value.items ?? [])
+    setMissingNames(s.status === 'rejected')
     setError(a.status === 'rejected' ? formatUserError(a.reason) : null)
     setLoaded(true)
   }, [])
 
   useEffect(() => {
     void load()
-    const t = setInterval(() => void load(), 5000)
+    const t = setInterval(() => { if (!document.hidden && !loading.current) void load() }, 5000)
     return () => clearInterval(t)
   }, [load])
 
-  const inbox = useMemo(() => buildInbox(approvals, sessions), [approvals, sessions])
+  const inbox = useMemo(() => buildInbox(approvals, sessions, Date.now(), approvals.length), [approvals, sessions])
+  const stats = useMemo(() => queueStats(inbox.pending, inbox.decided), [inbox])
   const list = tab === 'pending' ? inbox.pending : inbox.decided
+  const matches = filterQueue(list, filters)
+  const visible = matches.slice(0, limit)
+  const agents = [...new Set([...inbox.pending, ...inbox.decided].flatMap(item => item.agent ? [item.agent] : []))].sort()
+  const kinds = [...new Set(approvals.map(a => a.kind))].sort()
+  function update(part: Partial<QueueFilter>) {
+    setFilters(f => ({ ...f, ...part }))
+    show(batch)
+  }
 
-  return (
-    <div className="space-y-5">
-      <header>
-        <h1 className="sn-page-title">Approvals</h1>
-        <p className="sn-page-sub">What your agents want to do and are waiting on you for. The longest wait comes first.</p>
-      </header>
-
-      <Segmented
-        label="Show"
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: 'pending', label: `Waiting (${inbox.pending.length})` },
-          { value: 'decided', label: 'Decided' },
-        ]}
-      />
-
-      {error ? (
-        <Notice tone="error">
-          Could not load approvals: {error}
-        </Notice>
-      ) : null}
-
-      {list.length === 0 ? (
-        <p className="sn-empty">
-          {!loaded ? 'Loading…' : tab === 'pending' ? 'Nothing is waiting on you.' : 'No decisions yet.'}
-        </p>
-      ) : tab === 'pending' ? (
-        <ul className="sn-appr-list">
-          {list.map((i) => (
-            <ApprovalCard key={i.approval.id} item={i} onDecided={() => void load()} />
-          ))}
-        </ul>
-      ) : (
-        <div className="glass-panel sn-table-wrap">
-          <table className="sn-table">
-            <thead>
-              <tr>
-                <th>What</th>
-                <th>Agent</th>
-                <th>Decision</th>
-                <th>When</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map(({ approval: a, agent }) => (
-                <tr key={a.id}>
-                  <td>
-                    {a.subject || a.kind}
-                    <span className="sn-table-sub">{a.prompt}</span>
-                  </td>
-                  <td>{agent ?? '–'}</td>
-                  <td>
-                    <Pill tone={toneOfStatus(a.status)}>{a.status}</Pill>
-                  </td>
-                  <td>{ago(a.decided_at ?? a.created_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+  return <div className="space-y-5 aq">
+    <header>
+      <h1 className="sn-page-title">Approvals</h1>
+      <p className="sn-page-sub">Oldest requests first. Overdue means waiting at least one hour.</p>
+    </header>
+    {loaded && !error && <div className="sn-stats">
+      {[
+        ['Overdue', stats.overdue], ['Expired', stats.expired], ['Failed to apply', stats.failed],
+        ['Median decision time (' + stats.samples + ')', stats.median === null ? '—' : formatDuration(stats.median)],
+      ].map(([label, value]) => <div className="sn-stat" key={label}>
+        <span className="sn-stat-label">{label}</span><span className="sn-stat-value">{value}</span>
+      </div>)}
+    </div>}
+    <Segmented label="Show" value={tab} onChange={(next: Tab) => { setTab(next); update({ state: '' }) }}
+      options={[
+        { value: 'pending', label: 'Waiting (' + inbox.pending.length + ')' },
+        { value: 'decided', label: 'Decided (' + inbox.decided.length + ')' },
+      ]} />
+    <div className="aq-fields">
+      <label>Search requests<input className="sn-input" type="search" placeholder="Prompt, note, ID…" value={filters.query}
+        onChange={e => update({ query: e.target.value })} /></label>
+      <label>Agent<select className="sn-input" value={filters.agent} onChange={e => update({ agent: e.target.value })}>
+        <option value="">All agents</option>
+        {filters.agent && !agents.includes(filters.agent) && <option>{filters.agent}</option>}
+        {agents.map(a => <option key={a}>{a}</option>)}
+      </select></label>
+      <label>Kind<select className="sn-input" value={filters.kind} onChange={e => update({ kind: e.target.value })}>
+        <option value="">All kinds</option>
+        {filters.kind && !kinds.includes(filters.kind) && <option>{filters.kind}</option>}
+        {kinds.map(k => <option key={k}>{k}</option>)}
+      </select></label>
+      <label>Outcome<select className="sn-input" value={filters.state} onChange={e => update({ state: e.target.value })}>
+        <option value="">All</option>
+        {tab === 'pending' ? <option value="overdue">Overdue</option> : <>
+          <option value="approved">Approved</option><option value="denied">Denied</option>
+          <option value="expired">Expired</option><option value="apply-error">Failed to apply</option>
+        </>}
+      </select></label>
     </div>
-  )
+    <div className="sn-appr-actions">
+      <button className="zf-btn zf-btn-sm" onClick={() => update(emptyFilter)}>Reset filters</button>
+      <button className="zf-btn zf-btn-sm" onClick={() => void load()}>Refresh</button>
+      {loaded && <span aria-live="polite">Showing {visible.length} of {matches.length} matches</span>}
+    </div>
+    {error && <Notice tone="error">Could not refresh approvals. Displayed records may be stale. {error}</Notice>}
+    {missingNames && <p>Session lookup failed. Agent names may be unavailable or stale.</p>}
+    {!loaded ? <p>Loading…</p> : !matches.length ? !error && <p className="sn-empty">
+      {list.length ? 'No matching requests.' : tab === 'pending' ? 'Nothing is waiting on you.' : 'No decisions yet.'}
+    </p> : tab === 'pending' ? <ul className="sn-appr-list">
+      {visible.map(item => <ApprovalCard key={item.approval.id} item={item} refresh={load} />)}
+    </ul> : <History items={visible} />}
+    {matches.length > limit && <button className="zf-btn" onClick={() => show(limit + batch)}>Show more</button>}
+  </div>
 }

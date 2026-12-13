@@ -1,0 +1,12 @@
+.aq-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem,100%),1fr)); gap: .85rem; }
+.aq-fields label, .aq-review label { min-width: 0; font-size: .9rem; }
+.aq .sn-input { display: block; width: 100%; margin-top: .4rem; min-width: 0; }
+.aq .sn-appr-list { grid-template-columns: minmax(0,1fr); }
+.aq .sn-appr { min-width: 0; overflow-wrap: anywhere; }
+.aq .sn-appr-actions { align-items: center; }
+.aq .sn-appr details { margin-top: .75rem; }
+.aq summary { cursor: pointer; }
+.aq-failure, .aq [role=alert] { margin-top: .5rem; color: var(--zf-danger-text); }
+.aq-review { display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; gap: .85rem; }
+.aq-review pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 18rem; overflow: auto; padding: .75rem; background: var(--zf-canvas); }
+.aq-review p, .aq details p { font-size: .9rem; line-height: 1.55; }

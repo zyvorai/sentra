@@ -506,6 +506,13 @@ export async function diffArtifacts(older: string, newer: string): Promise<Artif
 }
 
 export interface ApprovalItem {
+  planned_action?: unknown
+  preview?: { kind: string; fields: { label: string; value: string }[] } | null
+  comment?: string | null
+  decided_by?: string | null
+  apply_error?: string | null
+  grant_scope?: string | null
+  broker_held?: boolean
   id: string
   session_id: string
   kind: string

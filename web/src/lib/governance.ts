@@ -24,10 +24,12 @@ export function buildInbox(
   approvals: ApprovalItem[],
   sessions: SessionView[],
   now: number = Date.now(),
+  historyLimit = 50,
 ): { pending: InboxItem[]; decided: InboxItem[] } {
   const agentOf = new Map(sessions.map((s) => [s.id, s.agent]))
   const wrap = (approval: ApprovalItem): InboxItem => {
-    const waitingMs = Math.max(0, now - ts(approval.created_at))
+    const created = Date.parse(approval.created_at)
+    const waitingMs = Number.isFinite(created) ? Math.max(0, now - created) : 0
     return { approval, agent: agentOf.get(approval.session_id) ?? null, waitingMs, overdue: waitingMs >= OVERDUE_MS }
   }
   const pending = approvals.filter((a) => a.status === 'pending').map(wrap)
@@ -36,7 +38,7 @@ export function buildInbox(
     .filter((a) => a.status !== 'pending')
     .map(wrap)
     .sort((a, b) => ts(b.approval.decided_at ?? b.approval.created_at) - ts(a.approval.decided_at ?? a.approval.created_at))
-    .slice(0, 50)
+    .slice(0, historyLimit)
   return { pending, decided }
 }
 
