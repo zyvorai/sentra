@@ -4,8 +4,8 @@
 | Metric | Value |
 |--------|-------|
 | Workspace crates | 54 |
-| Workspace version | 0.5.1 |
-| Web package version | 0.5.1 |
+| Workspace version | 0.5.2 |
+| Web package version | 0.5.2 |
 | React version | 19.3.1 |
 | Rough web route matches | 445 |
 | App.tsx path= count | 143 |

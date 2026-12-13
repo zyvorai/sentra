@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **The judge check is counted and capped.** Each judge call is journaled as `judge.call` (model and the tokens the reply reported; never the rubric or the answer), the evidence pack's spend section has a `judge` block (calls, failed calls, tokens, unpriced), and `ZYVOR_AGENT_JUDGE_MAX_CALLS_PER_DAY` (default 2000, 0 = no cap) refuses further grades with a plain reason on the check. Judge calls still sit outside the agents' own model budgets, and the daily count lives in memory, so a restart resets it.
+
 ## 0.5.2 - 2026-12-13
 
 ### Changed

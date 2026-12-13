@@ -250,6 +250,7 @@ fn judge_from_env() -> Result<Option<JudgeConfig>> {
         model,
         api_key: env_opt("ZYVOR_AGENT_JUDGE_API_KEY"),
         timeout: Duration::from_secs(env_parse("ZYVOR_AGENT_JUDGE_TIMEOUT_SECS", "30")?),
+        max_per_day: env_parse("ZYVOR_AGENT_JUDGE_MAX_CALLS_PER_DAY", "2000")?,
     }))
 }
 
