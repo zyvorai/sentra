@@ -35,6 +35,9 @@ pub struct JudgeConfig {
     pub timeout: Duration,
     /// Calls allowed in any 24 hours; 0 means no cap.
     pub max_per_day: u64,
+    /// Sampling temperature sent with each grade. `None` leaves it out, which Claude 4.7 and later models require
+    /// (they refuse a value below 1).
+    pub temperature: Option<f64>,
 }
 
 /// Judge calls made in the last 24 hours, oldest first.
@@ -97,15 +100,17 @@ pub async fn grade(
     answer: &str,
 ) -> Result<Grade> {
     let answer: String = answer.chars().take(MAX_ANSWER_CHARS).collect();
-    let body = json!({
+    let mut body = json!({
         "model": config.model,
-        "temperature": 0,
         "max_tokens": 200,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": json!({"rubric": rubric, "answer": answer}).to_string()},
         ],
     });
+    if let Some(t) = config.temperature {
+        body["temperature"] = json!(t);
+    }
     let endpoint = format!("{}/chat/completions", config.url.trim_end_matches('/'));
     let mut call = http.post(endpoint).timeout(config.timeout).json(&body);
     if let Some(key) = &config.api_key {
@@ -227,6 +232,7 @@ mod tests {
             api_key: None,
             timeout: Duration::from_secs(5),
             max_per_day: 0,
+            temperature: Some(0.0),
         };
         let long = "x".repeat(MAX_ANSWER_CHARS + 500);
         let g = grade(&reqwest::Client::new(), &cfg, "be brief", &long)
@@ -249,5 +255,44 @@ mod tests {
         assert!(w.take(0, Duration::from_secs(60)));
         // With a zero-length window every earlier call has aged out.
         assert!(w.take(1, Duration::ZERO));
+    }
+
+    #[tokio::test]
+    async fn the_temperature_is_sent_only_when_configured() {
+        let seen: std::sync::Arc<std::sync::Mutex<Option<Value>>> = Default::default();
+        let sink = std::sync::Arc::clone(&seen);
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(move |Json(body): Json<Value>| {
+                let sink = sink.clone();
+                async move {
+                    *sink.lock().unwrap() = Some(body);
+                    Json(json!({"choices": [{"message": {"content": "{\"score\":1}"}}]}))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let mut cfg = JudgeConfig {
+            url: format!("http://{addr}/v1"),
+            model: "j".into(),
+            api_key: None,
+            timeout: Duration::from_secs(5),
+            max_per_day: 0,
+            temperature: Some(0.0),
+        };
+        let http = reqwest::Client::new();
+        grade(&http, &cfg, "r", "a").await.unwrap();
+        assert_eq!(seen.lock().unwrap().as_ref().unwrap()["temperature"], 0.0);
+        cfg.temperature = None;
+        grade(&http, &cfg, "r", "a").await.unwrap();
+        assert!(seen
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .get("temperature")
+            .is_none());
     }
 }

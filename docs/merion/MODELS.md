@@ -71,6 +71,38 @@ you rely on it**: providers change endpoints, and these are examples, not endors
 A vendor running its own model in the same data center lists that host in the descriptor and keeps the traffic inside
 its network; nothing in Merion sends a prompt anywhere the vault does not allow.
 
+## Claude (Anthropic)
+
+Anthropic serves an OpenAI-compatible endpoint, so Claude works as a model socket and as the eval judge. Checked against Anthropic's
+[OpenAI SDK compatibility page](https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk); **not run from Sentra**, because no key
+has been put on a host yet.
+
+```json
+{
+  "anthropic": { "host": "api.anthropic.com", "header": "authorization", "prefix": "Bearer ", "env": "ANTHROPIC_API_KEY",
+                 "allowed_methods": ["POST"], "path_prefixes": ["/v1/"] }
+}
+```
+
+An agent: `"credentials": ["anthropic"]` and `"model_socket": {"base_url": "https://api.anthropic.com/v1", "model": "claude-sonnet-5-5", "credential": "anthropic"}`.
+Put `ANTHROPIC_API_KEY` in the runtime's environment (`secrets/runtime.env` on a userland install) and the descriptor file at `ZYVOR_AGENT_CREDENTIALS_FILE`.
+A key scoped to an organization (a personal or service-account key) also needs an `anthropic-workspace-id` header on every request; the vault descriptor
+does not add one, so use a Developer API key that belongs to a workspace, or put a gateway in front.
+
+The eval judge takes the same endpoint: `ZYVOR_AGENT_JUDGE_URL=https://api.anthropic.com/v1`, `ZYVOR_AGENT_JUDGE_MODEL=claude-haiku-5-5` (or another Claude model),
+`ZYVOR_AGENT_JUDGE_API_KEY=<the key>` and **`ZYVOR_AGENT_JUDGE_TEMPERATURE=omit`**.
+
+Things that differ from other OpenAI-compatible providers:
+
+- **Temperature.** Claude 4.7 and later (so the whole 5 family) answer a `temperature` below 1 with HTTP 400. Leave it out in agent requests, and set
+  `ZYVOR_AGENT_JUDGE_TEMPERATURE=omit` for the judge (the default is 0, which those models refuse).
+- **The response cache will not hit.** It stores only requests that set `temperature` to exactly 0 (a sampled answer is not a repeatable one), and a Claude 5
+  request cannot say that. Leave `cache_secs` off for Claude models.
+- `response_format` accepts only `json_schema` with `strict: true`; `n` must be 1; a forced `tool_choice` is refused on some models; prompt caching, audio and
+  file inputs are not available through this endpoint. Anthropic describes the layer as meant for trying models, not as a long-term production path; the native
+  Messages API (through `ctx.fetch`) has the full feature set.
+- The reply's `usage` fields are filled in, so spend is counted and priced as for any other endpoint once the model is in the price file.
+
 ## Honest limits
 
 - Only **OpenAI-compatible chat completions** are supported. A provider with its own protocol needs a small gateway in

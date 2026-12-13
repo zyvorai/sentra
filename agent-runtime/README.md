@@ -187,6 +187,7 @@ A `judge` eval check (`{"kind":"judge","rubric":"...","threshold":0.7}`) has a m
 | `ZYVOR_AGENT_JUDGE_MODEL` | Model name. Required when the URL is set. |
 | `ZYVOR_AGENT_JUDGE_API_KEY` | Optional bearer token. |
 | `ZYVOR_AGENT_JUDGE_TIMEOUT_SECS` | Per-grade timeout, default 30. |
+| `ZYVOR_AGENT_JUDGE_TEMPERATURE` | Sampling temperature sent with each grade: a number from 0 to 2, default 0, or `omit` to send none. Claude 4.7 and later refuse a value below 1, so use `omit` there ([Claude](../docs/merion/MODELS.md#claude-anthropic)). |
 | `ZYVOR_AGENT_JUDGE_MAX_CALLS_PER_DAY` | Judge calls allowed in any 24 hours, default 2000, `0` = no cap. Counted in memory: a restart resets it. |
 
 The judge sees only the rubric and the answer (cut to 8,000 characters), and is told the answer is untrusted. A missing grader, an error, a grade outside 0 to 1 or an unparseable answer fails the check with the reason; it never passes by default. One eval run makes at most 100 judge calls. Judge calls go straight to the configured endpoint, not through the agent's egress.
