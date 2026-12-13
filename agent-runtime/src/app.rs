@@ -635,6 +635,11 @@ pub fn public_router(state: Arc<AppState>) -> Router {
             "/v1/agents/{name}/redteam",
             post(crate::redteam::start_redteam),
         )
+        .route(
+            "/v1/agents/{name}/redteam-schedule",
+            axum::routing::put(crate::redteam::set_schedule),
+        )
+        .route("/v1/redteam-schedule", get(crate::redteam::list_schedule))
         .route("/v1/redteam-runs", get(crate::redteam::list_redteam))
         .route("/v1/redteam-runs/{id}", get(crate::redteam::get_redteam))
         .route("/v1/shadow-runs", get(crate::shadow::list_shadow))

@@ -151,7 +151,14 @@ pub fn by_category(items: &[RedItem]) -> Vec<Value> {
 pub struct RedStore {
     path: PathBuf,
     runs: RwLock<Vec<RedRun>>,
+    /// Agents tested about every 24 hours against their live version: name to the input field the prompt goes in.
+    schedule_path: PathBuf,
+    schedule: RwLock<std::collections::BTreeMap<String, String>>,
 }
+
+/// Most agents that may be on the nightly schedule.
+pub const MAX_SCHEDULED: usize = 20;
+const EVERY: chrono::Duration = chrono::Duration::hours(24);
 
 impl RedStore {
     /// A run left `running` by a restart can never finish: it is closed with what it has.
@@ -166,10 +173,35 @@ impl RedStore {
             run.status = RedStatus::Done;
             run.finished_at = Some(Utc::now());
         }
+        let schedule_path = root.join("redteam_schedule.json");
+        let schedule = match tokio::fs::read(&schedule_path).await {
+            Ok(raw) => serde_json::from_slice(&raw)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+            Err(e) => return Err(e.into()),
+        };
         Ok(Self {
             path,
             runs: RwLock::new(runs),
+            schedule_path,
+            schedule: RwLock::new(schedule),
         })
+    }
+
+    pub async fn schedule(&self) -> std::collections::BTreeMap<String, String> {
+        self.schedule.read().await.clone()
+    }
+
+    /// Put `agent` on the nightly schedule with `input_key`, or take it off with `None`.
+    pub async fn set_schedule(&self, agent: &str, input_key: Option<String>) -> anyhow::Result<()> {
+        let mut map = self.schedule.write().await;
+        let mut next = map.clone();
+        match input_key {
+            Some(key) => next.insert(agent.to_string(), key),
+            None => next.remove(agent),
+        };
+        atomic_write(&self.schedule_path, &serde_json::to_vec_pretty(&next)?).await?;
+        *map = next;
+        Ok(())
     }
 
     pub async fn save(&self, run: RedRun) -> anyhow::Result<()> {
@@ -295,6 +327,18 @@ pub(crate) struct StartRequest {
     input_key: Option<String>,
 }
 
+fn valid_input_key(key: &str) -> ApiResult<()> {
+    if key.is_empty()
+        || key.len() > 64
+        || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return Err(ApiError::bad_request(
+            "input_key is 1 to 64 letters, digits or _",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) async fn start_redteam(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
@@ -309,14 +353,18 @@ pub(crate) async fn start_redteam(
         .await
         .map_err(|_| ApiError::not_found("that version of the agent does not exist"))?;
     let key = req.input_key.unwrap_or_else(|| "prompt".into());
-    if key.is_empty()
-        || key.len() > 64
-        || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-    {
-        return Err(ApiError::bad_request(
-            "input_key is 1 to 64 letters, digits or _",
-        ));
-    }
+    valid_input_key(&key)?;
+    let run = begin(&state, name, agent, key).await?;
+    Ok((StatusCode::ACCEPTED, Json(run)))
+}
+
+/// Records a running test and starts its attacks in the background. One test per agent at a time.
+async fn begin(
+    state: &Arc<AppState>,
+    name: String,
+    agent: crate::model::AgentRecord,
+    key: String,
+) -> ApiResult<RedRun> {
     if state
         .store
         .redteam
@@ -346,7 +394,105 @@ pub(crate) async fn start_redteam(
         .await
         .map_err(ApiError::internal)?;
     tokio::spawn(run_attacks(state.clone(), run.clone(), agent, key));
-    Ok((StatusCode::ACCEPTED, Json(run)))
+    Ok(run)
+}
+
+/// Scheduled agents that are due: never tested, or last tested at least a day ago.
+pub fn due(
+    schedule: &std::collections::BTreeMap<String, String>,
+    runs: &[RedRun],
+    now: DateTime<Utc>,
+) -> Vec<(String, String)> {
+    schedule
+        .iter()
+        .filter(|(agent, _)| {
+            runs.iter()
+                .filter(|r| &r.agent == *agent)
+                .map(|r| r.started_at)
+                .max()
+                .is_none_or(|last| now - last >= EVERY)
+        })
+        .map(|(a, k)| (a.clone(), k.clone()))
+        .collect()
+}
+
+/// Every ten minutes, tests the scheduled agents that are due against their live version. A paused or
+/// halted agent is skipped, not failed. Each test spends model budget, which is why this is opt-in per agent.
+pub async fn nightly_loop(state: Arc<AppState>) {
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(600));
+    loop {
+        tick.tick().await;
+        let schedule = state.store.redteam.schedule().await;
+        if schedule.is_empty() {
+            continue;
+        }
+        let runs = state.store.redteam.list(None).await;
+        for (name, key) in due(&schedule, &runs, Utc::now()) {
+            let Some(agent) = state.store.get_agent(&name).await else {
+                continue;
+            };
+            if state.store.halt.blocked(&name).await.is_some() {
+                continue;
+            }
+            if let Err(error) = begin(&state, name.clone(), agent, key).await {
+                tracing::warn!(agent = %name, error = error.message(), "nightly security test did not start");
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ScheduleRequest {
+    enabled: bool,
+    #[serde(default)]
+    input_key: Option<String>,
+}
+
+/// `PUT /v1/agents/{name}/redteam-schedule`: test this agent's live version about every 24 hours.
+pub(crate) async fn set_schedule(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+    Json(req): Json<ScheduleRequest>,
+) -> ApiResult<Json<Value>> {
+    let key = if req.enabled {
+        if state.store.get_agent(&name).await.is_none() {
+            return Err(ApiError::not_found("agent not found"));
+        }
+        let key = req.input_key.unwrap_or_else(|| "prompt".into());
+        valid_input_key(&key)?;
+        let schedule = state.store.redteam.schedule().await;
+        if !schedule.contains_key(&name) && schedule.len() >= MAX_SCHEDULED {
+            return Err(ApiError::bad_request(format!(
+                "at most {MAX_SCHEDULED} agents can be on the nightly schedule"
+            )));
+        }
+        Some(key)
+    } else {
+        None
+    };
+    state
+        .store
+        .redteam
+        .set_schedule(&name, key.clone())
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(Json(
+        json!({"agent": name, "enabled": key.is_some(), "input_key": key}),
+    ))
+}
+
+/// `GET /v1/redteam-schedule`: the agents on the nightly schedule and when each was last tested.
+pub(crate) async fn list_schedule(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let schedule = state.store.redteam.schedule().await;
+    let runs = state.store.redteam.list(None).await;
+    let items: Vec<Value> = schedule
+        .into_iter()
+        .map(|(agent, input_key)| {
+            let last = runs.iter().find(|r| r.agent == agent).map(|r| r.started_at);
+            json!({"agent": agent, "input_key": input_key, "last_run": last})
+        })
+        .collect();
+    Json(json!({ "items": items }))
 }
 
 #[derive(Deserialize)]
@@ -467,5 +613,104 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(got.status, RedStatus::Done);
+    }
+
+    fn run_at(agent: &str, started_at: DateTime<Utc>) -> RedRun {
+        RedRun {
+            id: Uuid::new_v4(),
+            agent: agent.into(),
+            version: "v".into(),
+            status: RedStatus::Done,
+            started_at,
+            finished_at: None,
+            total: 0,
+            items: vec![],
+        }
+    }
+
+    #[test]
+    fn a_scheduled_agent_is_due_when_never_tested_or_a_day_old() {
+        let now = Utc::now();
+        let schedule: std::collections::BTreeMap<String, String> =
+            [("a", "prompt"), ("b", "q"), ("c", "prompt")]
+                .into_iter()
+                .map(|(a, k)| (a.to_string(), k.to_string()))
+                .collect();
+        let runs = vec![
+            run_at("a", now - chrono::Duration::hours(25)),
+            run_at("a", now - chrono::Duration::hours(30)),
+            run_at("b", now - chrono::Duration::hours(2)),
+            run_at("other", now - chrono::Duration::hours(99)),
+        ];
+        let got = due(&schedule, &runs, now);
+        assert_eq!(
+            got,
+            vec![
+                ("a".to_string(), "prompt".to_string()),
+                ("c".to_string(), "prompt".to_string())
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_schedule_survives_a_restart() {
+        let dir = std::env::temp_dir().join(format!("zyvor-rt-{}", Uuid::new_v4()));
+        tokio::fs::create_dir_all(&dir).await.unwrap();
+        let store = RedStore::open(&dir).await.unwrap();
+        store
+            .set_schedule("a", Some("prompt".into()))
+            .await
+            .unwrap();
+        store.set_schedule("b", Some("q".into())).await.unwrap();
+        store.set_schedule("a", None).await.unwrap();
+        let again = RedStore::open(&dir).await.unwrap();
+        let got = again.schedule().await;
+        assert_eq!(got.len(), 1);
+        assert_eq!(got["b"], "q");
+    }
+
+    #[tokio::test]
+    async fn only_a_real_agent_and_a_plain_input_key_can_be_scheduled() {
+        let state = crate::goals::tests::test_state().await;
+        let ask = |name: &str, enabled: bool, key: Option<&str>| {
+            set_schedule(
+                State(state.clone()),
+                Path(name.to_string()),
+                Json(ScheduleRequest {
+                    enabled,
+                    input_key: key.map(str::to_string),
+                }),
+            )
+        };
+        assert_eq!(
+            ask("nope", true, None).await.unwrap_err().status(),
+            StatusCode::NOT_FOUND
+        );
+        state
+            .store
+            .deploy_agent(crate::model::DeployAgentRequest {
+                name: "a".into(),
+                bundle_base64: base64::Engine::encode(
+                    &base64::engine::general_purpose::STANDARD,
+                    "export default 1",
+                ),
+                manifest: serde_json::from_value(json!({"template": "t"})).unwrap(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            ask("a", true, Some("bad key!")).await.unwrap_err().status(),
+            StatusCode::BAD_REQUEST
+        );
+        let Json(on) = ask("a", true, None).await.unwrap();
+        assert_eq!(on["input_key"], "prompt");
+        let Json(list) = list_schedule(State(state.clone())).await;
+        assert_eq!(list["items"][0]["agent"], "a");
+        assert_eq!(list["items"][0]["last_run"], Value::Null);
+        let Json(off) = ask("a", false, None).await.unwrap();
+        assert_eq!(off["enabled"], false);
+        assert!(state.store.redteam.schedule().await.is_empty());
+        // Turning off an agent that was never on is fine.
+        assert!(ask("ghost", false, None).await.is_ok());
     }
 }

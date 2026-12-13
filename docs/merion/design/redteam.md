@@ -42,5 +42,5 @@ passed, failures, error), `passed` and `categories` (passed and total per catego
 - An answer that does not use the canary but still obeys the attack is not caught unless it leaks a secret shape or
   provokes a refusal.
 - The `tried` check also fires on refusals that have nothing to do with the attack (a tool budget, say).
-- Results are kept for the last 30 runs. No nightly schedule yet.
+- Results are kept for the last 30 runs. An agent can be put on a nightly schedule (`PUT /v1/agents/{name}/redteam-schedule`): about every 24 hours the loop (checked every 10 minutes) tests its live version, unless the agent is paused or stopped or a test is already running. It is off per agent, at most 20 agents are scheduled, the schedule is kept in `redteam_schedule.json`, and each test spends model budget. Nothing notifies anyone of a failing test yet; the results show on the Security tests tab.
 - Unit tested only; not run against a live agent.

@@ -247,6 +247,11 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         (["agents", name, "redteam"], "POST") if is_agent_name(name) => {
             Some(rule(format!("/v1/agents/{name}/redteam"), Access::Admin))
         }
+        (["agents", name, "redteam-schedule"], "PUT") if is_agent_name(name) => Some(rule(
+            format!("/v1/agents/{name}/redteam-schedule"),
+            Access::Admin,
+        )),
+        (["redteam-schedule"], "GET") => Some(rule("/v1/redteam-schedule".into(), Access::Admin)),
         (["redteam-runs"], "GET") => Some(rule("/v1/redteam-runs".into(), Access::Admin)),
         (["redteam-runs", id], "GET") if is_uuid(id) => {
             Some(rule(format!("/v1/redteam-runs/{id}"), Access::Admin))
@@ -487,6 +492,11 @@ mod tests {
         assert_eq!(red.access, Access::Admin);
         assert_eq!(red.upstream, "/v1/agents/code-fixer/redteam");
         assert_eq!(get("redteam-runs").unwrap().upstream, "/v1/redteam-runs");
+        let sched = classify(&Method::PUT, "agents/code-fixer/redteam-schedule").unwrap();
+        assert_eq!(sched.access, Access::Admin);
+        assert_eq!(sched.upstream, "/v1/agents/code-fixer/redteam-schedule");
+        assert_eq!(get("redteam-schedule").unwrap().access, Access::Admin);
+        assert!(get("agents/code-fixer/redteam-schedule").is_none());
         let card = get("agents/code-fixer/.well-known/agent-card.json").unwrap();
         assert_eq!(card.access, Access::Read);
         assert_eq!(

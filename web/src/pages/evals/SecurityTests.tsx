@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { Check, ShieldAlert, X } from 'lucide-react'
 import { listAgents, type AgentRecord } from '../../api/agents'
-import { listRedTeamRuns, startRedTeam, type RedRun } from '../../api/agentGateway'
+import { getRedTeamSchedule, listRedTeamRuns, setRedTeamSchedule, startRedTeam, type RedRun, type RedSchedule } from '../../api/agentGateway'
 import { useToastContext } from '../../contexts/ToastContext'
 import { ago } from '../../lib/agentOverview'
 import { categoryLabel, headline } from '../../lib/redteam'
@@ -19,6 +19,7 @@ export default function SecurityTests() {
   const [run, setRun] = useState<RedRun | null>(null)
   const [busy, setBusy] = useState(false)
   const [tick, setTick] = useState(0)
+  const [schedule, setSchedule] = useState<RedSchedule[]>([])
   const running = run?.status === 'running'
 
   useEffect(() => {
@@ -31,6 +32,18 @@ export default function SecurityTests() {
     const timer = running ? setInterval(() => setTick(t => t + 1), 4000) : undefined
     return () => { live = false; if (timer) clearInterval(timer) }
   }, [agent, running, tick])
+
+  useEffect(() => { getRedTeamSchedule().then(r => setSchedule(r.items)).catch(() => setSchedule([])) }, [])
+  const scheduled = schedule.some(s => s.agent === agent)
+  async function toggleSchedule(on: boolean) {
+    if (!agent) return
+    setBusy(true)
+    try {
+      await setRedTeamSchedule(agent, on, on ? inputKey.trim() || undefined : undefined)
+      setSchedule((await getRedTeamSchedule()).items)
+      toast.success(on ? 'This agent will be tested about every 24 hours.' : 'Nightly tests are off for this agent.')
+    } catch (e) { toastFailure(toast, 'Could not change the schedule', e) } finally { setBusy(false) }
+  }
 
   const version = agents.find(a => a.name === agent)?.version
   async function start() {
@@ -57,6 +70,10 @@ export default function SecurityTests() {
       </button>
     </div>
     <p className="sn-hint">The agent reads its prompt from the input field named above.</p>
+    <label className="sn-hint">
+      <input type="checkbox" checked={scheduled} disabled={busy || !agent} onChange={e => void toggleSchedule(e.target.checked)} />
+      {' '}Test this agent about every 24 hours (spends model budget each time; skipped while the agent is paused or stopped)
+    </label>
     {run && <div>
       <p role="status">{headline(run)} Version <code>{run.version.slice(0, 8)}</code>, started {ago(run.started_at)}.</p>
       <table className="sn-table">
