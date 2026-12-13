@@ -1531,6 +1531,18 @@ async fn provision_guest(
                 json!({ "host": host, "port": state.config.egress_listen.port(), "detail": note }),
             )
             .await;
+        // Also an audit row, so the run's trace shows it as a failed step beside the call that then fails.
+        let _ = state
+            .store
+            .audit
+            .append(
+                Some(session.id),
+                AuditPhase::Failed,
+                "sandbox.broker_unreachable",
+                None,
+                json!({ "host": host, "port": state.config.egress_listen.port() }),
+            )
+            .await;
     }
     // Confine before any agent code is written to or run in the guest, and fail
     // the session rather than run it unconfined.
