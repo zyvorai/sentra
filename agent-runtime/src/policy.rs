@@ -53,6 +53,12 @@ pub struct MerionAllow {
     pub action: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask: Option<String>,
+    /// Allowed path prefixes (see [`crate::model::EgressRule::path_prefixes`]). Empty means any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path_prefixes: Vec<String>,
+    /// Largest request body, in bytes. Absent means unlimited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_body_bytes: Option<u64>,
     /// JSON-RPC methods the body may call (see [`crate::model::EgressRule::rpc_methods`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rpc_methods: Vec<String>,
@@ -77,7 +83,11 @@ impl MerionAllow {
 
     /// True when the entry restricts something beyond the host itself, so it needs an egress rule.
     pub fn restricts_request(&self) -> bool {
-        !self.methods.is_empty() || self.reads_body() || !self.binaries.is_empty()
+        !self.methods.is_empty()
+            || !self.path_prefixes.is_empty()
+            || self.max_body_bytes.is_some()
+            || self.reads_body()
+            || !self.binaries.is_empty()
     }
 }
 
@@ -275,6 +285,8 @@ impl MerionPolicy {
         for rule in &m.egress_rules {
             if let Some(existing) = allow.iter_mut().find(|a| a.host == rule.host) {
                 existing.methods = rule.methods.clone();
+                existing.path_prefixes = rule.path_prefixes.clone();
+                existing.max_body_bytes = rule.max_body_bytes;
                 existing.rpc_methods = rule.rpc_methods.clone();
                 existing.mcp_tools = rule.mcp_tools.clone();
                 existing.graphql_operations = rule.graphql_operations.clone();
@@ -283,6 +295,8 @@ impl MerionPolicy {
                 allow.push(MerionAllow {
                     host: rule.host.clone(),
                     methods: rule.methods.clone(),
+                    path_prefixes: rule.path_prefixes.clone(),
+                    max_body_bytes: rule.max_body_bytes,
                     ask: ask.clone(),
                     rpc_methods: rule.rpc_methods.clone(),
                     mcp_tools: rule.mcp_tools.clone(),
@@ -372,8 +386,8 @@ impl MerionPolicy {
             .map(|a| EgressRule {
                 host: a.host.clone(),
                 methods: a.methods.clone(),
-                path_prefixes: vec![],
-                max_body_bytes: None,
+                path_prefixes: a.path_prefixes.clone(),
+                max_body_bytes: a.max_body_bytes,
                 rpc_methods: a.rpc_methods.clone(),
                 mcp_tools: a.mcp_tools.clone(),
                 graphql_operations: a.graphql_operations.clone(),
@@ -723,6 +737,36 @@ browser:
             .unwrap();
         assert_eq!(allow.mcp_tools, vec!["search"]);
         assert_eq!(allow.rpc_methods, vec!["tools/call", "tools/list"]);
+    }
+
+    #[test]
+    fn path_and_size_limits_survive_the_policy_round_trip() {
+        let yaml = "version: 1\nallow:\n  - { host: api.example.com, methods: [POST], path_prefixes: [/v1/chat], max_body_bytes: 4096, ask: first }\n  - { host: only-path.example.com, path_prefixes: [/ok/] }\n";
+        let policy = MerionPolicy::from_yaml(yaml).unwrap();
+        let mut m = bare_manifest();
+        policy.apply_to_manifest(&mut m);
+        let rule = m
+            .egress_rules
+            .iter()
+            .find(|r| r.host == "api.example.com")
+            .unwrap();
+        assert_eq!(rule.path_prefixes, vec!["/v1/chat"]);
+        assert_eq!(rule.max_body_bytes, Some(4096));
+        // A host limited only by path still gets a rule, so the limit is enforced.
+        assert!(m
+            .egress_rules
+            .iter()
+            .any(|r| r.host == "only-path.example.com" && r.path_prefixes == vec!["/ok/"]));
+        // And a PUT built from the manifest does not lose them.
+        let back = MerionPolicy::from_manifest(&m);
+        let allow = back
+            .allow
+            .iter()
+            .find(|a| a.host == "api.example.com")
+            .unwrap();
+        assert_eq!(allow.path_prefixes, vec!["/v1/chat"]);
+        assert_eq!(allow.max_body_bytes, Some(4096));
+        assert!(m.validate_egress_policy().is_ok());
     }
 
     #[test]
