@@ -74,7 +74,19 @@ export interface MemoryView {
   entries?: MemoryEntry[]
 }
 
+export interface ScheduleBounds {
+  max_runs?: number | null
+  max_cost?: number | null
+  max_duration_secs?: number | null
+  max_no_progress?: number | null
+}
+
 export interface Schedule {
+  bounds?: ScheduleBounds
+  runs?: number
+  accumulated_cost?: number
+  stopped_reason?: string | null
+  consecutive_no_progress?: number
   id: string
   agent: string
   cron: string
@@ -162,7 +174,7 @@ export const deleteMemoryEntry = (id: string) => apiDelete(agentPath('memory', i
 
 // Schedules (changing them needs an admin)
 export const listSchedules = () => apiGet<{ items: Schedule[] }>(agentPath('schedules'))
-export const createSchedule = (body: { agent: string; cron: string; input?: unknown; user_id?: string }) =>
+export const createSchedule = (body: { agent: string; cron: string; bounds?: ScheduleBounds; input?: unknown; user_id?: string }) =>
   apiPost<Schedule>(agentPath('schedules'), body)
 export const deleteSchedule = (id: string) => apiDelete(agentPath('schedules', id))
 

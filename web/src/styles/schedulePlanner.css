@@ -1,0 +1,11 @@
+.sp-plan { padding: 1.25rem; min-width: 0; display: grid; grid-template-columns: minmax(0,1fr); gap: .85rem; overflow-wrap: anywhere; }
+.sp-plan .sn-input, .sp-plan textarea { display: block; width: 100%; margin-top: .4rem; min-width: 0; }
+.sp-plan label { min-width: 0; font-size: .9rem; }
+.sp-plan p, .sp-stats { font-size: .875rem; color: var(--zf-secondary); }
+.sp-plan [role=alert] { color: var(--zf-danger-text); }
+.sp-fields { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); }
+.sp-presets, .sp-plan li { display: flex; flex-wrap: wrap; gap: .6rem; }
+.sp-plan li { justify-content: space-between; padding-block: .5rem; border-bottom: 1px solid var(--zf-hairline); }
+.sp-plan > button { justify-self: start; }
+.sp-plan [aria-pressed=true] { border-color: currentColor; font-weight: 600; }
+.sp-stats summary { cursor: pointer; overflow-wrap: anywhere; }
