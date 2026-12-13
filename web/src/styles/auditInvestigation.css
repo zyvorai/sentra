@@ -1,0 +1,13 @@
+.ai-journal { min-width: 0; overflow-wrap: anywhere; }
+.ai-journal label { display: block; min-width: 0; font-size: .9rem; }
+.ai-journal .sn-input { display: block; margin-top: .45rem; width: 100%; min-width: 0; max-width: 100%; }
+.ai-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap: .9rem; }
+.ai-line { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; font-size: .9rem; }
+.ai-review { padding: 1rem; }
+.ai-entry { display: grid; grid-template-columns: minmax(0,1fr); margin-top: .8rem; gap: .6rem; }
+.ai-entry code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ai-entry li { padding: .45rem; }
+.ai-entry li[aria-current=true] { background: var(--zf-canvas); font-weight: 650; }
+.ai-entry summary { cursor: pointer; }
+.ai-journal .sn-table-wrap { overflow-x: auto; }
+.ai-journal .sn-table td { min-width: 5rem; max-width: 28rem; }

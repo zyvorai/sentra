@@ -7,6 +7,7 @@ import { ArrowLeft } from 'lucide-react'
 import { getSession, listAudit, type AuditRow, type SessionView } from '../api/agents'
 import { buildTrace, formatDuration, layoutBars, runDurationMs, TraceStep } from '../lib/runTrace'
 import { TERMINAL } from '../lib/agentOverview'
+import { auditLink, windowSize } from '../lib/auditInvestigation'
 import { formatUserError } from '../utils/apiError'
 import { Notice } from '../components/ui'
 import { useAuth } from '../contexts/AuthContext'
@@ -31,7 +32,7 @@ export default function RunDetail() {
 
   const load = useCallback(async () => {
     try {
-      const [s, a] = await Promise.all([getSession(id), listAudit(1000, id)])
+      const [s, a] = await Promise.all([getSession(id), listAudit(windowSize, id)])
       setSession(s)
       setRows(a.items ?? [])
       setChainOk(a.chain?.chain_ok ?? null)
@@ -83,6 +84,7 @@ export default function RunDetail() {
                 {session.user_id ? ` · ${session.user_id}` : ''}
               </p>
             </div>
+            <Link to={auditLink(session.id)} className="auth-link">Open run audit</Link>
             <Link to={`/app/merion/${session.id}`} className="zf-btn zf-btn-primary">
               Open live view
             </Link>
