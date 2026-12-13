@@ -339,6 +339,26 @@ impl Store {
         out
     }
 
+    /// Take an agent out of the live registry so it starts no new sessions. Its version directories stay (sessions,
+    /// evals and evidence pin to them and a redeploy of the name continues the same history); only the pointer
+    /// goes. Returns false when there was no such agent.
+    pub async fn retire_agent(&self, name: &str) -> Result<bool> {
+        validate_name(name)?;
+        if name.contains("..") {
+            bail!("path traversal");
+        }
+        let removed = self.agents.write().await.remove(name).is_some();
+        if removed {
+            let current = self.root.join("agents").join(name).join("current.json");
+            match fs::remove_file(&current).await {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(removed)
+    }
+
     pub async fn get_agent(&self, name: &str) -> Option<AgentRecord> {
         self.agents.read().await.get(name).cloned()
     }
@@ -1716,6 +1736,17 @@ mod tests {
         assert_eq!(
             reloaded.get_agent("research").await.unwrap().version,
             record.version
+        );
+        // Retiring drops the live pointer, survives a restart, keeps the version on disk, and is not repeatable.
+        assert!(reloaded.retire_agent("research").await.unwrap());
+        assert!(!reloaded.retire_agent("research").await.unwrap());
+        assert!(reloaded.retire_agent("../x").await.is_err());
+        drop(reloaded);
+        let again = Store::open(&root).await.unwrap();
+        assert!(again.get_agent("research").await.is_none());
+        assert_eq!(
+            again.list_agent_versions("research").await.unwrap().len(),
+            1
         );
         let _ = fs::remove_dir_all(root).await;
     }

@@ -294,7 +294,7 @@ pub(crate) type ApiResult<T> = Result<T, ApiError>;
 pub fn public_router(state: Arc<AppState>) -> Router {
     let protected = Router::new()
         .route("/v1/agents", get(list_agents).post(deploy_agent))
-        .route("/v1/agents/{name}", get(get_agent))
+        .route("/v1/agents/{name}", get(get_agent).delete(retire_agent))
         .route("/v1/agents/{name}/versions", get(list_agent_versions))
         .route("/v1/agents/{name}/promote", post(promote_agent))
         .route(
@@ -882,6 +882,43 @@ async fn get_agent(
         .await
         .map(Json)
         .ok_or_else(|| ApiError::not_found("agent not found"))
+}
+
+/// `DELETE /v1/agents/{name}`: retire an agent. It starts no new sessions afterwards; its versions, past runs and
+/// audit stay. Refused while any of its sessions is still running, so nothing is cut off underneath someone.
+async fn retire_agent(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> ApiResult<StatusCode> {
+    if state.store.get_agent(&name).await.is_none() {
+        return Err(ApiError::not_found("agent not found"));
+    }
+    let live = state.store.count_non_terminal_for_agent(&name).await;
+    if live > 0 {
+        return Err(ApiError::conflict(format!(
+            "{live} session(s) of this agent are still running; stop them first"
+        )));
+    }
+    state
+        .store
+        .retire_agent(&name)
+        .await
+        .map_err(ApiError::internal)?;
+    if let Err(error) = state
+        .store
+        .audit
+        .append(
+            None,
+            AuditPhase::Performed,
+            "agent.retired",
+            None,
+            json!({"agent": name}),
+        )
+        .await
+    {
+        tracing::error!(%error, "failed to write audit entry");
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `GET /v1/agents/{name}/versions`: every deployed version, newest first, and which one is live.

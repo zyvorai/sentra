@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Retire an agent.** `DELETE /v1/agents/{name}` (admin) takes an agent out of the live registry so it starts no new sessions. It is refused while any of its sessions is running. Its versions, past runs and audit stay, and deploying the same name again continues the history. Schedules and triggers that name it are not removed and will fail until you delete them.
 - **Agent budgets table on Usage and budgets.** Admins see each agent's 24-hour use against its caps, from `/v1/model-budgets`; it appears only when a prices file sets budgets.
 - **`GET /v1/model-budgets`.** One call lists every agent that has a model budget with its 24-hour use against each cap, plus the configured per-person allowances. Read-only (operator): budgets are still edited in the prices file.
 - **Response guardrails catch credentials.** The personal-data check (flag or redact) now also matches AWS access key ids, GitHub, Slack, Google and `sk-` API keys and PEM private-key headers, replacing each with `[redacted:secret]`. Prefixes are specific, so commit hashes and ordinary ids are left alone. Still a heuristic: a key with no known prefix is not caught.
