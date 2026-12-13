@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { describe, expect, it } from 'vitest'
-import { evidenceFileName, evidencePeriod, isoDay } from './evidencePack'
+import { evidenceFileName, evidencePeriod, evidenceReportName, isoDay } from './evidencePack'
 
 describe('evidence pack period', () => {
   it('includes the whole last day', () => {
@@ -16,6 +16,7 @@ describe('evidence pack period', () => {
   })
   it('names the file after the period', () => {
     expect(evidenceFileName('2026-03-01', '2026-03-31')).toBe('sentra-evidence-2026-03-01-to-2026-03-31.json')
+    expect(evidenceReportName('2026-03-01', '2026-03-31')).toBe('sentra-evidence-2026-03-01-to-2026-03-31.html')
     expect(isoDay(new Date(2026, 2, 5))).toBe('2026-03-05')
   })
 })

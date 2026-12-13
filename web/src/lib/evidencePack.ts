@@ -18,6 +18,10 @@ export function evidenceFileName(from: string, to: string): string {
   return `sentra-evidence-${from}-to-${to}.json`
 }
 
+export function evidenceReportName(from: string, to: string): string {
+  return `sentra-evidence-${from}-to-${to}.html`
+}
+
 /** `YYYY-MM-DD` for a date, in local time. */
 export function isoDay(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0')

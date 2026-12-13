@@ -54,3 +54,7 @@ runs every 15 minutes, so a pack can be up to that late.
 - Prompt and response capture. Replay alone shows what happened, not why; model calls are not in the bundle.
 - A browser or screen video. This records host-side actions, not pixels.
 - Key rotation and a trusted-signer list; today the caller decides whom to trust.
+
+## Readable copy
+
+The Governance page can turn a downloaded pack into a printable HTML page (**Readable copy (print to PDF)**). It is built in the browser from the signed JSON (`web/src/lib/evidenceReport.ts`), escapes every value, and is not itself signed: it prints the digest and signer so a reader can match it to the signed file, which is the one to hand an auditor. There is no server-side PDF; printing to PDF is the browser's.
