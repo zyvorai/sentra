@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import Transcript from './Transcript'
 import { Search, Trash2 } from 'lucide-react'
-import { deleteThread, listThreads, threadMessages, type Thread, type ThreadMessage } from '../api/agentGateway'
+import { deleteThread, listThreads, type Thread } from '../api/agentGateway'
 import { useToastContext } from '../contexts/ToastContext'
 import { ago } from '../lib/agentOverview'
-import { ROLE_LABEL, filterThreads, sortThreads, threadTitle } from '../lib/threads'
+import { filterThreads, sortThreads, threadTitle } from '../lib/threads'
 import { formatUserError } from '../utils/apiError'
 import { toastFailure } from '../utils/toastError'
 import { Notice } from '../components/ui'
@@ -19,7 +19,7 @@ export default function Threads() {
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
-  const [messages, setMessages] = useState<ThreadMessage[] | null>(null)
+  const [deleting, setDeleting] = useState(false)
   const [confirmId, setConfirmId] = useState<string | null>(null)
 
   const load = useCallback(async () => {
@@ -35,22 +35,6 @@ export default function Threads() {
     void load()
   }, [load])
 
-  useEffect(() => {
-    if (!openId) return
-    let cancelled = false
-    setMessages(null)
-    threadMessages(openId)
-      .then((r) => !cancelled && setMessages(r.items))
-      .catch((e) => {
-        if (cancelled) return
-        setMessages([])
-        toastFailure(toast, 'Could not load the conversation', e)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [openId, toast])
-
   const rows = useMemo(() => filterThreads(sortThreads(threads ?? []), query), [threads, query])
   const open = threads?.find((t) => t.id === openId) ?? null
 
@@ -59,6 +43,8 @@ export default function Threads() {
       setConfirmId(id)
       return
     }
+    if (deleting) return
+    setDeleting(true)
     try {
       await deleteThread(id)
       setConfirmId(null)
@@ -66,6 +52,9 @@ export default function Threads() {
       await load()
     } catch (e) {
       toastFailure(toast, 'Could not delete the conversation', e)
+    } finally {
+      setDeleting(false)
+      setConfirmId(null)
     }
   }
 
@@ -90,7 +79,7 @@ export default function Threads() {
           <ul className="sn-thread-list">
             {rows.map((t) => (
               <li key={t.id} data-open={t.id === openId || undefined}>
-                <button type="button" className="sn-thread-pick" aria-pressed={t.id === openId} onClick={() => setOpenId(t.id)}>
+                <button type="button" className="sn-thread-pick" aria-pressed={t.id === openId} disabled={deleting} onClick={() => { setOpenId(t.id); setConfirmId(null) }}>
                   <span className="sn-thread-title">{threadTitle(t)}</span>
                   <span className="sn-row-meta">
                     {t.agent ?? 'agent'} · {t.user_id}
@@ -110,31 +99,15 @@ export default function Threads() {
             <>
               <div className="sn-goal-head">
                 <h2 className="sn-section">{threadTitle(open)}</h2>
-                <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" onClick={() => void remove(open.id)}>
+                <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" disabled={deleting} onClick={() => void remove(open.id)}>
                   <Trash2 className="w-4 h-4" aria-hidden /> {confirmId === open.id ? 'Delete for good' : 'Delete'}
                 </button>
               </div>
-              {messages === null ? <p className="sn-empty">Loading…</p> : null}
-              {messages?.length === 0 ? <p className="sn-empty">No messages.</p> : null}
-              <ol className="sn-transcript">
-                {messages?.map((m) => (
-                  <li key={m.id} data-role={m.role}>
-                    <span className="sn-row-meta">
-                      {ROLE_LABEL[m.role]}
-                      {m.created_at ? ` · ${ago(m.created_at)}` : ''}
-                      {m.session_id ? (
-                        <>
-                          {' · '}
-                          <Link to={`/app/runs/${m.session_id}`} className="sn-table-link">
-                            run
-                          </Link>
-                        </>
-                      ) : null}
-                    </span>
-                    <p>{m.text}</p>
-                  </li>
-                ))}
-              </ol>
+              {confirmId === open.id && <div className="tx-row">
+                <p role="alert">Deleting removes the entire conversation, including messages on other pages.</p>
+                <button className="zf-btn" disabled={deleting} onClick={() => setConfirmId(null)}>Cancel deletion</button>
+              </div>}
+              <Transcript key={open.id} thread={open} />
             </>
           )}
         </section>

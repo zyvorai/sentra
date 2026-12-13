@@ -1,0 +1,12 @@
+.tx-panel, .tx-review { margin-top: 1rem; min-width: 0; overflow-wrap: anywhere; }
+.tx-row { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; margin-block: .65rem; font-size: .875rem; }
+.tx-row .sn-input { flex: 1 1 10rem; min-width: 0; }
+.tx-panel .sn-transcript { grid-template-columns: minmax(0,1fr); }
+.tx-panel .sn-transcript p, .tx-review pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tx-review { border: 1px solid var(--zf-hairline); padding: 1rem; border-radius: 14px; }
+.tx-review summary { cursor: pointer; font-weight: 600; }
+.tx-review > * + * { margin-top: .8rem; }
+.tx-review .sn-input { display: block; width: 100%; margin-top: .4rem; }
+.tx-review pre { padding: .7rem; max-height: 18rem; overflow: auto; background: var(--zf-canvas); }
+.sn-threads > section { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .sn-threads > section[aria-label=Transcript] { padding: 1rem; } }
