@@ -829,6 +829,17 @@ async fn proxy_attempt(
         .parse::<reqwest::Method>()
         .map_err(|_| (StatusCode::BAD_REQUEST, "invalid HTTP method".into()))?;
     if session.shadow && !matches!(method, reqwest::Method::GET | reqwest::Method::HEAD) {
+        let _ = state
+            .store
+            .audit
+            .append(
+                Some(session.id),
+                AuditPhase::Denied,
+                "egress.shadow_write",
+                None,
+                json!({ "method": method.as_str(), "host": host.to_ascii_lowercase() }),
+            )
+            .await;
         return Err((
             StatusCode::FORBIDDEN,
             "shadow run: writes are not performed".into(),
@@ -4196,6 +4207,8 @@ pub(crate) mod ask_tests {
         assert_eq!(refused.0, StatusCode::FORBIDDEN);
         assert!(refused.1.contains("shadow run"), "{}", refused.1);
         assert_eq!(hits(&counter), before);
+        let entries = state.store.audit.list(Some(session.id), 100).await.unwrap();
+        assert!(entries.iter().any(|e| e.action == "egress.shadow_write"));
     }
 
     #[tokio::test]

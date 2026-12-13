@@ -610,6 +610,12 @@ pub fn public_router(state: Arc<AppState>) -> Router {
             "/v1/agents/{name}/shadow",
             post(crate::shadow::start_shadow),
         )
+        .route(
+            "/v1/agents/{name}/redteam",
+            post(crate::redteam::start_redteam),
+        )
+        .route("/v1/redteam-runs", get(crate::redteam::list_redteam))
+        .route("/v1/redteam-runs/{id}", get(crate::redteam::get_redteam))
         .route("/v1/shadow-runs", get(crate::shadow::list_shadow))
         .route("/v1/shadow-runs/{id}", get(crate::shadow::get_shadow))
         .route("/v1/export-tokens", post(mint_export_token))
