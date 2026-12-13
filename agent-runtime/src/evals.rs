@@ -318,22 +318,7 @@ pub async fn grade_judges(
             }
             *calls += 1;
             let graded = crate::eval_judge::grade(&state.egress_http, cfg, rubric, answer).await;
-            let (phase, detail) = match &graded {
-                Ok(g) => (
-                    crate::audit::AuditPhase::Performed,
-                    json!({"model": cfg.model, "case": case.name,
-                           "prompt_tokens": g.prompt_tokens, "completion_tokens": g.completion_tokens}),
-                ),
-                Err(_) => (
-                    crate::audit::AuditPhase::Failed,
-                    json!({"model": cfg.model, "case": case.name}),
-                ),
-            };
-            let _ = state
-                .store
-                .audit
-                .append(None, phase, "judge.call", Some(cfg.model.clone()), detail)
-                .await;
+            crate::eval_judge::journal(state, &cfg.model, &case.name, &graded).await;
             match graded {
                 Ok(g) if g.score >= *threshold => {
                     out.passed = true;

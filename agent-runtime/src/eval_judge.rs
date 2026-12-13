@@ -14,10 +14,11 @@
 //!   Each call is journaled as `judge.call` (model and reported tokens, no rubric or answer).
 
 use anyhow::{bail, Context, Result};
+use axum::{extract::State, Json};
 use serde_json::{json, Value};
 use std::{
     collections::VecDeque,
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -129,6 +130,76 @@ pub async fn grade(
     grade.prompt_tokens = payload["usage"]["prompt_tokens"].as_u64();
     grade.completion_tokens = payload["usage"]["completion_tokens"].as_u64();
     Ok(grade)
+}
+
+/// Record one judge call as `judge.call`: the model, the case and the reported tokens, never the rubric or the answer.
+pub async fn journal(state: &crate::AppState, model: &str, case: &str, graded: &Result<Grade>) {
+    let (phase, detail) = match graded {
+        Ok(g) => (
+            crate::audit::AuditPhase::Performed,
+            json!({"model": model, "case": case,
+                   "prompt_tokens": g.prompt_tokens, "completion_tokens": g.completion_tokens}),
+        ),
+        Err(_) => (
+            crate::audit::AuditPhase::Failed,
+            json!({"model": model, "case": case}),
+        ),
+    };
+    let _ = state
+        .store
+        .audit
+        .append(None, phase, "judge.call", Some(model.to_string()), detail)
+        .await;
+}
+
+/// `GET /v1/judge`: whether a grader is set up and how, without its key (operator only).
+pub(crate) async fn status(State(state): State<Arc<crate::AppState>>) -> Json<Value> {
+    let Some(cfg) = &state.config.judge else {
+        return Json(json!({"configured": false}));
+    };
+    Json(json!({
+        "configured": true,
+        "model": cfg.model,
+        "host": reqwest::Url::parse(&cfg.url).ok().and_then(|u| u.host_str().map(str::to_string)),
+        "has_key": cfg.api_key.is_some(),
+        "temperature": cfg.temperature,
+        "max_per_day": cfg.max_per_day,
+    }))
+}
+
+const SELF_TEST_RUBRIC: &str = "The answer says that Paris is the capital of France.";
+const SELF_TEST_ANSWER: &str = "Paris is the capital of France.";
+
+/// `POST /v1/judge/test`: grade one fixed sample so an operator can check the grader without an eval run. It counts
+/// against the daily cap and is journaled like any judge call. The sample should score high; the score is reported, not judged.
+pub(crate) async fn self_test(
+    State(state): State<Arc<crate::AppState>>,
+) -> crate::app::ApiResult<Json<Value>> {
+    use crate::app::ApiError;
+    let Some(cfg) = &state.config.judge else {
+        return Err(ApiError::conflict(
+            "no judge is configured (set ZYVOR_AGENT_JUDGE_URL and ZYVOR_AGENT_JUDGE_MODEL)",
+        ));
+    };
+    if !take_daily(cfg.max_per_day) {
+        return Err(ApiError::too_many(format!(
+            "the judge reached its limit of {} calls in 24 hours",
+            cfg.max_per_day
+        )));
+    }
+    let started = Instant::now();
+    let graded = grade(&state.egress_http, cfg, SELF_TEST_RUBRIC, SELF_TEST_ANSWER).await;
+    journal(&state, &cfg.model, "self-test", &graded).await;
+    match graded {
+        Ok(g) => Ok(Json(json!({
+            "ok": true, "model": cfg.model, "score": g.score, "reason": g.reason,
+            "prompt_tokens": g.prompt_tokens, "completion_tokens": g.completion_tokens,
+            "latency_ms": started.elapsed().as_millis() as u64,
+        }))),
+        Err(e) => Err(ApiError::bad_gateway(format!(
+            "the judge could not grade the sample: {e}"
+        ))),
+    }
 }
 
 /// Accept the object bare or wrapped in prose or a fence; require a finite score in 0..=1.
@@ -294,5 +365,34 @@ mod tests {
             .unwrap()
             .get("temperature")
             .is_none());
+    }
+
+    #[tokio::test]
+    async fn the_self_test_grades_the_sample_journals_it_and_status_hides_the_key() {
+        let seen = Default::default();
+        let url = serve(r#"{"score":1,"reason":"ok"}"#, std::sync::Arc::clone(&seen)).await;
+        let mut state = crate::goals::tests::test_state().await;
+        // No judge: status says so and the test is refused.
+        let Json(off) = status(State(state.clone())).await;
+        assert_eq!(off["configured"], false);
+        assert!(self_test(State(state.clone())).await.is_err());
+        Arc::get_mut(&mut state).unwrap().config.judge = Some(JudgeConfig {
+            url,
+            model: "grader".into(),
+            api_key: Some("sk-secret-value".into()),
+            timeout: Duration::from_secs(5),
+            max_per_day: 0,
+            temperature: None,
+        });
+        let Json(on) = status(State(state.clone())).await;
+        assert_eq!(on["configured"], true);
+        assert_eq!(on["has_key"], true);
+        assert!(!on.to_string().contains("sk-secret-value"));
+        let Json(ran) = self_test(State(state.clone())).await.unwrap();
+        assert_eq!(ran["ok"], true);
+        assert_eq!(ran["score"], 1.0);
+        let rows = state.store.audit.list(None, usize::MAX).await.unwrap();
+        let row = rows.iter().find(|r| r.action == "judge.call").unwrap();
+        assert_eq!(row.detail["case"], "self-test");
     }
 }
