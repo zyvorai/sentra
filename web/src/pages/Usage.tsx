@@ -34,6 +34,7 @@ export default function Usage() {
 
   const gauges = useMemo(() => (usage ? usageGauges(usage) : []), [usage])
   const { rows, currency } = useMemo(() => spendRows(spend), [spend])
+  const anyCache = rows.some((r) => r.cacheHits > 0)
 
   return (
     <div className="space-y-5">
@@ -90,6 +91,8 @@ export default function Usage() {
                     <th>Failed</th>
                     <th>Tokens</th>
                     <th>Cost{currency ? ` (${currency})` : ''}</th>
+                    {anyCache ? <th>Cache hits</th> : null}
+                    {anyCache ? <th>Saved{currency ? ` (${currency})` : ''}</th> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -101,6 +104,8 @@ export default function Usage() {
                       <td>{r.failed}</td>
                       <td>{r.tokens.toLocaleString()}</td>
                       <td>{r.cost === null ? 'not priced' : r.cost.toFixed(2)}</td>
+                      {anyCache ? <td>{r.cacheHits.toLocaleString()}</td> : null}
+                      {anyCache ? <td>{r.saved === null ? '–' : r.saved.toFixed(2)}</td> : null}
                     </tr>
                   ))}
                 </tbody>

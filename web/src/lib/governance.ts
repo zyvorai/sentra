@@ -105,6 +105,10 @@ export interface SpendRow {
   failed: number
   tokens: number
   cost: number | null
+  /** Calls answered from the response cache instead of the provider. */
+  cacheHits: number
+  /** What those hits would have cost, when the operator priced the model. */
+  saved: number | null
 }
 
 /** One row per endpoint from `/model-usage`, tokens summed, cost only when the operator priced it. */
@@ -117,6 +121,8 @@ export function spendRows(raw: Record<string, unknown> | null | undefined): { ro
     failed: num(i.failed),
     tokens: num(i.prompt_tokens) + num(i.completion_tokens),
     cost: typeof i.cost === 'number' ? i.cost : null,
+    cacheHits: num(i.cache_hits),
+    saved: typeof i.saved_cost === 'number' ? i.saved_cost : null,
   }))
   rows.sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0) || b.tokens - a.tokens)
   return { rows, currency: typeof raw?.currency === 'string' ? raw.currency : null }

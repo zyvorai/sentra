@@ -90,6 +90,18 @@ describe('spendRows', () => {
     expect(rows[0]).toMatchObject({ host: 'b', tokens: 150, cost: 0.42 })
     expect(rows[1]).toMatchObject({ host: 'a', tokens: 15, cost: null })
   })
+  it('carries cache hits and what they saved, and no saving when unpriced', () => {
+    const { rows } = spendRows({
+      items: [
+        { host: 'a', model: 'm1', calls: 2, failed: 0, cache_hits: 3, saved_cost: 1.5, cost: 2 },
+        { host: 'b', model: 'm2', calls: 1, failed: 0, cache_hits: 4 },
+        { host: 'c', model: 'm3', calls: 1, failed: 0 },
+      ],
+    })
+    expect(rows.find((r) => r.host === 'a')).toMatchObject({ cacheHits: 3, saved: 1.5 })
+    expect(rows.find((r) => r.host === 'b')).toMatchObject({ cacheHits: 4, saved: null })
+    expect(rows.find((r) => r.host === 'c')).toMatchObject({ cacheHits: 0, saved: null })
+  })
   it('is empty for nothing', () => {
     expect(spendRows(null)).toEqual({ rows: [], currency: null })
   })
