@@ -1,6 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+import { checkProblem, kinds, maxCases, maxChecks, parseJson } from './evalAuthoring'
 import type { EvalCase, EvalCheck, EvalRun } from '../api/agentGateway'
 
 /** Percentage points a run may trail the previous version's run by before it is called a regression. */
@@ -73,26 +74,31 @@ export const CASES_TEMPLATE = JSON.stringify(
   2,
 )
 
-const KINDS = ['completed', 'contains', 'not_contains', 'matches', 'json_equals', 'max_cost', 'judge']
+const KINDS = Object.keys(kinds)
 
 /** Parse the cases a person typed, with a message that says which case is wrong. */
 export function parseCases(text: string): { cases: EvalCase[] } | { error: string } {
   let raw: unknown
   try {
-    raw = JSON.parse(text)
-  } catch {
+    raw = parseJson(text)
+  } catch (e) {
+    if (e instanceof Error && !(e instanceof SyntaxError)) return { error: e.message }
     return { error: 'This is not valid JSON.' }
   }
   if (!Array.isArray(raw) || raw.length === 0) return { error: 'Give a list with at least one case.' }
+  if (raw.length > maxCases) return { error: 'Use at most 50 cases.' }
   for (let i = 0; i < raw.length; i++) {
     const c = raw[i] as Partial<EvalCase> | null
     const at = `Case ${i + 1}`
     if (!c || typeof c !== 'object' || typeof c.name !== 'string' || !c.name.trim()) return { error: `${at} needs a name.` }
     if (!Array.isArray(c.checks) || c.checks.length === 0) return { error: `${at} needs at least one check.` }
-    for (const k of c.checks as Array<{ kind?: unknown }>) {
+    if (c.checks.length > maxChecks) return { error: at + ' allows at most 10 checks.' }
+    for (const [j, k] of c.checks.entries()) {
       if (!k || typeof k.kind !== 'string' || !KINDS.includes(k.kind)) {
         return { error: `${at} has a check with an unknown kind. Use one of: ${KINDS.join(', ')}.` }
       }
+      const problem = checkProblem(k)
+      if (problem) return { error: at + ', check ' + (j + 1) + '. ' + problem }
     }
   }
   return { cases: raw as EvalCase[] }

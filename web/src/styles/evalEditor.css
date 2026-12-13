@@ -1,0 +1,12 @@
+.ea-editor { display: grid; gap: 1rem; grid-template-columns: minmax(0,1fr); min-width: 0; padding: 1.25rem; overflow-wrap: anywhere; }
+.ea-editor label { display: block; font-size: .9rem; min-width: 0; }
+.ea-editor .sn-input, .ea-editor .sn-code { display: block; margin-top: .4rem; width: 100%; min-width: 0; max-width: 100%; }
+.ea-editor p { color: var(--zf-secondary); font-size: .9rem; }
+.ea-editor [role=alert] { color: var(--zf-danger-text); }
+.ea-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .75rem; }
+.ea-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.ea-check, .ea-editor details { padding: 1rem; border: 1px solid var(--zf-hairline); border-radius: 12px; min-width: 0; }
+.ea-check > *, .ea-editor details > :not(summary) { margin-top: .75rem; }
+.ea-editor summary { cursor: pointer; font-weight: 600; }
+.ea-editor > button { justify-self: start; }
+.ea-editor button:disabled { opacity: .55; }
