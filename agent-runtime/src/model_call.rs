@@ -857,6 +857,55 @@ pub(crate) async fn usage(State(state): State<Arc<AppState>>) -> Result<Json<Val
     )))
 }
 
+/// `GET /v1/model-budgets`: every registered agent that has a model budget, with its rolling 24-hour use against each
+/// cap (the same figures a session shows and a refusal uses), plus the people's allowances as configured. Read-only: the
+/// budgets live in the prices file, which an operator edits (operator only).
+pub(crate) async fn budgets(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let prices = crate::model_gateway::Prices::load(state.config.model_prices_file.as_deref())
+        .map_err(ApiError::internal)?;
+    let Some(prices) = prices else {
+        return Ok(Json(
+            json!({ "configured": false, "agents": [], "users": [] }),
+        ));
+    };
+    let since = chrono::Utc::now() - chrono::Duration::hours(24);
+    let mut agents = Vec::new();
+    for rec in state.store.list_agents().await {
+        let Some(b) = prices.budget_for(&rec.name) else {
+            continue;
+        };
+        let (rows, _) = budget_rows(&state, &rec.name, None, b)
+            .await
+            .map_err(ApiError::internal)?;
+        let status =
+            crate::model_gateway::budget_status(&prices, &rec.name, &rows, since, None, None, None);
+        agents.push(json!({
+            "agent": rec.name,
+            "own_budget": prices.budgets.contains_key(&rec.name),
+            "scopes": status.and_then(|s| s.get("scopes").cloned()).unwrap_or(json!([])),
+        }));
+    }
+    let limits = |b: &crate::model_gateway::Budget| {
+        json!({
+            "max_calls_per_day": b.max_calls_per_day,
+            "max_cost_per_day": b.max_cost_per_day,
+            "warn_at": b.warn_at.unwrap_or(crate::model_gateway::DEFAULT_WARN_AT),
+        })
+    };
+    let users: Vec<Value> = prices
+        .user_budgets
+        .iter()
+        .map(|(u, b)| json!({ "user": u, "limits": limits(b) }))
+        .collect();
+    Ok(Json(json!({
+        "configured": true,
+        "currency": prices.currency,
+        "default_user_limits": prices.default_user_budget.as_ref().map(limits),
+        "agents": agents,
+        "users": users,
+    })))
+}
+
 pub(crate) async fn list_grants(State(state): State<Arc<AppState>>) -> Json<Value> {
     Json(json!({ "items": state.store.list_model_grants().await }))
 }
