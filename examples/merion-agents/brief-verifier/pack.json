@@ -1,0 +1,13 @@
+{
+  "kind": "agent",
+  "name": "brief-verifier",
+  "manifest": {
+    "template": "node22-agent",
+    "resources": {
+      "vcpus": 1,
+      "memory_mib": 1024
+    },
+    "egress_mode": "deny",
+    "confinement": "strict"
+  }
+}

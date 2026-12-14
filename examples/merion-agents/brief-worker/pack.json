@@ -1,0 +1,21 @@
+{
+  "kind": "agent",
+  "name": "brief-worker",
+  "manifest": {
+    "template": "node22-agent",
+    "resources": {
+      "vcpus": 1,
+      "memory_mib": 1024
+    },
+    "egress_mode": "deny",
+    "credentials": [
+      "llm"
+    ],
+    "confinement": "strict",
+    "model_socket": {
+      "base_url": "https://api.example.com/v1",
+      "model": "small-1",
+      "credential": "llm"
+    }
+  }
+}

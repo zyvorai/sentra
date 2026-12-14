@@ -1,0 +1,15 @@
+{
+  "objective": "Compare reported queue latency for the two regions, preserving the time window and percentile.",
+  "sources": [
+    {
+      "id": "east",
+      "title": "Eastern region weekly report",
+      "text": "For the week ending 7 June, the eastern queue had a p95 wait of 27 seconds. Its median was 9 seconds."
+    },
+    {
+      "id": "west",
+      "title": "Western region weekly report",
+      "text": "The western region reported a p95 queue wait of 34 seconds for the week ending 7 June. The median was 8 seconds."
+    }
+  ]
+}

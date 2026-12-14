@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+import { executeBrief } from "./brief.js";
+export { BriefError } from "./brief.js";
 // Plan every layer before launching any billable work.
 function plan(steps) {
   if (!Array.isArray(steps) || !steps.length) throw new TypeError("steps required");
@@ -58,4 +60,9 @@ export async function runTeam(client, steps, { concurrency = 4 } = {}) {
     await Promise.all(Array.from({ length: Math.min(concurrency, layer.length) }, worker));
   }
   return order.map(id => results.get(id));
+}
+
+/** Run the five-role brief workflow using the existing bounded team scheduler. */
+export function runBrief(client, options) {
+  return executeBrief(runTeam, client, options);
 }
