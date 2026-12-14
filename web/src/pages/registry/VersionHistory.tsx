@@ -1,6 +1,8 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+import { Link } from 'react-router'
+import { reviewLink } from '../../lib/releaseReview'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   listAgentVersions,
@@ -125,6 +127,7 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
                 </button>
               )}
             </div>
+            {!live && <Link className="auth-link" to={reviewLink(name,v.version)}>Review release</Link>}
             {confirm === v.version && gateWhy ? (
               <p className="sn-card-warn" role="alert">
                 The runtime held this back: {gateWhy}.
