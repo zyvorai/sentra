@@ -14,13 +14,20 @@ try {
     const writes = []
     const agent = 'invoice-check'
     const record = version => ({
-      name:agent,version,manifest:{template:'node',credentials:[version+'-private']},
+      name:agent,version,manifest:{template:'node',credentials:[version+'-private'],
+        max_concurrent_sessions:version==='first'?2:5,skills:['private-skill@'+version],
+        resources:{vcpus:2,memory_mib:512},egress_rules:version==='first'?[]:[{host:'private.example',methods:['GET']}] },
       digest_sha256:version,created_at:new Date().toISOString(),
     })
     const page = await newConsolePage(browser,name==='phone'?'dark':'light',size,(path,req) => {
       if (req.method() !== 'GET') writes.push(path)
       if (path === '/agent/agents/invoice-check/versions') return {
         live:switched?'second':'first', items:[record('first'),record('second'),record('third')],
+      }
+      if (path === '/sessions') return {items:[{agent,agent_version:'third',id:'private-session',status:'hibernated',created_at:'2024-01-01'}]}
+      if (path === '/skills/private-skill') return {
+        current:{name:'private-skill',version:'second',files:[]},
+        versions:[{name:'private-skill',version:'first',files:[]}],
       }
       if (path === '/agent/schedules') return {}
       if (path === '/agent/shadow-runs') return {items:[{
@@ -39,6 +46,7 @@ try {
       }
       assert.fail('Missing '+label)
     }
+    await page.waitForSelector('.sn-cards button')
     const buttons = await page.$$('.sn-cards button')
     for (const button of buttons) {
       if (await button.evaluate(e => e.innerText.trim()==='Versions' &&
@@ -56,6 +64,14 @@ try {
     assert.match(await body(),/1 regressions/)
     assert.match(await body(),/first-private/)
     assert.ok(await page.$('.rr-page a[href*="compare?a=private-source"]'))
+    assert.match(await body(),/Rollback starts above cap · 1/)
+    await click('.rr-page button','Verify skill pins')
+    await page.waitForFunction(()=>document.body.innerText.includes('2 references checked'))
+    assert.match(await body(),/Historical/)
+    await click('.rr-page button','Show rollback')
+    assert.match(await body(),/Removed request rule/)
+    await page.type('.rr-page input[type=search]', 'private.example')
+    assert.match(await body(),/1 change shown/)
     const check = '.rr-page section:last-child input'
     await page.click(check)
     assert.match(await body(),/1\/5/)
@@ -66,7 +82,7 @@ try {
     const file = join(dir,'release-review.json')
     for (let i=0;i<50 && !existsSync(file);i++) await new Promise(resolve => setTimeout(resolve,50))
     const text = readFileSync(file,'utf8')
-    assert.doesNotMatch(text,/private-source|private-target|first-private|second-private|invoice-check/)
+    assert.doesNotMatch(text,/private-source|private-target|first-private|second-private|invoice-check|private-skill|private.example|private-session/)
     assert.equal(JSON.parse(text).days,30)
     rmSync(file)
     switched = true

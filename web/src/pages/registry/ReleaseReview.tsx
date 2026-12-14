@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+import ReleaseSkills from './ReleaseSkills'
+import ReleaseImpact from './ReleaseImpact'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useAuth } from '../../contexts/AuthContext'
@@ -43,6 +45,7 @@ function Dashboard({data,version}:{data:ReleaseData;version:string}) {
   const [days,windowSize] = useState(7)
   const [required,streak] = useState(3)
   const review = useMemo(() => snapshot(data,version,days,required),[data,version,days,required])
+  const target = data.records.find(r => r.version === version)
   const findings = review ? reviewFindings(review) : []
   return <>
     <p>Live · <code>{data.live.version}</code> · Snapshot {new Date(data.now).toLocaleString()}</p>
@@ -59,13 +62,15 @@ function Dashboard({data,version}:{data:ReleaseData;version:string}) {
       {data.records.filter(r => r.version !== data.live.version).map(r =>
         <p key={r.version}><Link className="auth-link" to={reviewLink(r.name,r.version)}>{r.version}</Link></p>)}
     </details>
-    {!review ? <p role="alert">This candidate is unavailable or already live. Select a different version.</p> : <>
+    {!review || !target ? <p role="alert">This candidate is unavailable or already live. Select a different version.</p> : <>
       <section className="glass-panel rr-panel" aria-label="Review findings">
         <h2>Items to investigate · {findings.length}</h2>
         {findings.length ? findings.map(f => <p key={f}>{f}</p>) : <p>No issues flagged by these checks.</p>}
         <p>This advisory snapshot uses visible records. It does not authorize a release or replace runtime checks.</p>
       </section>
       <ManifestPanel changes={review.changes} />
+      <ReleaseImpact data={data} target={target} />
+      <ReleaseSkills live={data.live.manifest} candidate={target.manifest} />
       <Performance baseline={review.baseline} candidate={review.candidate} />
       <Suites evals={review.evals} required={required} />
       <Replays replay={review.replay} />

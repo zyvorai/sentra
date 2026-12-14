@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import type { AgentRecord, SessionView } from '../api/agents'
 import type { EvalRun, EvalSet, ShadowRun, Schedule } from '../api/agentGateway'
+import { hiddenChanges, ruleDelta, skillDelta } from './releaseImpact'
 import { DAY, summarize } from './agentInsights'
 import { compareRuns, completedRuns } from './evalComparison'
 import { readiness } from './evalReadiness'
@@ -10,7 +11,7 @@ export function reviewLink(agent:string, version:string) {
 }
 
 interface Change {
-  area: 'Access' | 'Execution' | 'Capacity' | 'Data' | 'Controls'
+  area: 'Access' | 'Execution' | 'Capacity' | 'Data' | 'Controls' | 'Skills' | 'Additional'
   field: string
   before: string
   after: string
@@ -32,7 +33,7 @@ export function manifestChanges(live:AgentRecord, candidate:AgentRecord) {
     }
   }
   field('Access','Private networks',a.allow_private_networks,b.allow_private_networks)
-  field('Execution','Bundle digest',live.digest_sha256,candidate.digest_sha256)
+  field('Execution','Deployment digest',live.digest_sha256,candidate.digest_sha256)
   for (const key of ['template','runtime','runtime_port','owner'] as const)
     field('Execution',key,a[key],b[key])
   for (const key of ['warm_pool_size','max_concurrent_sessions','ttl_seconds','idle_hibernate_seconds'] as const)
@@ -43,6 +44,23 @@ export function manifestChanges(live:AgentRecord, candidate:AgentRecord) {
     field('Controls',key,a.sequence?.[key],b.sequence?.[key])
   for (const key of ['injection','pii'] as const)
     field('Controls',key,a.guardrails?.[key],b.guardrails?.[key])
+  field('Execution','Cell backend',a.cell_backend,b.cell_backend)
+  field('Capacity','vCPUs',a.resources?.vcpus,b.resources?.vcpus)
+  field('Capacity','Memory (MiB)',a.resources?.memory_mib,b.resources?.memory_mib)
+  field('Capacity','GPUs',a.gpus,b.gpus)
+  field('Data','Home volume enabled',!!a.home_volume,!!b.home_volume)
+  field('Data','Guest mount path',a.home_volume?.guest_path,b.home_volume?.guest_path)
+  field('Controls','Confidential computing',a.confidential ?? 'off',b.confidential ?? 'off')
+  field('Controls','Sensitive data review',!!a.dlp,!!b.dlp)
+  field('Controls','Approval timeout (seconds)',a.egress_approval_timeout_seconds,b.egress_approval_timeout_seconds)
+  field('Access','Unlisted hosts',a.egress_mode ?? 'deny',b.egress_mode ?? 'deny')
+  const rules = ruleDelta(a,b)
+  for (const value of rules.removed) field('Access','Removed request rule',value,'—')
+  for (const value of rules.added) field('Access','Added request rule','—',value)
+  field('Skills','Agent skill scope',a.skill_scope,b.skill_scope)
+  for (const skill of skillDelta(a,b)) field('Skills',skill.kind,skill.before,skill.after)
+  const hidden = hiddenChanges(a,b)
+  if (hidden) field('Additional','Other runtime settings','Values hidden',hidden+(hidden===1?' field changed':' fields changed'))
   return changes
 }
 
@@ -121,6 +139,12 @@ export function reviewFindings(s:Snapshot) {
   if (s.paused) notes.push('An agent or global pause is active.')
   if (s.changes.some(c => ['Access','Data','Controls'].includes(c.area)))
     notes.push('Review access, storage or control changes before switching versions.')
+  if (s.changes.some(c => c.area === 'Skills'))
+    notes.push('Verify exact skill versions and scope permissions on the destination runtime.')
+  if (s.changes.some(c => c.area === 'Capacity' || c.field === 'Cell backend'))
+    notes.push('Check sandbox sizing and available slots for both promotion and rollback.')
+  if (s.changes.some(c => c.area === 'Additional'))
+    notes.push('Additional runtime fields changed. Review the original deployment configuration.')
   if (!s.evals?.length) notes.push('No evaluation coverage confirmed.')
   if (s.evals?.some(e => !e.ready)) notes.push('Some candidate suites lack the required pass streak.')
   if (s.evals?.some(e => e.regressions.length)) notes.push('A matched case regressed against live.')
