@@ -12,7 +12,7 @@ that ends a run sends it, and a session already final does not send a second one
 
 ## Not done
 
-- Goal and step lifecycle events. The approval request webhook already exists.
+- The approval request webhook already exists separately.
 - Journaling a final failure: an event the receiver never accepts is dropped after 24 hours with a log line.
 - Per-event secrets or several receivers.
 
@@ -33,3 +33,7 @@ Sent once when a session first goes from creating to running, with `session_id`,
 ## run.approval_decided
 
 Sent once when an approval is approved, denied or expires. Fields: `approval_id`, `session_id`, `kind`, `status`, `decided_at`. The prompt, subject, comment and planned action are never sent; ask the operator API for them.
+
+## goal.status_changed and goal.step_changed
+
+Sent when a saved goal's status changes (`open`, `blocked`, `done`, `cancelled`) and for each existing plan step whose status changes (`pending`, `running`, `blocked`, `done`, `skipped`). A new goal or a new step is not a change. Fields: `goal_id`, `agent`, `status`, `at`, plus `step_id` for steps. Titles, details, errors and inputs are never sent.

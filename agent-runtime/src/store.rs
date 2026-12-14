@@ -1058,9 +1058,12 @@ impl Store {
 
     pub async fn save_goal(&self, record: GoalRecord) -> Result<()> {
         let mut map = self.goals.write().await;
-        map.insert(record.id, record);
-        self.persist_vec("goals.json", &map.values().cloned().collect::<Vec<_>>())
-            .await
+        let before = map.insert(record.id, record.clone());
+        let saved = self
+            .persist_vec("goals.json", &map.values().cloned().collect::<Vec<_>>())
+            .await;
+        crate::run_events::goal_saved(before.as_ref(), &record);
+        saved
     }
 
     pub async fn list_demo_specs(&self) -> Vec<CustomDemoRecord> {

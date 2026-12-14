@@ -15,6 +15,7 @@
 //! accepts it or the event is a day old. If the spool cannot be written the event is still sent once from memory.
 
 use crate::{
+    goals::GoalRecord,
     model::{ApprovalRecord, SessionRecord, SessionStatus},
     notify::{deliver_event, ApprovalWebhook},
 };
@@ -138,6 +139,8 @@ fn event_name(body: &[u8]) -> &'static str {
         Some("run.hibernated") => "run.hibernated",
         Some("run.resumed") => "run.resumed",
         Some("run.approval_decided") => "run.approval_decided",
+        Some("goal.status_changed") => "goal.status_changed",
+        Some("goal.step_changed") => "goal.step_changed",
         _ => "run.finished",
     }
 }
@@ -190,6 +193,53 @@ pub fn status_changed(before: SessionStatus, s: &SessionRecord) {
     }
 }
 
+/// The events a goal save implies, given the record it replaces: `goal.status_changed` when the goal's status moved
+/// and `goal.step_changed` for each plan step already in the old record whose status moved. A new goal or a new step
+/// is not a change. Bodies carry ids and statuses only, never titles, details, errors or inputs.
+pub fn goal_changes(before: &GoalRecord, after: &GoalRecord) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    if before.status != after.status {
+        out.push(
+            serde_json::to_vec(&json!({
+                "event": "goal.status_changed",
+                "goal_id": after.id,
+                "agent": after.agent,
+                "status": after.status,
+                "at": after.updated_at,
+            }))
+            .unwrap_or_default(),
+        );
+    }
+    for step in &after.plan {
+        let Some(old) = before.plan.iter().find(|p| p.id == step.id) else {
+            continue;
+        };
+        if old.status != step.status {
+            out.push(
+                serde_json::to_vec(&json!({
+                    "event": "goal.step_changed",
+                    "goal_id": after.id,
+                    "agent": after.agent,
+                    "step_id": step.id,
+                    "status": step.status,
+                    "at": after.updated_at,
+                }))
+                .unwrap_or_default(),
+            );
+        }
+    }
+    out
+}
+
+/// Queue the goal events for a save. A no-op when the webhook is off.
+pub fn goal_saved(before: Option<&GoalRecord>, after: &GoalRecord) {
+    if let Some(before) = before {
+        for body in goal_changes(before, after) {
+            enqueue(after.id, body);
+        }
+    }
+}
+
 /// Queue `run.approval_decided` for an approval that was just approved, denied or expired.
 pub fn approval_decided(a: &ApprovalRecord) {
     enqueue(a.session_id, approval_payload(a));
@@ -224,9 +274,11 @@ fn enqueue(session: uuid::Uuid, body: Vec<u8>) {
     if let Some(tx) = QUEUE_TX.get() {
         let file = SPOOL.get().and_then(|dir| {
             // unique and sortable: time first, then the session
+            static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let name = format!(
-                "{:020}-{}.json",
+                "{:020}-{:06}-{}.json",
                 chrono::Utc::now().timestamp_micros(),
+                SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 1_000_000,
                 session
             );
             let path = dir.join(name);
@@ -276,6 +328,32 @@ mod tests {
             );
         }
         assert_eq!(event_name(b"garbage"), "run.finished");
+    }
+
+    #[test]
+    fn a_goal_save_reports_status_moves_only_and_no_titles() {
+        let goal = |status: &str, step: &str| -> GoalRecord {
+            serde_json::from_value(serde_json::json!({
+                "id": uuid::Uuid::nil(), "title": "private title", "agent": "a",
+                "status": status, "created_at": chrono::Utc::now(), "updated_at": chrono::Utc::now(),
+                "plan": [{"id": "s1", "title": "secret step", "status": step, "detail": "private"}],
+            }))
+            .unwrap()
+        };
+        let before = goal("open", "pending");
+        assert!(
+            goal_changes(&before, &before).is_empty(),
+            "a no-op save sends nothing"
+        );
+        let events = goal_changes(&before, &goal("done", "done"));
+        let names: Vec<_> = events.iter().map(|b| event_name(b)).collect();
+        assert_eq!(names, ["goal.status_changed", "goal.step_changed"]);
+        for body in &events {
+            let text = String::from_utf8_lossy(body);
+            for leaked in ["private", "secret step"] {
+                assert!(!text.contains(leaked), "{leaked} leaked");
+            }
+        }
     }
 
     #[test]
