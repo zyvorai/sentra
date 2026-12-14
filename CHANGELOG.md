@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Run webhooks send `run.started`.** The run webhook now also posts one signed `run.started` event when a session goes from creating to running (not on a resume from hibernation), with the same fields minus status and finish time.
+
 ### Fixed
 
 - **Run webhook events survive a restart.** A `run.finished` event used to live only in memory, so a restart or a receiver outage lost it. Each event is now spooled to `<state dir>/run-webhook-spool/`, retried every minute and at start, and removed when the receiver accepts it (dropped after 24 hours). Delivery is at least once; dedupe on `session_id`.

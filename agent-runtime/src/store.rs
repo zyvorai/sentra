@@ -572,6 +572,8 @@ impl Store {
         self.persist_session(&updated).await?;
         if !before.is_terminal() && updated.status.is_terminal() {
             crate::run_events::finished(&updated);
+        } else if before == SessionStatus::Creating && updated.status == SessionStatus::Running {
+            crate::run_events::started(&updated);
         }
         Ok(updated)
     }
