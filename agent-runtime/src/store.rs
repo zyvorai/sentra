@@ -574,6 +574,8 @@ impl Store {
             crate::run_events::finished(&updated);
         } else if before == SessionStatus::Creating && updated.status == SessionStatus::Running {
             crate::run_events::started(&updated);
+        } else {
+            crate::run_events::status_changed(before, &updated);
         }
         Ok(updated)
     }
@@ -601,6 +603,8 @@ impl Store {
         self.persist_session(&updated).await?;
         if !expected.is_terminal() && next.is_terminal() {
             crate::run_events::finished(&updated);
+        } else {
+            crate::run_events::status_changed(expected, &updated);
         }
         Ok(Some(updated))
     }
@@ -1467,6 +1471,7 @@ impl Store {
         let updated = record.clone();
         self.persist_vec("approvals.json", &map.values().cloned().collect::<Vec<_>>())
             .await?;
+        crate::run_events::approval_decided(&updated);
         Ok(Some(updated))
     }
 

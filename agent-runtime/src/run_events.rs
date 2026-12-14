@@ -15,7 +15,7 @@
 //! accepts it or the event is a day old. If the spool cannot be written the event is still sent once from memory.
 
 use crate::{
-    model::SessionRecord,
+    model::{ApprovalRecord, SessionRecord, SessionStatus},
     notify::{deliver_event, ApprovalWebhook},
 };
 use serde_json::json;
@@ -126,7 +126,7 @@ pub async fn sweep(
     sent
 }
 
-/// The event a spooled body carries, which is also its `x-zyvor-event` header. Only the two names this module writes are
+/// The event a spooled body carries, which is also its `x-zyvor-event` header. Only the names this module writes are
 /// accepted; anything else (a damaged or foreign file) goes out as `run.finished`, the original single event.
 fn event_name(body: &[u8]) -> &'static str {
     match serde_json::from_slice::<serde_json::Value>(body)
@@ -135,6 +135,9 @@ fn event_name(body: &[u8]) -> &'static str {
         .as_deref()
     {
         Some("run.started") => "run.started",
+        Some("run.hibernated") => "run.hibernated",
+        Some("run.resumed") => "run.resumed",
+        Some("run.approval_decided") => "run.approval_decided",
         _ => "run.finished",
     }
 }
@@ -149,6 +152,47 @@ pub fn started_payload(s: &SessionRecord) -> Vec<u8> {
         "started_at": s.created_at,
     }))
     .unwrap_or_default()
+}
+
+/// What the receiver gets when a run is put to sleep or woken. `event` is `run.hibernated` or `run.resumed`.
+pub fn lifecycle_payload(event: &str, s: &SessionRecord) -> Vec<u8> {
+    serde_json::to_vec(&json!({
+        "event": event,
+        "session_id": s.id,
+        "agent": s.agent,
+        "agent_version": s.agent_version,
+        "at": s.updated_at,
+    }))
+    .unwrap_or_default()
+}
+
+/// What the receiver gets when an approval is decided: who asked (the run), what kind, and the outcome. Never the
+/// prompt, subject, comment or planned action.
+pub fn approval_payload(a: &ApprovalRecord) -> Vec<u8> {
+    serde_json::to_vec(&json!({
+        "event": "run.approval_decided",
+        "approval_id": a.id,
+        "session_id": a.session_id,
+        "kind": a.kind,
+        "status": a.status,
+        "decided_at": a.decided_at,
+    }))
+    .unwrap_or_default()
+}
+
+/// Queue the events a status change implies: hibernated (the run reached `Hibernated`) and resumed (it left
+/// `Hibernated` for `Running`). A no-op when the webhook is off.
+pub fn status_changed(before: SessionStatus, s: &SessionRecord) {
+    if before != SessionStatus::Hibernated && s.status == SessionStatus::Hibernated {
+        enqueue(s.id, lifecycle_payload("run.hibernated", s));
+    } else if before == SessionStatus::Hibernated && s.status == SessionStatus::Running {
+        enqueue(s.id, lifecycle_payload("run.resumed", s));
+    }
+}
+
+/// Queue `run.approval_decided` for an approval that was just approved, denied or expired.
+pub fn approval_decided(a: &ApprovalRecord) {
+    enqueue(a.session_id, approval_payload(a));
 }
 
 /// What the receiver gets for a finished run.
@@ -167,23 +211,23 @@ pub fn payload(s: &SessionRecord) -> Vec<u8> {
 
 /// Queue the event for a session that has just reached a final status. A no-op when the webhook is off; never blocks.
 pub fn finished(s: &SessionRecord) {
-    enqueue(s, payload(s));
+    enqueue(s.id, payload(s));
 }
 
 /// Queue `run.started` for a session that has just gone from creating to running (a resume from hibernation is not a
 /// start). A no-op when the webhook is off.
 pub fn started(s: &SessionRecord) {
-    enqueue(s, started_payload(s));
+    enqueue(s.id, started_payload(s));
 }
 
-fn enqueue(s: &SessionRecord, body: Vec<u8>) {
+fn enqueue(session: uuid::Uuid, body: Vec<u8>) {
     if let Some(tx) = QUEUE_TX.get() {
         let file = SPOOL.get().and_then(|dir| {
             // unique and sortable: time first, then the session
             let name = format!(
                 "{:020}-{}.json",
                 chrono::Utc::now().timestamp_micros(),
-                s.id
+                session
             );
             let path = dir.join(name);
             std::fs::write(&path, &body).ok().map(|()| path)
@@ -203,6 +247,35 @@ mod tests {
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
         move |k| m.get(k).cloned()
+    }
+
+    #[test]
+    fn the_new_events_are_named_and_carry_no_free_text() {
+        let a: ApprovalRecord = serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::new_v4(),
+            "session_id": uuid::Uuid::new_v4(),
+            "subject": "secret-host.internal",
+            "prompt": "do-not-send",
+            "status": "approved",
+            "comment": "private note",
+            "created_at": chrono::Utc::now(),
+            "decided_at": chrono::Utc::now(),
+        }))
+        .unwrap();
+        let body = approval_payload(&a);
+        assert_eq!(event_name(&body), "run.approval_decided");
+        let text = String::from_utf8_lossy(&body);
+        for leaked in ["do-not-send", "secret-host", "private note"] {
+            assert!(!text.contains(leaked), "{leaked} leaked");
+        }
+        assert!(text.contains("\"status\":\"approved\""), "{text}");
+        for name in ["run.hibernated", "run.resumed"] {
+            assert_eq!(
+                event_name(format!("{{\"event\":\"{name}\"}}").as_bytes()),
+                name
+            );
+        }
+        assert_eq!(event_name(b"garbage"), "run.finished");
     }
 
     #[test]
@@ -288,7 +361,7 @@ mod tests {
             .update_session(record.id, |s| s.status = SessionStatus::Failed)
             .await
             .unwrap();
-        // a session that starts: creating -> running is one run.started; a resume from hibernation is not another
+        // a session that starts: creating -> running is one run.started; sleeping and waking are their own events
         let mut starter = record.clone();
         starter.id = uuid::Uuid::new_v4();
         starter.status = SessionStatus::Creating;
@@ -313,8 +386,12 @@ mod tests {
             .filter(|(_, _, b)| String::from_utf8_lossy(b).contains(&starter.id.to_string()))
             .cloned()
             .collect();
-        assert_eq!(started.len(), 1, "one start, no second for a resume");
-        assert_eq!(started[0].0, "run.started");
+        let names: Vec<&str> = started.iter().map(|e| e.0.as_str()).collect();
+        assert_eq!(
+            names,
+            ["run.started", "run.hibernated", "run.resumed"],
+            "one start; a resume is run.resumed, never a second start"
+        );
         assert!(String::from_utf8_lossy(&started[0].2).contains("\"event\":\"run.started\""));
         assert!(!String::from_utf8_lossy(&started[0].2).contains("do-not-send"));
 

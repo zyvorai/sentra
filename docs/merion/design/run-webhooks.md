@@ -12,7 +12,7 @@ that ends a run sends it, and a session already final does not send a second one
 
 ## Not done
 
-- Other events (goal and step lifecycle, approvals decided, hibernated). The approval request webhook already exists.
+- Goal and step lifecycle events. The approval request webhook already exists.
 - Journaling a final failure: an event the receiver never accepts is dropped after 24 hours with a log line.
 - Per-event secrets or several receivers.
 
@@ -25,3 +25,11 @@ once: a receiver that answers after the runtime gave up may see an event twice, 
 ## run.started
 
 Sent once when a session first goes from creating to running, with `session_id`, `agent`, `agent_version` and `started_at`. A resume from hibernation is not a start. Same signature, header and spool as `run.finished`.
+
+## run.hibernated and run.resumed
+
+`run.hibernated` is sent when a session reaches the hibernated status; `run.resumed` when it goes from hibernated back to running. Fields: `session_id`, `agent`, `agent_version`, `at`.
+
+## run.approval_decided
+
+Sent once when an approval is approved, denied or expires. Fields: `approval_id`, `session_id`, `kind`, `status`, `decided_at`. The prompt, subject, comment and planned action are never sent; ask the operator API for them.
