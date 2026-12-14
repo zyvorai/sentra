@@ -470,6 +470,9 @@ export async function sessionAction(
 }
 
 export interface ArtifactItem {
+  body?: string
+  goal_id?: string | null
+  content_type?: string | null
   id: string
   kind: string
   title: string

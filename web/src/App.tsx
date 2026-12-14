@@ -60,6 +60,7 @@ const Sessions = lazy(() => import('./pages/Sessions'))
 const MerionHome = lazy(() => import('./pages/MerionHome'))
 const MerionSession = lazy(() => import('./pages/MerionSession'))
 const MerionHistory = lazy(() => import('./pages/MerionHistory'))
+const ArtifactReview = lazy(() => import('./pages/ArtifactReview'))
 const UiKit = lazy(() => import('./pages/UiKit'))
 const Schedules = lazy(() => import('./pages/Schedules'))
 const AutostartRuns = lazy(() => import('./pages/AutostartRuns'))
@@ -208,6 +209,7 @@ function ConsoleRoutes() {
             <Route path="ui-kit" element={<UiKit />} />
             <Route path="merion" element={<MerionHome />} />
             <Route path="merion/history" element={<MerionHistory />} />
+            <Route path="artifact-review" element={<ArtifactReview />} />
             <Route path="merion/:sessionId" element={<MerionSession />} />
             <Route path="schedules" element={<Schedules />} />
             <Route path="autostart" element={<AutostartRuns />} />

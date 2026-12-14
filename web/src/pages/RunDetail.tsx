@@ -86,6 +86,7 @@ export default function RunDetail() {
               </p>
             </div>
             <Link to={familyLink(session.id)} className="auth-link">Run family</Link>
+            {user?.role === "admin" && <Link className="auth-link" to={"/app/artifact-review?" + new URLSearchParams({run:session.id})}>Run artifacts</Link>}
             <Link to={auditLink(session.id)} className="auth-link">Open run audit</Link>
             <Link to={`/app/merion/${session.id}`} className="zf-btn zf-btn-primary">
               Open live view

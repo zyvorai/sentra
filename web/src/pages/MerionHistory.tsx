@@ -1,6 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+import { useAuth } from '../contexts/AuthContext'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import {
@@ -39,6 +40,7 @@ const when = (iso: string) => new Date(iso).toLocaleString()
 
 /** Merion history: past runs with diff, the hash-chained audit journal, and the approval inbox. */
 export default function MerionHistory() {
+  const { user } = useAuth()
   const { t, toggle } = useMerionText()
   const [tab, setTab] = useState<Tab>('runs')
   const [error, setError] = useState<string | null>(null)
@@ -141,6 +143,7 @@ export default function MerionHistory() {
         refreshing={busy}
         actions={
           <>
+            {user?.role === "admin" && <Link to="/app/artifact-review" className="zf-btn zf-btn-ghost">Review artifacts</Link>}
             <Link to="/app/merion" className="zf-btn zf-btn-ghost">
               {t('keep.title')}
             </Link>
