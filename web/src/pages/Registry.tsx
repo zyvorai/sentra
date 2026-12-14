@@ -6,7 +6,8 @@ import { controlSummary } from '../lib/deploymentControls'
 import { computeLabel } from '../lib/deploymentPlan'
 import { Link, useNavigate } from 'react-router'
 import { AlertTriangle, History, Play, Plus } from 'lucide-react'
-import { createSession, listAgents, listSessions, type AgentRecord, type SessionView } from '../api/agents'
+import ConfigureRun, { useSessionStart } from './agents/RunOptions'
+import { listAgents, listSessions, type AgentRecord, type SessionView } from '../api/agents'
 import { useAuth } from '../contexts/AuthContext'
 import { useToastContext } from '../contexts/ToastContext'
 import { ago } from '../lib/agentOverview'
@@ -26,6 +27,8 @@ export default function Registry() {
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [deploying, setDeploying] = useState(false)
+  const [configured, configure] = useState<string | null>(null)
+  const quick = useSessionStart()
   const [starting, setStarting] = useState<string | null>(null)
   const [history, setHistory] = useState<string | null>(null)
   const isAdmin = user?.role === 'admin'
@@ -47,10 +50,15 @@ export default function Registry() {
 
   const entries = useMemo(() => buildRegistry(agents, sessions), [agents, sessions])
 
-  const start = async (name: string) => {
+  const start = async (agent: AgentRecord) => {
+    const name = agent.name
+    if (configured === name || (isAdmin && agent.manifest.home_volume?.per_user)) {
+      configure(name)
+      return
+    }
     setStarting(name)
     try {
-      const session = await createSession({ agent: name, ...(isAdmin ? {} : { user_id: user?.id }) })
+      const session = await quick.start(agent)
       toast.success('Run started')
       navigate(`/app/runs/${session.id}`)
     } catch (e) {
@@ -139,17 +147,21 @@ export default function Registry() {
                   ))}
                 </ul>
 
-                <div className="sn-card-actions">
+                <div className="sn-card-actions flex-wrap">
                   {canDeploy ? (
                     <button
                       type="button"
                       className="zf-btn zf-btn-primary zf-btn-sm"
-                      disabled={starting === e.agent.name}
-                      onClick={() => void start(e.agent.name)}
+                      disabled={!!starting || configured === e.agent.name}
+                      onClick={() => void start(e.agent)}
                     >
                       <Play className="w-3.5 h-3.5" aria-hidden /> Run
                     </button>
                   ) : null}
+                  {canDeploy && !(isAdmin && m?.home_volume?.per_user) && (
+                    <button className="zf-btn zf-btn-ghost zf-btn-sm" disabled={!!starting || configured === e.agent.name}
+                      onClick={() => configure(e.agent.name)}>Run options</button>
+                  )}
                   <Link to="/app/runs" className="zf-btn zf-btn-ghost zf-btn-sm">
                     All runs
                   </Link>
@@ -164,6 +176,9 @@ export default function Registry() {
                     </button>
                   ) : null}
                 </div>
+                {canDeploy && configured === e.agent.name && (
+                  <ConfigureRun agent={e.agent} sessions={sessions} close={() => configure(null)} />
+                )}
                 {isAdmin && history === e.agent.name ? <VersionHistory entry={e} onChanged={() => void load()} /> : null}
               </li>
             )

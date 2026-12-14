@@ -13,6 +13,7 @@ import { formatUserError } from '../utils/apiError'
 import { Notice } from '../components/ui'
 import { useAuth } from '../contexts/AuthContext'
 import RunFeedback from './RunFeedback'
+import { startFacts } from '../lib/sessionStart'
 import RerunPanel from './RerunPanel'
 
 const KIND_LABEL: Record<TraceStep['kind'], string> = {
@@ -93,6 +94,7 @@ export default function RunDetail() {
             </Link>
           </header>
 
+          {startFacts(session) && <p className="sn-hint">{startFacts(session)}</p>}
           {session.error ? (
             <Notice tone="error">
               {session.error}
