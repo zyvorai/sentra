@@ -322,6 +322,7 @@ function Page() {
     <div className="ap-page">
       <h1 className="sn-page-title">Agent warm pools</h1>
       <div className="ap-controls">
+        <Link className="auth-link" to="/app/agent-insights/startup">Startup performance ↗</Link>
         <Link className="auth-link" to="/app/agents">
           Registry
         </Link>
