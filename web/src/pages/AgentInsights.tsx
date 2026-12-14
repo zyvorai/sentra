@@ -157,6 +157,7 @@ export default function AgentInsights() {
   return <div className="insights space-y-5">
     <header className="insight-line"><div><h1 className="sn-page-title">Agent insights</h1>
       <p className="sn-page-sub">Compare execution windows, investigate failures and estimate model spend.</p></div>
+      <Link className="auth-link" to="/app/agent-insights/startup">Startup performance ↗</Link>
       <button className="zf-btn" disabled={busy} onClick={load}><RefreshCw size={15} />Refresh</button>
     </header>
     <div className="insight-line">
