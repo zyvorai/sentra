@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Run webhooks send `goal.status_changed` and `goal.step_changed`.** A goal that opens, blocks, finishes or is cancelled, and each plan step that changes status, now posts a signed event with ids and status only, never titles or details.
 - **Run webhooks send `run.hibernated`, `run.resumed` and `run.approval_decided`.** A run that goes to sleep or wakes, and an approval that is approved, denied or expires, now post a signed event with ids and outcome only, never the prompt, subject or comment. Same signature, header and spool as the other run events.
 - **AG-UI shows tool calls.** An MCP `tools/call` the host relays (or refuses) for an agent now streams as `TOOL_CALL_START`, `TOOL_CALL_END` and `TOOL_CALL_RESULT` on `/v1/agui`, with the tool's name and outcome and never its arguments or output. The runtime writes a `host.tool_call` session event for it; a sandbox can no longer write events under `host.`.
 - **Run webhooks send `run.started`.** The run webhook now also posts one signed `run.started` event when a session goes from creating to running (not on a resume from hibernation), with the same fields minus status and finish time.
