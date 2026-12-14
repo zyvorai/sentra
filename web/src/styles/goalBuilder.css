@@ -1,0 +1,14 @@
+.gb-panel, .gb-body, .gb-step { display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; min-width:0; overflow-wrap:anywhere; }
+.gb-panel { border-radius:18px; padding:clamp(1rem,3vw,1.6rem); }
+.gb-line { display:flex; gap:.75rem; flex-wrap:wrap; align-items:end; }
+.gb-line label { flex:1 1 12rem; min-width:0; }
+.gb-panel .sn-input, .gb-panel input[type=file] { display:block; margin-top:.35rem; width:100%; max-width:100%; min-width:0; }
+.gb-panel textarea.sn-input { height:auto; resize:vertical; }
+.gb-panel button { justify-self:start; max-width:100%; white-space:normal; }
+.gb-step, .gb-summary { border:1px solid var(--zf-hairline); border-radius:14px; padding:1rem; }
+.gb-panel p { color:var(--zf-secondary); line-height:1.55; }
+.gb-panel summary { cursor:pointer; color:var(--zf-link); }
+.gb-panel pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:24rem; overflow:auto; background:var(--zf-canvas); padding:.85rem; }
+.gb-step legend { padding-inline:.5rem; font-weight:600; }
+.gb-panel fieldset:disabled { opacity:.65; }
+.gb-summary { overflow-wrap:anywhere; display:grid; grid-template-columns:minmax(0,1fr); gap:.75rem; }
