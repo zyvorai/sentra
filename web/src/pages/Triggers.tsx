@@ -73,6 +73,7 @@ export default function Triggers() {
         {isAdmin && !planning && <button className="zf-btn zf-btn-primary" onClick={() => toggle(true)}>New schedule</button>}
         {isAdmin && <Link to="/app/schedule-capacity" className="zf-btn zf-btn-ghost">Plan capacity</Link>}
         {isAdmin && <Link to="/app/triggers/folder" className="zf-btn zf-btn-ghost">Watch a folder</Link>}
+        {isAdmin && <Link to="/app/triggers/webhooks" className="zf-btn zf-btn-ghost">Manage webhooks</Link>}
       </header>
       {isAdmin && planning && <SchedulePlanner schedules={schedules} close={() => toggle(false)} saved={() => {
         toggle(false)
