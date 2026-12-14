@@ -1,0 +1,43 @@
+.ro-page,
+.ro-card,
+.ro-page label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.ro-card {
+  border-radius: 16px;
+  padding: clamp(0.85rem, 3vw, 1.35rem);
+}
+.ro-page h2 {
+  font-size: 1.08rem;
+  font-weight: 650;
+}
+.ro-page p {
+  color: var(--zf-secondary);
+  line-height: 1.55;
+}
+.ro-fields {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+.ro-page button {
+  justify-self: start;
+  white-space: normal;
+  max-width: 100%;
+}
+.ro-page .sn-input,
+.ro-page meter {
+  width: 100%;
+  min-width: 0;
+}
+.ro-page label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+}
+.ro-page summary {
+  cursor: pointer;
+  color: var(--zf-link);
+}

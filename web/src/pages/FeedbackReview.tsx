@@ -241,6 +241,7 @@ function Inbox() {
     <div className="fr-page">
       <header className="fr-controls">
         <h1 className="sn-page-title">Run feedback</h1>
+        <Link className="auth-link" to="/app/runs/rollout">Review rollout</Link>
         <Link className="auth-link" to="/app/runs">
           All runs
         </Link>
