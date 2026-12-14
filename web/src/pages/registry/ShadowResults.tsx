@@ -21,6 +21,7 @@ export default function ShadowResults({ agent, refresh }: { agent: string; refre
   if (!run) return null
   return <section className="sn-shadow" aria-label="Latest replay">
     <h3 className="sn-section">Replay of version <code>{run.candidate_version.slice(0, 8)}</code></h3>
+    <Link className="auth-link" to={"/app/runs/replays?" + new URLSearchParams({ agent, replay: run.id })}>Compare replay history</Link>
     <p role="status">{headline(run)} Started {ago(run.started_at)}.</p>
     <table className="sn-table">
       <caption className="sr-only">Each past run replayed on this version</caption>

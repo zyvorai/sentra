@@ -317,6 +317,7 @@ function Load() {
   return (
     <div className="ro-page">
       <h1 className="sn-page-title">Agent rollout review</h1>
+      <Link className="auth-link" to="/app/runs/replays">Replay history</Link>
       <Link className="auth-link" to="/app/runs/feedback">
         Run feedback
       </Link>
