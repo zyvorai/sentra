@@ -598,6 +598,18 @@ The events endpoint is SSE. Reconnecting with the last seen sequence number repl
 
 Session metadata, TTL deadlines, warm-pool claims and the host event journal survive Agent Runtime restarts. Exact mid-stack recovery after a **host/FluxVM process restart** additionally requires FluxVM to expose its existing sandbox `SnapshotLoad` primitive through REST. The current FluxVM API can save a snapshot but cannot load one, so cold restore is not implemented.
 
+### What hibernate needs on the FluxVM host
+
+Checked live on a lab host. Hibernate and resume fail at FluxVM when any of these is missing:
+
+- **A `flux-vm` (microVM) template.** `template` must name a FluxVM template whose `spec.json` sets `"backend": "flux-vm"` (a flat ext4 image plus a kernel, under `/var/lib/fluxvm/templates/<name>/`). A QEMU/qcow2 template makes hibernate fail with FluxVM `400 snapshot_sandbox requires BackendKind::FluxVm`.
+- **A snapshot directory outside `/home`.** FluxVM's systemd unit has `ProtectHome=read-only`, so `ZYVOR_AGENT_SNAPSHOT_DIR` cannot be under `/home`. Keep the default, `/var/lib/fluxvm/agent-snapshots`.
+- **A snapshot directory owned by root.** The FluxVM hypervisor has no `CAP_DAC_OVERRIDE`, so a directory owned by another user fails with `Permission denied (os error 13)`.
+- **A writable golden image.** The image copied for each sandbox must be mode `0644`. A `0444` image makes Firecracker fail to open `root.raw` (`Permission denied`).
+- **A FluxVM with PR #1126.** Before it, a full snapshot of a guest with more than about 1.5 GiB of RAM could exceed a fixed 10 s wait and fail with `Firecracker PUT /snapshot/create timed out`. With the fix a 512 MiB guest hibernated in about 7 s and a 2 GiB guest in about 19 s.
+
+The run webhook events `run.started`, `run.hibernated`, `run.resumed` and `run.approval_decided` were observed live on this path.
+
 ## Continuous integration
 
 `.github/workflows/agent-runtime.yml` typechecks the crate, builds the example bundles, and runs a real session on the GitHub runner. Runners have no FluxVM, so [`agent-runtime/tests/sandbox_stub.py`](tests/sandbox_stub.py) stores the guest files and starts `worker.mjs` or `harness.mjs` with Node on the runner. Provider APIs are not called.
