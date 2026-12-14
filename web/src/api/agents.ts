@@ -620,3 +620,12 @@ export function skillVersions(name: string, signal?: AbortSignal) {
     `/api/skills/${encodeURIComponent(name)}`, signal,
   )
 }
+
+export interface SkillPublication {
+  name: string
+  scope?: string
+  description?: string
+  files: { path: string; executable: boolean; content_base64: string }[]
+}
+
+export const publishSkill = (body: SkillPublication) => apiPost<SkillRecord>('/api/skills', body)
