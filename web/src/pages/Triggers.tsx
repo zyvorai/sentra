@@ -72,6 +72,7 @@ export default function Triggers() {
         <p className="sn-page-sub">What starts your agents without you: schedules, webhooks and watched folders.</p>
         {isAdmin && !planning && <button className="zf-btn zf-btn-primary" onClick={() => toggle(true)}>New schedule</button>}
         {isAdmin && <Link to="/app/schedule-capacity" className="zf-btn zf-btn-ghost">Plan capacity</Link>}
+        {isAdmin && <Link to="/app/triggers/folder" className="zf-btn zf-btn-ghost">Watch a folder</Link>}
       </header>
       {isAdmin && planning && <SchedulePlanner schedules={schedules} close={() => toggle(false)} saved={() => {
         toggle(false)
@@ -106,8 +107,10 @@ export default function Triggers() {
                   <Pill>{KIND_LABEL[t.kind]}</Pill>
                   {!t.enabled ? <Pill>paused</Pill> : null}
                   <span>
-                    {!t.enabled && schedule ? null : t.nextRunAt
-                      ? `Next ${until(t.nextRunAt)}`
+                    {!t.enabled ? null : t.nextRunAt
+                      ? t.kind === 'folder'
+                        ? 'Next scan ' + until(t.nextRunAt) + ' · ' + (t.runs ?? 0) + ' successful runs'
+                        : 'Next ' + until(t.nextRunAt)
                       : t.lastRunAt
                         ? `Last ${ago(t.lastRunAt)} · ${t.runs ?? 0} runs`
                         : t.runs === null
