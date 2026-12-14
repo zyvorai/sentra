@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { useEffect, useMemo, useState } from 'react'
+import { useAuth } from '../contexts/AuthContext'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import RunFamilies from './RunFamilies'
 import { Search } from 'lucide-react'
@@ -27,6 +28,7 @@ function tone(status: string): PillTone {
 }
 
 export default function Runs() {
+  const { user } = useAuth()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const family = params.get('family')
@@ -76,6 +78,7 @@ export default function Runs() {
       <header>
         <h1 className="sn-page-title">Runs</h1>
         <p className="sn-page-sub">Every agent run, newest first. Open one to see each step as a timeline.</p>
+        {user?.role === "admin" && <Link className="auth-link" to="/app/runs/feedback">Review feedback</Link>}
       </header>
 
       <Segmented label="View" value={family === null ? 'list' : 'families'}
