@@ -257,3 +257,28 @@ for (const item of outcomes) {
 Call `stop.abort()` to stop queued work. In-flight submissions can still complete. The default concurrency is four, configurable from one to 32. Set `stopOnError: false` to continue after a rejected or uncertain request. A conflict detected in the initial inventory always blocks new submissions.
 
 The [batch recovery guide](../SESSION_BATCHES.md) covers input validation, outcome states and how to resume with either SDK.
+
+## Evaluate a deployed agent
+
+Starting an evaluation launches real sessions. Wait for the run returned by the start request, even when other runs are present.
+
+```ts
+import { Fabric, evaluateRun } from "@zyvor/sentra-agent";
+
+const runtime = new Fabric({
+  baseUrl: process.env.FABRIC_AGENT_URL,
+  token: process.env.FABRIC_AGENT_TOKEN,
+});
+const started = await runtime.evals.run(process.env.EVAL_ID!);
+const finished = await runtime.evals.wait(started, {
+  maxPolls: 300,
+  intervalMs: 2_000,
+  signal: AbortSignal.timeout(600_000),
+});
+const review = evaluateRun(finished, { minPassRate: 1, maxCost: 0.50 });
+if (!review.ok) throw new Error(review.reasons.join(", "));
+```
+
+Use `runtime.evals.runs({ evalId })` to recover a previous run by ID. Aborting the wait leaves the evaluation running on the host. Set `runtime.evals.setNightly(evalId, true)` to opt into automatic evaluations or pass false to disable them. The TypeScript check definitions also support `{ kind: "judge", rubric: "Answers the question", threshold: 0.8 }`.
+
+See the [evaluation guide](../EVALUATIONS.md) for baseline comparisons and reported cost limits.

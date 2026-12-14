@@ -1,6 +1,8 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+import { waitEval } from "./eval-review.js";
+export { evaluateRun } from "./eval-review.js";
 import { planBatch, submitBatch } from "./session-batch.js";
 
 export function defineAgent(definition) {
@@ -41,8 +43,13 @@ export class Fabric {
       list: async () => (await this.request("GET", "/v1/evals")).items,
       create: (definition) => this.request("POST", "/v1/evals", definition),
       run: (id) => this.request("POST", `/v1/evals/${encodeURIComponent(id)}/run`),
-      runs: async ({ evalId } = {}) =>
-        (await this.request("GET", `/v1/eval-runs${query({ eval_id: evalId })}`)).items,
+      runs: async ({ evalId, signal } = {}) =>
+        (await this.request("GET", `/v1/eval-runs${query({ eval_id: evalId })}`, undefined, {}, signal)).items,
+      wait: (run, options) => waitEval(this, run, options),
+      setNightly: async (id, enabled) => {
+        if (typeof enabled !== "boolean") throw new TypeError("enabled must be a boolean");
+        return this.request("PATCH", `/v1/evals/${encodeURIComponent(id)}`, { nightly: enabled });
+      },
       delete: (id) => this.request("DELETE", `/v1/evals/${encodeURIComponent(id)}`),
     };
     this.approvals = {

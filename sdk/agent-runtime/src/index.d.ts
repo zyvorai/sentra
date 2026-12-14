@@ -189,7 +189,8 @@ export type EvalCheck =
   | { kind: "contains" | "not_contains"; text: string }
   | { kind: "matches"; pattern: string }
   | { kind: "json_equals"; pointer: string; value: unknown }
-  | { kind: "max_cost"; usd: number };
+  | { kind: "max_cost"; usd: number }
+  | { kind: "judge"; rubric: string; threshold?: number };
 
 export interface EvalDefinition {
   name: string;
@@ -198,6 +199,7 @@ export interface EvalDefinition {
 }
 
 export interface EvalSet extends EvalDefinition {
+  nightly: boolean;
   id: string;
   created_at: string;
 }
@@ -220,6 +222,33 @@ export interface EvalRun {
     error?: string;
   }>;
 }
+
+export interface EvalSummary {
+  total: number;
+  passed: number;
+  errors: number;
+  pass_rate: number;
+  reported_cost: number;
+  cost_samples: number;
+}
+
+export interface EvalReview {
+  ok: boolean;
+  reasons: Array<"case_errors" | "pass_rate" | "incomplete_cost" | "cost" | "case_set_changed" | "regressions">;
+  current: EvalSummary;
+  baseline: EvalSummary | null;
+  regressions: string[];
+  recovered: string[];
+  added: string[];
+  removed: string[];
+}
+
+export declare function evaluateRun(run: EvalRun, options?: {
+  baseline?: EvalRun;
+  minPassRate?: number;
+  maxCost?: number;
+  maxRegressions?: number;
+}): EvalReview;
 
 export declare class Fabric {
   constructor(options?: FabricOptions);
@@ -251,15 +280,17 @@ export declare class Fabric {
       ready: number;
     }>;
   };
-  /** Decisions require an operator token or a user token with the approve scope. */
   evals: {
     list(): Promise<EvalSet[]>;
     create(definition: EvalDefinition): Promise<EvalSet>;
     /** Starts sessions against the currently deployed version and returns immediately. */
     run(id: string): Promise<EvalRun>;
-    runs(options?: { evalId?: string }): Promise<EvalRun[]>;
+    runs(options?: { evalId?: string; signal?: AbortSignal }): Promise<EvalRun[]>;
+    wait(run: EvalRun, options?: { maxPolls?: number; intervalMs?: number; signal?: AbortSignal }): Promise<EvalRun>;
+    setNightly(id: string, enabled: boolean): Promise<EvalSet>;
     delete(id: string): Promise<void>;
   };
+  /** Decisions require an operator token or a user token with the approve scope. */
   approvals: {
     list(): Promise<MerionApproval[]>;
     decide(id: string, decision: "approved" | "denied", options?: {
