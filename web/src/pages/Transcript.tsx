@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { useEffect, useMemo, useState } from 'react'
+import ConversationReview from './ConversationReview'
 import { Link } from 'react-router'
 import { threadMessages, type Thread } from '../api/agentGateway'
 import { ROLE_LABEL } from '../lib/threads'
@@ -53,6 +54,8 @@ function ExportReview({ list, change }: { list: Excerpt[]; change: (next: Excerp
 }
 
 export default function Transcript({ thread }: { thread: Thread }) {
+  const [review, expand] = useState(false)
+  const [target, focus] = useState<number | null>(null)
   const [history, navigate] = useState([0])
   const after = history[history.length - 1]
   const [revision, refresh] = useState(0)
@@ -70,7 +73,12 @@ export default function Transcript({ thread }: { thread: Thread }) {
     return () => { active = false }
   }, [thread.id, after, revision])
 
-  function go(next: number[]) {
+  useEffect(() => {
+    if (page && target !== null) document.getElementById('transcript-message-'+target)?.focus()
+  },[page,target])
+
+  function go(next: number[], seq:number | null = null) {
+    focus(seq)
     show(null)
     fail('')
     navigate(next)
@@ -95,6 +103,21 @@ export default function Transcript({ thread }: { thread: Thread }) {
       <label><input type="checkbox" checked={linked} onChange={e => restrict(e.target.checked)} /> Linked runs only</label>
       <button className="zf-btn zf-btn-sm" onClick={() => { search(''); choose(''); restrict(false) }}>Reset filters</button>
     </div>
+    <button type="button" className="zf-btn" aria-expanded={review} onClick={() => expand(!review)}>
+      {review ? 'Hide cross-page review' : 'Review across pages'}
+    </button>
+    <div hidden={!review}>
+      <ConversationReview visible={review} thread={thread.id} selected={list} toggle={m => change(toggleExcerpt(list,m))}
+        open={(next,seq) => {
+          search('')
+          choose('')
+          restrict(false)
+          expand(false)
+          go(next,seq)
+        }} />
+    </div>
+    {page && target !== null && !page.rows.some(m => m.seq===target) &&
+      <p role="alert">The scanned message is no longer on this page. Clear the scan and try again.</p>}
     {list.length > 0 && <ExportReview list={list} change={change} />}
     {error ? <p role="alert">Could not load messages. {error}</p> : !page ? <p>Loading messages…</p> :
       <p aria-live="polite">{!page.rows.length ? 'No messages on this page.' :
@@ -102,7 +125,7 @@ export default function Transcript({ thread }: { thread: Thread }) {
     <ol className="sn-transcript">
       {rows.map(m => {
         const selected = list.some(item => item.seq === m.seq)
-        return <li key={m.seq} data-role={m.role}>
+        return <li key={m.seq} id={'transcript-message-'+m.seq} tabIndex={-1} data-role={m.role}>
           <div className="tx-row">
             <label><input type="checkbox" checked={selected} disabled={!selected && list.length >= MAX_SELECTION}
               onChange={() => change(toggleExcerpt(list, m))} /> #{m.seq} · {ROLE_LABEL[m.role]}</label>

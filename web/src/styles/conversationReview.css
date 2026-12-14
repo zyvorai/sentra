@@ -1,0 +1,11 @@
+.cr-panel { padding: 1rem; border: 1px solid var(--zf-hairline); border-radius: 14px; margin-block: 1rem; }
+.cr-panel > * + * { margin-top: .75rem; }
+.cr-panel h3 { font-weight: 650; }
+.cr-panel p { color: var(--zf-secondary); line-height: 1.5; }
+.cr-panel .sn-input { max-width: 100%; }
+.cr-panel [aria-pressed=true] { outline: 2px solid var(--zf-link); outline-offset: 2px; }
+.cr-entry { border-top: 1px solid var(--zf-hairline); padding-block: .6rem; }
+.cr-message { white-space: pre-wrap; max-height: 12rem; overflow: auto; }
+.tx-panel .sn-transcript li:focus { outline: 2px solid var(--zf-link); scroll-margin-block: 6rem; }
+.sn-thread-pick { min-width: 0; overflow-wrap: anywhere; grid-template-columns: minmax(0,1fr); }
+.sn-thread-pick .sn-row-meta { white-space: normal; }

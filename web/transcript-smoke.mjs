@@ -59,6 +59,7 @@ try {
     rmSync(file)
     await page.click('[aria-label=Transcript] .sn-goal-head button')
     await page.click('.sn-thread-list li:nth-child(2) button')
+    await page.waitForSelector('.sn-thread-list li:nth-child(2) button[aria-pressed="true"]')
     await page.waitForSelector(checkbox)
     assert.equal((await page.$$('.tx-review')).length, 0)
     assert.ok(!await page.evaluate(() => document.body.innerText.includes('Delete for good')))

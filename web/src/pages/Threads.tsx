@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router'
+import { conversationList } from '../lib/conversationScan'
 import Transcript from './Transcript'
 import { Search, Trash2 } from 'lucide-react'
 import { deleteThread, listThreads, type Thread } from '../api/agentGateway'
 import { useToastContext } from '../contexts/ToastContext'
 import { ago } from '../lib/agentOverview'
-import { filterThreads, sortThreads, threadTitle } from '../lib/threads'
+import { threadTitle } from '../lib/threads'
 import { formatUserError } from '../utils/apiError'
 import { toastFailure } from '../utils/toastError'
 import { Notice } from '../components/ui'
@@ -18,7 +20,11 @@ export default function Threads() {
   const [threads, setThreads] = useState<Thread[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const [openId, setOpenId] = useState<string | null>(null)
+  const [params,setParams] = useSearchParams()
+  const openId = params.get('thread')
+  const [agent,select] = useState('')
+  const [mode,restrict] = useState('')
+  const [order,sort] = useState('recent')
   const [deleting, setDeleting] = useState(false)
   const [confirmId, setConfirmId] = useState<string | null>(null)
 
@@ -35,7 +41,7 @@ export default function Threads() {
     void load()
   }, [load])
 
-  const rows = useMemo(() => filterThreads(sortThreads(threads ?? []), query), [threads, query])
+  const rows = useMemo(() => conversationList(threads ?? [],query,agent,mode,order), [threads,query,agent,mode,order])
   const open = threads?.find((t) => t.id === openId) ?? null
 
   const remove = async (id: string) => {
@@ -48,7 +54,8 @@ export default function Threads() {
     try {
       await deleteThread(id)
       setConfirmId(null)
-      if (openId === id) setOpenId(null)
+      setThreads(current => current?.filter(t => t.id !== id) ?? null)
+      if (openId === id) setParams({}, {replace:true})
       await load()
     } catch (e) {
       toastFailure(toast, 'Could not delete the conversation', e)
@@ -70,6 +77,22 @@ export default function Threads() {
         <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search title, agent, owner…" aria-label="Search conversations" />
       </label>
 
+      <div className="tx-row">
+        <select aria-label="Conversation agent" className="sn-input" value={agent} onChange={e => select(e.target.value)}>
+          <option value="">All agents</option>
+          {[...new Set(threads?.map(t => t.agent).filter(Boolean))].sort().map(a => <option key={a}>{a}</option>)}
+        </select>
+        <select aria-label="Conversation filter" className="sn-input" value={mode} onChange={e => restrict(e.target.value)}>
+          <option value="">All conversations</option><option value="serving">Current run linked</option>
+          <option value="long">More than 100 messages</option><option value="empty">Empty</option>
+        </select>
+        <select aria-label="Conversation order" className="sn-input" value={order} onChange={e => sort(e.target.value)}>
+          <option value="recent">Recent activity</option><option value="size">Most messages</option>
+        </select>
+        <button className="zf-btn" onClick={() => {setQuery('');select('');restrict('');sort('recent')}}>Clear filters</button>
+      </div>
+      {open && !rows.includes(open) && <p>The open conversation is outside the list filters.</p>}
+      {openId && threads && !open && <p role="alert">This conversation is unavailable.</p>}
       {error ? <Notice tone="error">Could not load conversations: {error}</Notice> : null}
 
       <div className="sn-threads">
@@ -79,7 +102,7 @@ export default function Threads() {
           <ul className="sn-thread-list">
             {rows.map((t) => (
               <li key={t.id} data-open={t.id === openId || undefined}>
-                <button type="button" className="sn-thread-pick" aria-pressed={t.id === openId} disabled={deleting} onClick={() => { setOpenId(t.id); setConfirmId(null) }}>
+                <button type="button" className="sn-thread-pick" aria-pressed={t.id === openId} disabled={deleting} onClick={() => { setParams({thread:t.id}); setConfirmId(null) }}>
                   <span className="sn-thread-title">{threadTitle(t)}</span>
                   <span className="sn-row-meta">
                     {t.agent ?? 'agent'} · {t.user_id}
