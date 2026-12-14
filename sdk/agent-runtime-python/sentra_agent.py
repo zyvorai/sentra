@@ -7,6 +7,7 @@ from contextlib import closing, contextmanager
 from http.client import HTTPConnection, HTTPSConnection
 from urllib.parse import urlsplit
 from uuid import UUID
+from sentra_evals import evaluate_run, wait_eval
 
 
 class RuntimeAPIError(Exception):
@@ -211,3 +212,29 @@ class Client:
         """Submit missing sessions once. Pass a threading.Event to stop queued work."""
         from sentra_batch import submit_batch
         return submit_batch(self, requests, concurrency, stop_on_error, stop)
+
+    def list_evals(self):
+        return self._request("GET", "evals")["items"]
+
+    def create_eval(self, name, agent, cases):
+        return self._request("POST", "evals", {"name": name, "agent": agent, "cases": cases})
+
+    def delete_eval(self, eval_id):
+        self._request("DELETE", f"evals/{UUID(str(eval_id))}")
+
+    def set_eval_nightly(self, eval_id, enabled):
+        if type(enabled) is not bool:
+            raise ValueError("enabled must be a boolean")
+        return self._request("PATCH", f"evals/{UUID(str(eval_id))}", {"nightly": enabled})
+
+    def run_eval(self, eval_id):
+        """Start one run against the deployed agent and return its initial record."""
+        return self._request("POST", f"evals/{UUID(str(eval_id))}/run")
+
+    def list_eval_runs(self, *, eval_id=None):
+        query = "" if eval_id is None else f"?eval_id={UUID(str(eval_id))}"
+        return self._request("GET", "eval-runs" + query)["items"]
+
+    def wait_eval(self, run, *, max_polls=300, interval=2, stop=None):
+        """Poll an existing run. Set a threading.Event to stop waiting locally."""
+        return wait_eval(self, run, max_polls=max_polls, interval=interval, stop=stop)

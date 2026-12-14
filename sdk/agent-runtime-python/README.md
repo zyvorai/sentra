@@ -102,3 +102,25 @@ Planning validates the entire list locally, then reads visible sessions once. Su
 The default concurrency is four, configurable from one to 32. By default, a rejection or uncertain response stops new work. Set `stop_on_error=False` to continue independent requests. Already submitted requests can finish. A stop does not cancel remote sessions.
 
 See the [batch recovery guide](../SESSION_BATCHES.md) for state meanings and limitations.
+
+## Evaluate a deployed agent
+
+Use an operator client. Creating a set stores the cases. Starting a run launches real sessions against the deployed version.
+
+```python
+from sentra_agent import evaluate_run
+
+suite = client.create_eval("Echo contract", "echo-agent", [
+    {"name": "returns greeting", "input": {"text": "hello"},
+     "checks": [{"kind": "completed"}, {"kind": "contains", "text": "hello"}]},
+])
+started = client.run_eval(suite["id"])
+finished = client.wait_eval(started, interval=2, max_polls=300)
+review = evaluate_run(finished, min_pass_rate=1.0, max_cost=0.50)
+if not review["ok"]:
+    raise SystemExit(", ".join(review["reasons"]))
+```
+
+Use `list_evals()` and `list_eval_runs(eval_id=suite_id)` to resume work from existing records. Pass the original run record to `wait_eval`. A `threading.Event` supplied as `stop` interrupts the delay between polls. A request already in flight can finish. Local cancellation raises `concurrent.futures.CancelledError`. Reaching the poll limit raises `TimeoutError`. Neither cancels a remote run.
+
+Use `set_eval_nightly(suite_id, True)` to opt into automatic evaluations, `False` to disable them, and `delete_eval(suite_id)` to remove a set. See the [evaluation guide](../EVALUATIONS.md) for baseline comparisons and reported cost limits.
