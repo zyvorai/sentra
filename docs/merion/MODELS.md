@@ -105,7 +105,7 @@ Things that differ from other OpenAI-compatible providers:
   Messages API (through `ctx.fetch`) has the full feature set.
 - The reply's `usage` fields are filled in, so spend is counted and priced as for any other endpoint once the model is in the price file.
 
-The live check is a test you can run yourself, with a key in the environment: `ANTHROPIC_API_KEY=... cargo test -p sentra-agent-runtime live_claude -- --ignored`. It sends one tiny request through the broker with a vault credential and checks the journal row and that the key is not in it.
+The live check is a test you can run yourself, with a key in the environment: `ANTHROPIC_API_KEY=<your key> cargo test -p sentra-agent-runtime live_claude -- --ignored`. It sends one tiny request through the broker with a vault credential and checks the journal row and that the key is not in it.
 
 ## Honest limits
 
