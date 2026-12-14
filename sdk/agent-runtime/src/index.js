@@ -1,6 +1,8 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+import { planBatch, submitBatch } from "./session-batch.js";
+
 export function defineAgent(definition) {
   if (typeof definition === "function") return definition;
   if (!definition || typeof definition.run !== "function") {
@@ -16,6 +18,8 @@ export class Fabric {
     this.token = token;
     this.fetch = fetchImpl;
     this.sessions = {
+      planBatch: async requests => planBatch(this, requests),
+      submitBatch: (requests, options) => submitBatch(this, requests, options),
       create: async (request) => new Session(this, await this.request("POST", "/v1/sessions", request)),
       createMany: async (requests, { concurrency = 4 } = {}) => {
         if (!Array.isArray(requests)) throw new TypeError("requests must be an array");
@@ -98,7 +102,7 @@ export class Fabric {
     };
   }
 
-  async request(method, path, body, extraHeaders = {}, signal) {
+  async request(method, path, body, extraHeaders = {}, signal, redirect) {
     const headers = { accept: "application/json", ...extraHeaders };
     if (body !== undefined) headers["content-type"] = "application/json";
     if (this.token) headers.authorization = `Bearer ${this.token}`;
@@ -106,11 +110,14 @@ export class Fabric {
       method,
       headers,
       signal,
+      redirect,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
-      throw new Error(payload.error || `Fabric Agent Runtime returned HTTP ${response.status}`);
+      const error = new Error(payload?.error || `Fabric Agent Runtime returned HTTP ${response.status}`);
+      error.status = response.status;
+      throw error;
     }
     if (response.status === 204) return undefined;
     return response.json();

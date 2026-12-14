@@ -230,3 +230,30 @@ if (!expected || !verdict.valid || verdict.signer !== expected) {
 ```
 
 Obtain the expected public key independently from the operator. Each successful recording export creates an audit entry. The report and recording are separate requests, so reading a report does not export a recording.
+
+## Plan and submit multiple sessions
+
+Use stable request IDs to resume a partially admitted workload. These methods are separate from `createMany`, which returns session objects directly.
+
+```ts
+const requests = ["a", "b", "c"].map(doc => ({
+  agent: "reader",
+  input: { doc },
+  request_id: "import-17:" + doc,
+}));
+const preview = await client.sessions.planBatch(requests);
+console.log(preview.map(row => row.state));
+
+const stop = new AbortController();
+const outcomes = await client.sessions.submitBatch(requests, {
+  concurrency: 2,
+  signal: stop.signal,
+});
+for (const item of outcomes) {
+  console.log(item.index, item.state, item.session_id);
+}
+```
+
+Call `stop.abort()` to stop queued work. In-flight submissions can still complete. The default concurrency is four, configurable from one to 32. Set `stopOnError: false` to continue after a rejected or uncertain request. A conflict detected in the initial inventory always blocks new submissions.
+
+The [batch recovery guide](../SESSION_BATCHES.md) covers input validation, outcome states and how to resume with either SDK.

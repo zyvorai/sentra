@@ -201,3 +201,13 @@ class Client:
     def verify_recording(self, recording):
         """Verify the signature. Compare the returned signer with your expected key."""
         return self._request("POST", "recordings/verify", recording)
+
+    def plan_batch(self, requests):
+        """Match requests to visible sessions without creating any."""
+        from sentra_batch import plan_batch
+        return plan_batch(self, requests)
+
+    def submit_batch(self, requests, *, concurrency=4, stop_on_error=True, stop=None):
+        """Submit missing sessions once. Pass a threading.Event to stop queued work."""
+        from sentra_batch import submit_batch
+        return submit_batch(self, requests, concurrency, stop_on_error, stop)
