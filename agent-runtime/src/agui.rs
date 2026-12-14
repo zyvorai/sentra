@@ -159,6 +159,8 @@ pub struct Mapper {
     id: String,
     buf: String,
     closed: Vec<String>,
+    /// Tool calls shown so far; names the result message of each (`<run id>-t<n>`).
+    tools: usize,
 }
 
 impl Mapper {
@@ -236,9 +238,41 @@ impl Mapper {
                 out.push(json!({"type": "RUN_ERROR", "message": message, "code": code}));
                 return (out, true);
             }
+            // A tool call the host relayed for the agent (an MCP `tools/call`), written by the runtime itself: the guest cannot
+            // write a `host.*` event (see `sync_session` in app.rs). Only the tool's name and the outcome are shown; arguments and
+            // results are never journaled, so there is no TOOL_CALL_ARGS.
+            "host.tool_call" => {
+                self.close(&mut out);
+                self.tools += 1;
+                let id = d
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("{run_id}-c{}", self.tools));
+                let name = format!(
+                    "{}/{}",
+                    d.get("server").and_then(Value::as_str).unwrap_or("mcp"),
+                    d.get("tool").and_then(Value::as_str).unwrap_or("?")
+                );
+                let outcome = d
+                    .get("outcome")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown");
+                let content = match d.get("reason").and_then(Value::as_str) {
+                    Some(reason) => format!("{outcome}: {reason}"),
+                    None => outcome.to_string(),
+                };
+                out.push(
+                    json!({"type": "TOOL_CALL_START", "toolCallId": id, "toolCallName": name}),
+                );
+                out.push(json!({"type": "TOOL_CALL_END", "toolCallId": id}));
+                out.push(json!({"type": "TOOL_CALL_RESULT", "messageId": format!("{run_id}-t{}", self.tools),
+                    "toolCallId": id, "content": content, "role": "tool"}));
+            }
             // events the agent itself emitted (`ctx.emit`), for a UI that wants progress; the runtime's own lifecycle events are not passed on
             k if !k.starts_with("session.")
                 && !k.starts_with("runtime.")
+                && !k.starts_with("host.")
                 && !k.starts_with("approval.") =>
             {
                 out.push(json!({"type": "CUSTOM", "name": "keep.event", "value": {"kind": k, "data": d}}));
@@ -408,8 +442,8 @@ pub(crate) async fn agui_run(
     let merion = wants_merion_names(&input.forwarded_props);
     let (client_thread, run_id, keep_thread) = (input.thread_id, input.run_id, thread.id);
     // Echo the client's `state` once so AG-UI clients that expect STATE_SNAPSHOT on run start
-    // see a conforming event. Keep does not mutate agent state through this endpoint; TOOL_CALL*
-    // and STATE_DELTA are still not emitted (tools/context are accepted and ignored).
+    // see a conforming event. Keep does not mutate agent state through this endpoint; STATE_DELTA is
+    // not emitted, and TOOL_CALL* shows only the host's own relayed calls (tools/context are accepted and ignored).
     let initial_state = input.state.clone();
     let stream = async_stream::stream! {
         yield Ok(sse_as(&json!({"type": "RUN_STARTED", "threadId": client_thread, "runId": run_id}), merion));
@@ -753,6 +787,61 @@ mod tests {
         let (a, done) = m.map(&ev("session.waiting", json!({"timeout_ms": 5})), "t", "r");
         assert!(!done);
         assert_eq!(a[0]["name"], "keep.waiting");
+    }
+
+    #[test]
+    fn a_relayed_tool_call_is_a_tool_call_with_its_outcome_and_never_arguments() {
+        let mut m = Mapper::default();
+        // an open assistant message is closed first, so the events nest correctly
+        m.map(
+            &ev(
+                "session.log",
+                json!({"line": "looking", "stream": "stdout"}),
+            ),
+            "t",
+            "r",
+        );
+        let (e, done) = m.map(
+            &ev(
+                "host.tool_call",
+                json!({"id": "c1", "server": "files", "tool": "read_file", "outcome": "performed"}),
+            ),
+            "t",
+            "r",
+        );
+        assert!(!done);
+        let types: Vec<_> = e.iter().map(|v| v["type"].as_str().unwrap()).collect();
+        assert_eq!(
+            types,
+            [
+                "TEXT_MESSAGE_END",
+                "TOOL_CALL_START",
+                "TOOL_CALL_END",
+                "TOOL_CALL_RESULT"
+            ]
+        );
+        assert_eq!(e[1]["toolCallName"], "files/read_file");
+        assert_eq!(e[3]["toolCallId"], "c1");
+        assert_eq!(e[3]["content"], "performed");
+        assert_eq!(e[3]["messageId"], "r-t1");
+        let (e, _) = m.map(
+            &ev(
+                "host.tool_call",
+                json!({"id": "c2", "server": "files", "tool": "write_file", "outcome": "refused", "reason": "tool is on the deny list"}),
+            ),
+            "t",
+            "r",
+        );
+        assert_eq!(e[2]["content"], "refused: tool is on the deny list");
+        assert_eq!(e[2]["messageId"], "r-t2");
+    }
+
+    #[test]
+    fn an_agent_cannot_pass_itself_off_as_a_host_event() {
+        let mut m = Mapper::default();
+        // were one to arrive from the guest anyway, it must not become a generic agent CUSTOM event
+        let (e, _) = m.map(&ev("host.other", json!({"x": 1})), "t", "r");
+        assert!(e.is_empty());
     }
 
     #[test]
