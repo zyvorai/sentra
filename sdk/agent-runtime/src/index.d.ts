@@ -280,6 +280,11 @@ export declare class Fabric {
       ready: number;
     }>;
   };
+  schedules: {
+    list(): Promise<ScheduleRecord[]>;
+    create(definition: ScheduleDefinition): Promise<ScheduleRecord>;
+    delete(id: string): Promise<void>;
+  };
   evals: {
     list(): Promise<EvalSet[]>;
     create(definition: EvalDefinition): Promise<EvalSet>;
@@ -326,3 +331,60 @@ export declare class Fabric {
 }
 
 export * from "./routing.js";
+
+export interface ScheduleBounds {
+  max_runs?: number;
+  max_duration_secs?: number;
+  max_cost?: number;
+  max_no_progress?: number;
+}
+
+export interface ScheduleDefinition {
+  agent: string;
+  cron: string;
+  input?: unknown;
+  bounds?: ScheduleBounds;
+  user_id?: string;
+}
+
+export interface ScheduleRecord {
+  id: string;
+  agent: string;
+  cron: string;
+  input: unknown;
+  bounds: { [K in keyof ScheduleBounds]: number | null };
+  enabled: boolean;
+  created_at: string;
+  started_at: string;
+  next_run_at: string;
+  runs: number;
+  accumulated_cost: number;
+  consecutive_no_progress: number;
+  active_session_id: string | null;
+  accounted_session_id: string | null;
+  last_result: unknown;
+  stopped_reason: string | null;
+  user_id?: string;
+}
+
+export interface ScheduleReview {
+  rows: Array<{
+    id: string;
+    agent: string;
+    state: "due" | "scheduled" | "stopped" | "limit_reached" | "expires_before_run";
+    reason: string | null;
+    remaining: ScheduleBounds;
+    next_run_at: string;
+    pending_session_id: string | null;
+  }>;
+  collisions: Array<{ minute: string; ids: string[] }>;
+}
+
+export declare function previewCron(cron: string, options?: {
+  after?: Date | string;
+  count?: number;
+}): string[];
+
+export declare function reviewSchedules(records: readonly ScheduleRecord[], options?: {
+  now?: Date | string;
+}): ScheduleReview;

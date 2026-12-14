@@ -282,3 +282,7 @@ if (!review.ok) throw new Error(review.reasons.join(", "));
 Use `runtime.evals.runs({ evalId })` to recover a previous run by ID. Aborting the wait leaves the evaluation running on the host. Set `runtime.evals.setNightly(evalId, true)` to opt into automatic evaluations or pass false to disable them. The TypeScript check definitions also support `{ kind: "judge", rubric: "Answers the question", threshold: 0.8 }`.
 
 See the [evaluation guide](../EVALUATIONS.md) for baseline comparisons and reported cost limits.
+
+## Recurring agents
+
+[Preview UTC schedules, set run and cost limits, and review overlapping starts](../SCHEDULES.md).

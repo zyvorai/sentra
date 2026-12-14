@@ -1,6 +1,8 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+import { scheduleBody } from "./schedules.js";
+export { previewCron, reviewSchedules } from "./schedules.js";
 import { waitEval } from "./eval-review.js";
 export { evaluateRun } from "./eval-review.js";
 import { planBatch, submitBatch } from "./session-batch.js";
@@ -38,6 +40,16 @@ export class Fabric {
       get: async (name) => this.request("GET", `/v1/agents/${encodeURIComponent(name)}`),
       warmPool: async (name) => this.request("GET", `/v1/agents/${encodeURIComponent(name)}/warm-pool`),
       reconcileWarmPool: async (name) => this.request("POST", `/v1/agents/${encodeURIComponent(name)}/warm-pool`, {}),
+    };
+    this.schedules = {
+      list: async () => (await this.request("GET", "/v1/schedules")).items,
+      create: async definition => this.request("POST", "/v1/schedules", scheduleBody(definition)),
+      delete: async id => {
+        if (typeof id !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) {
+          throw new TypeError("expected a schedule UUID");
+        }
+        await this.request("DELETE", "/v1/schedules/" + id);
+      },
     };
     this.evals = {
       list: async () => (await this.request("GET", "/v1/evals")).items,
