@@ -8,6 +8,8 @@ import { formatHttpErrorBody } from '../utils/apiError'
 import { parseJsonResponse } from '../utils/parseJsonResponse'
 
 export interface AgentManifest {
+  skills?: string[]
+  skill_scope?: string
   cell_backend?: "template" | "firecracker" | "qemu"
   resources?: { vcpus: number; memory_mib: number }
   gpus?: number
@@ -611,4 +613,10 @@ export interface SkillRecord {
 
 export async function listSkills(): Promise<{ items: SkillRecord[] }> {
   return apiGet('/api/skills')
+}
+
+export function skillVersions(name: string, signal?: AbortSignal) {
+  return apiGet<{ current: SkillRecord; versions: SkillRecord[] }>(
+    `/api/skills/${encodeURIComponent(name)}`, signal,
+  )
 }

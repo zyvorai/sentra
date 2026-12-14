@@ -25,6 +25,7 @@ try {
     )
     page.setDefaultTimeout(5000)
     await openPage(page, 'agents', 3164, 600)
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('Deploy agent')))
     await page.evaluate(() =>
       Array.from(document.querySelectorAll('button'))
         .find((b) => b.textContent.includes('Deploy agent'))

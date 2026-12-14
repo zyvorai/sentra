@@ -96,6 +96,7 @@ export default function Registry() {
                     </p>
                     <p className="sn-card-sub">{m?.owner ? `Owner: ${m.owner}` : 'No owner set'}</p>
                     {m && <p className="sn-card-sub">{computeLabel(m)}</p>}
+                    {m?.skills?.length ? <p className="sn-card-sub [overflow-wrap:anywhere]">Skills · {m.skills.join(", ")}</p> : null}
                   </div>
                   <span className={`sn-tier sn-tier-${e.reach.tier}`}>{REACH_LABEL[e.reach.tier]}</span>
                 </div>

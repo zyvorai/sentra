@@ -108,6 +108,7 @@ export function Review({ result, draft }: { result: ReturnType<typeof plan>; dra
   return (
     <section aria-label="Deployment review" className="space-y-2 text-sm [overflow-wrap:anywhere]">
       <h3 className="font-semibold">Deployment review</h3>
+      {m.skills?.length ? <p>Skill pins · {m.skills.join(", ")} {m.skill_scope && " · Agent scope " + m.skill_scope}</p> : null}
       <p>
         {draft.name.trim()} · {m.template} · {m.owner || 'No owner'}
       </p>
