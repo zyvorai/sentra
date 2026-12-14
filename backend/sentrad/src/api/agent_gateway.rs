@@ -282,6 +282,10 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
             Some(rule(format!("/v1/evals/{id}/run"), Access::Admin))
         }
         (["eval-runs"], "GET") => Some(rule("/v1/eval-runs".into(), Access::Admin)),
+        // Pool snapshots include sandbox and session IDs. Keep reconciliation internal.
+        (["agents", name, "warm-pool"], "GET") if is_agent_name(name) => {
+            Some(rule(format!("/v1/agents/{name}/warm-pool"), Access::Admin))
+        }
         // Agent versions: anyone signed in can see them; moving the live pointer (a promote or a
         // rollback) changes what every new session runs, so it is admin only.
         (["agents", name, "versions"], "GET") if is_agent_name(name) => {
@@ -457,6 +461,20 @@ mod tests {
 
     fn get(rest: &str) -> Option<Rule> {
         classify(&Method::GET, rest)
+    }
+
+    #[test]
+    fn agent_warm_pool_is_admin_read_only() {
+        let path = "agents/build.agent-1/warm-pool";
+        let view = get(path).unwrap();
+        assert_eq!(view.access, Access::Admin);
+        assert_eq!(view.upstream, "/v1/agents/build.agent-1/warm-pool");
+        for method in [Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
+            assert!(classify(&method, path).is_none());
+        }
+        assert!(get("agents/../warm-pool").is_none());
+        assert!(get("agents//warm-pool").is_none());
+        assert!(get("agents/a/warm-pool/reconcile").is_none());
     }
 
     #[test]

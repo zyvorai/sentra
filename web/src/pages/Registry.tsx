@@ -63,6 +63,7 @@ export default function Registry() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="sn-page-title">Registry</h1>
+          {isAdmin && <Link className="auth-link" to="/app/agents/pools">Agent warm pools</Link>}
           <p className="sn-page-sub">Deployed agents, what each can reach, and how every version has actually performed.</p>
         </div>
         {canDeploy ? (
