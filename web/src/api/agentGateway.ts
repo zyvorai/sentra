@@ -70,7 +70,13 @@ export interface ThreadMessage {
   session_id?: string | null
 }
 
+export type MemoryKind = 'note' | 'fact' | 'preference'
+
 export interface MemoryEntry {
+  kind?: MemoryKind
+  origin?: 'user' | 'agent'
+  source?: { session_id?: string | null; thread_id?: string | null; message_id?: string | null }
+  updated_at?: string
   pinned?: boolean
   expires_at?: string | null
   tainted?: boolean
@@ -182,6 +188,18 @@ export const deleteThread = (id: string) => apiDelete(agentPath('threads', id))
 
 // Memory
 export const getMemory = () => apiGet<MemoryView>(agentPath('memory'))
+export interface MemoryPatch {
+  text?: string
+  pinned?: boolean
+  expires_in_days?: number | null
+}
+export interface MemoryDraft {
+  text: string
+  kind: MemoryKind
+  pinned: boolean
+  expires_in_days?: number
+}
+export const createMemory = (body: MemoryDraft) => apiPost<MemoryEntry>(agentPath('memory'), body)
 export const saveKnowledgeNote = (text: string, pinned: boolean, days: number) =>
   apiPost<MemoryEntry>(agentPath("memory"), { text, kind: "note", pinned, expires_in_days: days })
 export const setMemoryEnabled = (enabled: boolean) => apiPut<MemoryView>(agentPath('memory', 'settings'), { enabled })
@@ -389,9 +407,11 @@ export const approveToolPin = (name: string, tool: string) =>
   apiPost<ToolPin>(agentPath('tool-servers', name, 'pins', tool, 'approve'), {})
 export const getToolDryRun = (name: string) => apiGet<DryRunReport>(agentPath('tool-servers', name, 'dry-run'))
 
-export async function pinMemory(id: string, pinned: boolean) {
+export const pinMemory = (id: string, pinned: boolean) => patchMemory(id, { pinned })
+
+export async function patchMemory(id: string, body: MemoryPatch) {
   const result = await apiFetch(agentPath('memory', id), {
-    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pinned }),
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   })
   if (!result.ok) throw new Error('Memory update failed (HTTP ' + result.status + ')')
   return parseJsonResponse<MemoryEntry>(result)
