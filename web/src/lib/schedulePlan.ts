@@ -28,8 +28,7 @@ function field(spec: string, low: number, high: number) {
 }
 
 // Mirror agent-runtime/src/schedules.rs. Both calendar fields must match.
-// Skip whole days and stop after counting the first week plus five previews.
-export function forecast(cron: string, now: number) {
+function calendar(cron: string) {
   const parts = cron.trim().split(/\s+/)
   if (parts.length !== 5) throw new Error('Enter minute, hour, day, month and weekday in UTC.')
   const minutes = field(parts[0], 0, 59)
@@ -37,22 +36,35 @@ export function forecast(cron: string, now: number) {
   const dates = field(parts[2], 1, 31)
   const months = field(parts[3], 1, 12)
   const weekdays = field(parts[4], 0, 7)
+  return {minutes,hours,dates,months,weekdays}
+}
+
+function* slotsBetween(cron:string, first:number, end:number) {
+  const {minutes,hours,dates,months,weekdays} = calendar(cron)
+  for (let base=Math.floor(first/day)*day;base<end;base+=day) {
+    const date = new Date(base)
+    const dow = date.getUTCDay()
+    if (!dates.includes(date.getUTCDate()) || !months.includes(date.getUTCMonth()+1)) continue
+    if (!weekdays.includes(dow) && !(dow===0 && weekdays.includes(7))) continue
+    for (const h of hours) for (const m of minutes) {
+      const at = base+(h*60+m)*minute
+      if (at>=first && at<end) yield at
+    }
+  }
+}
+
+export function cronWindow(cron:string, first:number, end:number) {
+  return [...slotsBetween(cron,first,end)]
+}
+
+export function forecast(cron: string, now: number) {
   const next: number[] = []
   const first = Math.floor(now / minute) * minute + minute
-  const end = first + day * 366
   let week = 0
-  for (let base = Math.floor(first / day) * day; base < end; base += day) {
-    if (base >= first + 7 * day && next.length === 5) break
-    const date = new Date(base)
-    if (!dates.includes(date.getUTCDate()) || !months.includes(date.getUTCMonth() + 1)) continue
-    const dow = date.getUTCDay()
-    if (!weekdays.includes(dow) && !(dow === 0 && weekdays.includes(7))) continue
-    for (const h of hours) for (const m of minutes) {
-      const at = base + (h * 60 + m) * minute
-      if (at < first || at >= end) continue
-      if (next.length < 5) next.push(at)
-      if (at < first + 7 * day) week++
-    }
+  for (const at of slotsBetween(cron,first,first+day*366)) {
+    if (next.length < 5) next.push(at)
+    if (at < first + 7 * day) week++
+    else if (next.length===5) break
   }
   if (!next.length) throw new Error('No UTC match within 366 days.')
   return { next, week }
