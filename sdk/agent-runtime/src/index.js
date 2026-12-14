@@ -1,6 +1,8 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+import { feedbackClient } from "./feedback.js";
+export { previewRegression, reviewFeedback } from "./feedback.js";
 import { scheduleBody } from "./schedules.js";
 export { previewCron, reviewSchedules } from "./schedules.js";
 import { waitEval } from "./eval-review.js";
@@ -41,6 +43,7 @@ export class Fabric {
       warmPool: async (name) => this.request("GET", `/v1/agents/${encodeURIComponent(name)}/warm-pool`),
       reconcileWarmPool: async (name) => this.request("POST", `/v1/agents/${encodeURIComponent(name)}/warm-pool`, {}),
     };
+    this.feedback = feedbackClient(this);
     this.schedules = {
       list: async () => (await this.request("GET", "/v1/schedules")).items,
       create: async definition => this.request("POST", "/v1/schedules", scheduleBody(definition)),

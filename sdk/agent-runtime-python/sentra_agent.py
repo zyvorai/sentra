@@ -5,7 +5,9 @@
 import json
 from contextlib import closing, contextmanager
 from http.client import HTTPConnection, HTTPSConnection
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
+from sentra_feedback import (feedback_body, preview_regression, review_feedback,
+                             save_body, validate_rating)
 from uuid import UUID
 from sentra_evals import evaluate_run, wait_eval
 from sentra_schedules import preview_cron, schedule_body, review_schedules
@@ -213,6 +215,28 @@ class Client:
         """Submit missing sessions once. Pass a threading.Event to stop queued work."""
         from sentra_batch import submit_batch
         return submit_batch(self, requests, concurrency, stop_on_error, stop)
+
+    def rate_session(self, session_id, rating, *, note=None, correction=None, user_id=None):
+        body = feedback_body(rating, note, correction, user_id)
+        return self._request("POST", f"sessions/{UUID(str(session_id))}/feedback", body)
+
+    def session_feedback(self, session_id):
+        return self._request("GET", f"sessions/{UUID(str(session_id))}/feedback")["items"]
+
+    def list_feedback(self, *, agent=None, rating=None):
+        filters = {}
+        if agent is not None:
+            if not isinstance(agent, str) or not agent.strip():
+                raise ValueError("agent must be a nonempty string")
+            filters["agent"] = agent
+        if rating is not None:
+            filters["rating"] = validate_rating(rating)
+        query = "?" + urlencode(filters) if filters else ""
+        return self._request("GET", "feedback" + query)["items"]
+
+    def save_as_eval(self, session_id, *, eval_id=None, name=None, case_name=None):
+        body = save_body(eval_id, name, case_name)
+        return self._request("POST", f"sessions/{UUID(str(session_id))}/save-as-eval", body)
 
     def list_schedules(self):
         return self._request("GET", "schedules")["items"]

@@ -280,6 +280,7 @@ export declare class Fabric {
       ready: number;
     }>;
   };
+  feedback: FeedbackClient;
   schedules: {
     list(): Promise<ScheduleRecord[]>;
     create(definition: ScheduleDefinition): Promise<ScheduleRecord>;
@@ -388,3 +389,41 @@ export declare function previewCron(cron: string, options?: {
 export declare function reviewSchedules(records: readonly ScheduleRecord[], options?: {
   now?: Date | string;
 }): ScheduleReview;
+
+export type FeedbackRating = "up" | "down";
+export interface FeedbackOptions {
+  note?: string;
+  correction?: string;
+  user_id?: string;
+}
+export interface FeedbackRecord extends FeedbackOptions {
+  id: string;
+  session_id: string;
+  agent: string;
+  agent_version: string;
+  rating: FeedbackRating;
+  at: string;
+}
+export interface FeedbackClient {
+  list(filters?: { agent?: string; rating?: FeedbackRating }): Promise<FeedbackRecord[]>;
+  /** Oldest first, as consumed by previewRegression. */
+  forSession(id: string): Promise<FeedbackRecord[]>;
+  rate(id: string, rating: FeedbackRating, options?: FeedbackOptions): Promise<FeedbackRecord>;
+  saveAsEval(id: string, options?: { case_name?: string } & (
+    { eval_id: string; name?: never } | { name?: string; eval_id?: never }
+  )): Promise<EvalSet>;
+}
+export declare function reviewFeedback(records: readonly FeedbackRecord[]): {
+  versions: Array<{
+    agent: string; agent_version: string; sessions: number; up: number; down: number; disputed: number;
+  }>;
+  sessions: Array<{
+    session_id: string; agent: string; agent_version: string;
+    up: number; down: number; corrections: number; disputed: boolean;
+  }>;
+};
+export declare function previewRegression(
+  session: Pick<Session, "id" | "agent" | "agent_version" | "status">,
+  feedback: readonly FeedbackRecord[],
+  options?: { cost?: number; target?: EvalSet; case_name?: string },
+): { case_name: string; feedback_id: string | null; checks: EvalCheck[]; cost_unknown: boolean };
