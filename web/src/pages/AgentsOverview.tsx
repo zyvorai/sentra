@@ -77,6 +77,7 @@ export default function AgentsOverview() {
             </Link>
             <Link to="/app/agents" className="sn-chip">Browse registry</Link>
             <Link to="/app/runs" className="sn-chip">All runs</Link>
+            <Link to="/app/runs/lifecycle" className="sn-chip">Session lifecycle</Link>
           </div>
         </div>
       </section>
