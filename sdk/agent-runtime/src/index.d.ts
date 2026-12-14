@@ -64,6 +64,24 @@ export interface CreateSessionRequest<TInput = unknown> {
   user_id?: string;
 }
 
+export type BatchRequest = CreateSessionRequest & { request_id: string };
+export interface BatchOutcome {
+  index: number;
+  agent: string;
+  request_id: string;
+  state: "existing" | "missing" | "conflict" | "accepted" | "skipped" | "rejected" | "unknown";
+  session_id: string | null;
+  http_status: number | null;
+}
+export interface BatchOptions {
+  /** From 1 through 32. Defaults to 4. */
+  concurrency?: number;
+  /** Stop scheduling new writes on a rejected or unknown response. Defaults to true. */
+  stopOnError?: boolean;
+  /** Stop queued work without cancelling already submitted requests. */
+  signal?: AbortSignal;
+}
+
 export interface StreamOptions {
   /** Exclusive sequence number. Start at zero for full history. */
   after?: number;
@@ -208,6 +226,8 @@ export declare class Fabric {
   agent(name: string): { run(input?: unknown, options?: { ttl_seconds?: number; request_id?: string; user_id?: string; start_policy?: "prefer-warm" | "require-warm" | "cold-only" }): Promise<Session> };
   sessions: {
     create(request: CreateSessionRequest): Promise<Session>;
+    planBatch(requests: BatchRequest[]): Promise<BatchOutcome[]>;
+    submitBatch(requests: BatchRequest[], options?: BatchOptions): Promise<BatchOutcome[]>;
     createMany(requests: CreateSessionRequest[], options?: { concurrency?: number }): Promise<Session[]>;
     get(id: string): Promise<Session>;
     list(): Promise<Session[]>;

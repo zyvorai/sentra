@@ -75,3 +75,30 @@ if not expected or not verdict.get("valid") or verdict.get("signer") != expected
 ```
 
 Use a public key obtained independently from the runtime operator. Recording requires a configured host key. Each successful export creates an audit entry, so a later recording can contain more steps. Treat recordings and agent output as sensitive.
+
+## Plan and submit multiple sessions
+
+Give every task a stable request ID and keep the original requests for recovery. Use the same runtime and user scope when checking a previous attempt.
+
+```python
+import threading
+
+requests = [
+    {"agent": "reader", "input": {"doc": doc}, "request_id": f"import-17:{doc}"}
+    for doc in ("a", "b", "c")
+]
+preview = client.plan_batch(requests)
+print([item["state"] for item in preview])
+
+# Another thread can call stop.set() to stop scheduling more requests.
+stop = threading.Event()
+outcomes = client.submit_batch(requests, concurrency=2, stop=stop)
+for item in outcomes:
+    print(item["index"], item["state"], item["session_id"])
+```
+
+Planning validates the entire list locally, then reads visible sessions once. Submission always repeats the check. A conflict blocks all new writes. Results preserve input order and omit inputs, tokens and server error bodies. Use `client.get_session(item["session_id"])` to inspect a confirmed session.
+
+The default concurrency is four, configurable from one to 32. By default, a rejection or uncertain response stops new work. Set `stop_on_error=False` to continue independent requests. Already submitted requests can finish. A stop does not cancel remote sessions.
+
+See the [batch recovery guide](../SESSION_BATCHES.md) for state meanings and limitations.
