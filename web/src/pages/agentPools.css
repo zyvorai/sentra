@@ -1,0 +1,49 @@
+.ap-page,
+.ap-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.ap-panel {
+  padding: clamp(0.9rem, 3vw, 1.4rem);
+  border-radius: 16px;
+}
+.ap-page h2 {
+  font-size: 1.12rem;
+  font-weight: 650;
+}
+.ap-page p {
+  color: var(--zf-secondary);
+  line-height: 1.55;
+}
+.ap-page .sn-input,
+.ap-panel meter {
+  width: 100%;
+  min-width: 0;
+}
+.ap-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+.ap-controls label {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.ap-page button {
+  justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+}
+.ap-panel summary {
+  cursor: pointer;
+  color: var(--zf-link);
+  margin-bottom: 0.5rem;
+}
+.ap-member {
+  margin-top: 0.7rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
