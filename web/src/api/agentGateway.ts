@@ -101,6 +101,8 @@ export interface ScheduleBounds {
 }
 
 export interface Schedule {
+  started_at?: string
+  active_session_id?: string | null
   bounds?: ScheduleBounds
   runs?: number
   accumulated_cost?: number

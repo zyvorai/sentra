@@ -1,0 +1,16 @@
+.sc-page, .sc-panel { display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; overflow-wrap:anywhere; }
+.sc-panel { padding:clamp(.85rem,3vw,1.4rem); border-radius:18px; }
+.sc-panel h2 { font-size:1.1rem; font-weight:650; }
+.sc-page p, .sc-page small { color:var(--zf-secondary); line-height:1.55; }
+.sc-page button { justify-self:start; }
+.sc-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr)); gap:.8rem; }
+.sc-grid strong { display:block; font-size:1.25rem; margin-top:.25rem; }
+.sc-page .sn-input { display:block; margin-top:.4rem; width:100%; max-width:24rem; min-width:0; }
+.sc-grid label { min-width:0; }
+.sc-page summary { color:var(--zf-link); cursor:pointer; }
+.sc-page article { border-top:1px solid var(--zf-hairline); padding-top:.7rem; }
+.sc-scroll { max-height:24rem; overflow:auto; }
+.sc-scroll table { width:100%; white-space:nowrap; text-align:left; font-variant-numeric:tabular-nums; }
+.sc-scroll th, .sc-scroll td { padding:.55rem; }
+.sc-scroll thead { position:sticky; top:0; background:var(--zf-canvas); }
+.sc-scroll tr[data-over=true] { background:color-mix(in srgb,orange 12%,transparent); }

@@ -33,6 +33,7 @@ const Registry = lazy(() => import('./pages/Registry'))
 const ReleaseReview = lazy(() => import('./pages/registry/ReleaseReview'))
 const Tools = lazy(() => import('./pages/Tools'))
 const Triggers = lazy(() => import('./pages/Triggers'))
+const ScheduleCapacity = lazy(() => import('./pages/ScheduleCapacity'))
 const Memory = lazy(() => import('./pages/Memory'))
 const Knowledge = lazy(() => import("./pages/Knowledge"))
 const Goals = lazy(() => import('./pages/Goals'))
@@ -196,6 +197,7 @@ function ConsoleRoutes() {
             <Route path="release-review" element={<ReleaseReview />} />
             <Route path="tools" element={<Tools />} />
             <Route path="triggers" element={<Triggers />} />
+            <Route path="schedule-capacity" element={<ScheduleCapacity />} />
             <Route path="memory" element={<Memory />} />
             <Route path="knowledge" element={<Knowledge />} />
             <Route path="goals" element={<Goals />} />

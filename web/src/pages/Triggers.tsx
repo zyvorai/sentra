@@ -1,6 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+import { Link } from 'react-router'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Calendar, FolderOpen, Trash2, Webhook } from 'lucide-react'
 import { deleteTrigger, listTriggers, type TriggerItem } from '../api/agents'
@@ -70,6 +71,7 @@ export default function Triggers() {
         <h1 className="sn-page-title">Triggers</h1>
         <p className="sn-page-sub">What starts your agents without you: schedules, webhooks and watched folders.</p>
         {isAdmin && !planning && <button className="zf-btn zf-btn-primary" onClick={() => toggle(true)}>New schedule</button>}
+        {isAdmin && <Link to="/app/schedule-capacity" className="zf-btn zf-btn-ghost">Plan capacity</Link>}
       </header>
       {isAdmin && planning && <SchedulePlanner schedules={schedules} close={() => toggle(false)} saved={() => {
         toggle(false)
