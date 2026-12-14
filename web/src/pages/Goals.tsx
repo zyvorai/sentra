@@ -15,6 +15,9 @@ import { formatUserError } from '../utils/apiError'
 import { toastFailure } from '../utils/toastError'
 import { Notice } from '../components/ui'
 
+import { position, queueRows } from '../lib/goalQueue'
+import { CurrentStep, QueueFilters, initialQueue } from './GoalQueue'
+import GoalBuilder from './GoalBuilder'
 import GoalControls from './GoalControls'
 import { listAgents } from '../api/agents'
 
@@ -22,6 +25,7 @@ export default function Goals() {
   const toast = useToastContext()
   const [goals, setGoals] = useState<Goal[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [builder, expand] = useState(false)
   const [busy, setBusy] = useState(false)
   const [title, setTitle] = useState('')
   const [agent, setAgent] = useState('')
@@ -31,7 +35,10 @@ export default function Goals() {
   const [filter, select] = useState('')
   const [agents, suggest] = useState<string[]>([])
   const generation = useRef(0)
-  const visible = goals?.filter(g => goalMatches(g, query, filter))
+  const [queue, updateQueue] = useState(initialQueue)
+  const [now,tick] = useState(Date.now)
+  const rows = (goals ?? []).map(g => position(g,now))
+  const visible = queueRows(rows.filter(r => goalMatches(r.goal,query,filter)),queue.mode,queue.agent,queue.order)
 
   const load = useCallback(async () => {
     const request = ++generation.current
@@ -39,6 +46,7 @@ export default function Goals() {
       const response = await listGoals()
       if (request !== generation.current) return
       setGoals(response.items)
+      tick(Date.now())
       setError(null)
     } catch (e) {
       if (request === generation.current) setError(formatUserError(e))
@@ -72,6 +80,7 @@ export default function Goals() {
       describe('')
       search('')
       select('')
+      updateQueue(initialQueue)
       setTitle('')
     })
   }
@@ -103,6 +112,13 @@ export default function Goals() {
         </button>
       </form>
 
+      <button className="zf-btn" aria-expanded={builder} onClick={() => expand(!builder)}>
+        {builder ? "Hide plan builder" : "Build a plan"}
+      </button>
+      <div hidden={!builder}>
+        <GoalBuilder goals={goals ?? []} agents={agents} saved={() => { updateQueue(initialQueue); search(""); select(""); void load() }} />
+      </div>
+
       <section className="space-y-3">
         {goals === null ? <p className="sn-empty">Loading…</p> : null}
         {goals?.length === 0 ? <p className="sn-empty">No goals yet.</p> : null}
@@ -116,8 +132,10 @@ export default function Goals() {
           </select>
           <button className="zf-btn" disabled={busy} onClick={() => void load()}>Refresh</button>
         </div>}
+        {!!goals?.length && <QueueFilters all={rows} visible={visible} options={queue} update={updateQueue} />}
         {!!goals?.length && !visible?.length && <p>No matching goals.</p>}
-        {visible?.map((g) => {
+        {visible.map(row => {
+          const g = row.goal
           const phase = goalPhase(g)
           return (
             <article key={g.id} className="glass-panel p-6 sn-goal">
@@ -129,6 +147,7 @@ export default function Goals() {
                   {g.updated_at ? ` · ${ago(g.updated_at)}` : ''}
                 </span>
               </div>
+              <CurrentStep row={row} />
               <GoalControls goal={g} busy={busy} act={act} />
             </article>
           )

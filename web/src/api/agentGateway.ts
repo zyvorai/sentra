@@ -161,7 +161,7 @@ export interface UsageView {
 // Goals
 export const listGoals = () => apiGet<{ items: Goal[] }>(agentPath('goals'))
 export const getGoal = (id: string) => apiGet<Goal>(agentPath('goals', id))
-export const createGoal = (body: { title: string; description?: string; agent: string }) =>
+export const createGoal = (body: { title: string; description?: string; agent: string } | import('../lib/goalBuilder').PlanRequest) =>
   apiPost<Goal>(agentPath('goals'), body)
 export const planGoal = (id: string, planner?: string) => apiPost<{ goal_id: string; session_id: string }>(agentPath('goals', id, 'plan'), planner ? { planner } : {})
 export const acceptGoalPlan = (id: string, confirmed = false) =>
