@@ -286,3 +286,7 @@ See the [evaluation guide](../EVALUATIONS.md) for baseline comparisons and repor
 ## Recurring agents
 
 [Preview UTC schedules, set run and cost limits, and review overlapping starts](../SCHEDULES.md).
+
+## Feedback and regression cases
+
+[Rate finished runs, review disagreements by version and save corrected examples as evaluations](../FEEDBACK.md).
