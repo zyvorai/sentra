@@ -8,6 +8,10 @@ import { formatHttpErrorBody } from '../utils/apiError'
 import { parseJsonResponse } from '../utils/parseJsonResponse'
 
 export interface AgentManifest {
+  egress_mode?: "deny" | "ask" | "sentinel"
+  egress_approval_timeout_seconds?: number
+  egress_rules?: { host: string; methods?: string[]; path_prefixes?: string[]; max_body_bytes?: number }[]
+  dlp?: boolean
   skills?: string[]
   skill_scope?: string
   cell_backend?: "template" | "firecracker" | "qemu"

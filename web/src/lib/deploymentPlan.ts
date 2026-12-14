@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+import { compileControls, initialControls, type Controls } from './deploymentControls'
 import { pin, selectionProblems } from './skillPins'
 import type { AgentManifest, SkillRecord } from '../api/agents'
 
@@ -22,6 +23,7 @@ export const defaults: Compute = {
 }
 
 export interface Deployment {
+  controls?: Controls
   skills?: SkillRecord[]
   skillScope?: string
   compute: Compute
@@ -101,12 +103,18 @@ export function plan(d: Deployment) {
     .join(', ')
   if (incompatible && pool > 0) problems.push('Warm pools are incompatible with ' + incompatible + '.')
   if (incompatible && idle) problems.push('Idle hibernation is incompatible with ' + incompatible + '.')
+  const owner = c.owner.trim()
+  if (Array.from(owner).length > 120 || /\p{Cc}/u.test(owner))
+    problems.push('Owner must be plain text of up to 120 characters.')
+  const controls = compileControls(d.controls ?? initialControls, d.egressHosts)
+  problems.push(...controls.problems)
   const skills = d.skills ?? []
   const scope = d.skillScope?.trim() ?? ''
   problems.push(...selectionProblems(skills, scope))
   if (problems.length) return { problems, manifest: null }
   const clean = (values: string[]) => values.map((v) => v.trim()).filter(Boolean)
   const manifest: AgentManifest = {
+    ...controls.fields,
     ...(skills.length > 0 && { skills: skills.map(pin) }),
     ...(skills.some(s => s.scope) && { skill_scope: scope }),
     template: d.template.trim(),

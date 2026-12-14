@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { controlSummary } from '../lib/deploymentControls'
 import { computeLabel } from '../lib/deploymentPlan'
 import { Link, useNavigate } from 'react-router'
 import { AlertTriangle, History, Play, Plus } from 'lucide-react'
@@ -103,6 +104,7 @@ export default function Registry() {
 
                 <p className="sn-card-reach">Can reach: {reachSummary(e.reach)}</p>
 
+                {m && controlSummary(m) && <p className="sn-card-sub">{controlSummary(m)}</p>}
                 {e.regression ? (
                   <p className="sn-card-warn" role="alert">
                     <AlertTriangle className="w-4 h-4" aria-hidden />

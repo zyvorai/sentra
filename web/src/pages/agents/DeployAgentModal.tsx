@@ -6,6 +6,8 @@ import { Bot, Plus, Upload, X } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import { defaults, plan } from '../../lib/deploymentPlan'
 import { ComputeFields, Review } from './ComputeFields'
+import DeploymentControls from './DeploymentControls'
+import { initialControls } from '../../lib/deploymentControls'
 import SkillPicker from './SkillPicker'
 import { deployAgent, type SkillRecord } from '../../api/agents'
 import { Modal } from '../../components/ui'
@@ -35,6 +37,7 @@ function readFileAsBase64(file: File): Promise<string> {
 export default function DeployAgentModal({ open, onClose, onDeployed }: DeployAgentModalProps) {
   const { user } = useAuth()
   const admin = user?.role === 'admin'
+  const [controls, setControls] = useState(initialControls)
   const [compute, setCompute] = useState(defaults)
   const [skills, setSkills] = useState<SkillRecord[]>([])
   const [skillScope, setSkillScope] = useState('')
@@ -57,6 +60,7 @@ export default function DeployAgentModal({ open, onClose, onDeployed }: DeployAg
   const [formError, setFormError] = useState<string | null>(null)
 
   const reset = () => {
+    setControls(initialControls)
     setCompute(defaults)
     setSkills([])
     setSkillScope('')
@@ -93,7 +97,7 @@ export default function DeployAgentModal({ open, onClose, onDeployed }: DeployAg
   const removeEgressHostRow = (i: number) => setEgressHosts((prev) => prev.filter((_, idx) => idx !== i))
 
   const draft = {
-    name, template, compute, credentials, egressHosts, allowPrivateNetworks,
+    name, template, compute, controls, credentials, egressHosts, allowPrivateNetworks,
     runtimePort, ttlSeconds, maxConcurrentSessions, idleHibernateSeconds,
     warmPoolSize, perUserHome, admin, skills, skillScope,
   }
@@ -294,6 +298,7 @@ export default function DeployAgentModal({ open, onClose, onDeployed }: DeployAg
         </label>
 
         {!admin && <p className="sn-card-sub">The gateway adds per-user storage for non-admin deployments.</p>}
+        <DeploymentControls value={controls} update={setControls} hosts={egressHosts} disabled={submitting} />
         <ComputeFields value={compute} update={setCompute} disabled={submitting} />
         <SkillPicker selected={skills} update={setSkills} scope={skillScope} setScope={setSkillScope} disabled={submitting} />
         <div className="grid grid-cols-2 gap-3">

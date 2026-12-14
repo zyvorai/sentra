@@ -22,6 +22,7 @@ export interface Reach {
   hosts: number
   credentials: number
   privateNetworks: boolean
+  review?: "ask" | "sentinel"
   tier: ReachTier
 }
 
@@ -66,8 +67,9 @@ export function reachOf(agent: AgentRecord): Reach {
   const hosts = m.egress_allow_hosts?.length ?? 0
   const credentials = m.credentials?.length ?? 0
   const privateNetworks = !!m.allow_private_networks
-  const tier: ReachTier = privateNetworks || hosts >= 10 ? 'wide' : hosts === 0 && credentials === 0 ? 'sealed' : 'scoped'
-  return { hosts, credentials, privateNetworks, tier }
+  const review = m.egress_mode === "ask" || m.egress_mode === "sentinel" ? m.egress_mode : undefined
+  const tier: ReachTier = privateNetworks || hosts >= 10 ? 'wide' : hosts === 0 && credentials === 0 && !review ? 'sealed' : 'scoped'
+  return { hosts, credentials, privateNetworks, tier, review }
 }
 
 function versionStats(agent: AgentRecord, runs: SessionView[]): VersionStat[] {
@@ -128,9 +130,10 @@ export const REACH_LABEL: Record<ReachTier, string> = {
 /** One line saying what the agent can touch. */
 export function reachSummary(r: Reach): string {
   const parts = [
-    r.hosts === 0 ? 'no outside hosts' : `${r.hosts} host${r.hosts === 1 ? '' : 's'}`,
+    r.hosts === 0 ? (r.review ? 'no preapproved hosts' : 'no outside hosts') : `${r.hosts} host${r.hosts === 1 ? '' : 's'}`,
     r.credentials === 0 ? 'no secrets' : `${r.credentials} secret${r.credentials === 1 ? '' : 's'}`,
   ]
+  if (r.review) parts.push(r.review === 'ask' ? 'operator review for other hosts' : 'Sentinel review for other hosts')
   if (r.privateNetworks) parts.push('private networks')
   return parts.join(' · ')
 }
