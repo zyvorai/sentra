@@ -64,6 +64,38 @@ export interface CreateSessionRequest<TInput = unknown> {
   user_id?: string;
 }
 
+export interface StreamOptions {
+  /** Exclusive sequence number. Start at zero for full history. */
+  after?: number;
+  signal?: AbortSignal;
+  /** Per SSE frame, including metadata and line endings. Default 16 MiB. */
+  maxEventBytes?: number;
+}
+
+export interface RunReport {
+  session_id: string;
+  agent: string;
+  status: string;
+  generated_at: string;
+  did: Array<{ at: string; type: string; summary: string; source: string }>;
+  checked: Array<{ check: string; result: "passed" | "failed"; source: string; ref?: unknown }>;
+  not_checked: string[];
+  remaining: Array<{ what: string }>;
+  rollback: Array<{ item: string; state: string; note?: string }>;
+}
+
+export interface SignedRecording {
+  bundle: {
+    format: string;
+    session: { id: string; agent: string; agent_version: string; status: string };
+    masking: string;
+    steps: Array<{ n: number; source: "event" | "approval" | "journal"; at: string; [key: string]: unknown }>;
+  };
+  digest: string;
+  signature: string;
+  signer: string;
+}
+
 export interface SessionEvent {
   session_id: string;
   seq: number;
@@ -121,14 +153,17 @@ export declare class Session {
   startup_ms?: number | null;
   expires_at?: string | null;
   sandbox_released: boolean;
-  refresh(): Promise<this>;
+  refresh(options?: { signal?: AbortSignal }): Promise<this>;
   steer(message: unknown): Promise<unknown>;
   hibernate(): Promise<this>;
   resume(): Promise<this>;
   cancel(): Promise<this>;
   delete(): Promise<void>;
-  events(options?: { after?: number; signal?: AbortSignal }): AsyncGenerator<SessionEvent>;
-  result(): Promise<unknown>;
+  events(options?: StreamOptions): AsyncGenerator<SessionEvent>;
+  result(options?: StreamOptions): Promise<unknown>;
+  report(): Promise<RunReport>;
+  /** Each successful export creates an audit entry. */
+  recording(): Promise<SignedRecording>;
 }
 
 export type EvalCheck =
@@ -214,6 +249,7 @@ export declare class Fabric {
     }): Promise<MerionApproval>;
   };
   evidence: {
+    verifyRecording(signed: SignedRecording): Promise<{ valid: boolean; signer?: string; reason?: string }>;
     cockpit(sessionId: string): Promise<unknown>;
     /** Recent audit only; user tokens see only their own session rows. */
     audit(options?: { sessionId?: string; limit?: number }): Promise<AuditView>;

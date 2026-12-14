@@ -56,6 +56,7 @@ export class Fabric {
       },
     };
     this.evidence = {
+      verifyRecording: (signed) => this.request("POST", "/v1/recordings/verify", signed),
       cockpit: (sessionId) => this.request("GET", `/v1/sessions/${encodeURIComponent(sessionId)}/cockpit`),
       audit: ({ sessionId, limit } = {}) => this.request("GET", `/v1/audit${query({ session_id: sessionId, limit })}`),
       receipts: async ({ userId, limit } = {}) =>
@@ -97,13 +98,14 @@ export class Fabric {
     };
   }
 
-  async request(method, path, body, extraHeaders = {}) {
+  async request(method, path, body, extraHeaders = {}, signal) {
     const headers = { accept: "application/json", ...extraHeaders };
     if (body !== undefined) headers["content-type"] = "application/json";
     if (this.token) headers.authorization = `Bearer ${this.token}`;
     const response = await this.fetch(`${this.baseUrl}${path}`, {
       method,
       headers,
+      signal,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (!response.ok) {
@@ -129,8 +131,8 @@ export class Session {
     Object.assign(this, value);
   }
 
-  async refresh() {
-    Object.assign(this, await this.client.request("GET", `/v1/sessions/${this.id}`));
+  async refresh({ signal } = {}) {
+    Object.assign(this, await this.client.request("GET", `/v1/sessions/${encodeURIComponent(this.id)}`, undefined, {}, signal));
     return this;
   }
 
@@ -157,65 +159,116 @@ export class Session {
     await this.client.request("DELETE", `/v1/sessions/${this.id}`);
   }
 
-  async *events({ after = 0, signal } = {}) {
+  async *events({ after = 0, signal, maxEventBytes = 16 * 1024 * 1024 } = {}) {
+    if (!Number.isSafeInteger(after) || after < 0) throw new TypeError("invalid event cursor");
+    if (!Number.isInteger(maxEventBytes) || maxEventBytes <= 0 || maxEventBytes >= 2 ** 31) {
+      throw new TypeError("maxEventBytes must be a positive integer below 2 GiB");
+    }
+    signal?.throwIfAborted();
     const headers = { accept: "text/event-stream" };
     if (this.client.token) headers.authorization = `Bearer ${this.client.token}`;
-    const response = await this.client.fetch(`${this.client.baseUrl}/v1/sessions/${this.id}/events?after=${after}`, {
-      headers,
-      signal,
+    const path = `/v1/sessions/${encodeURIComponent(this.id)}/events?after=${after}`;
+    const response = await this.client.fetch(this.client.baseUrl + path, {
+      headers, signal, redirect: "error",
     });
-    if (!response.ok || !response.body) throw new Error(`event stream returned HTTP ${response.status}`);
+    if (!response.ok || !response.body) {
+      await response.body?.cancel().catch(() => {});
+      throw new Error(`event stream returned HTTP ${response.status}`);
+    }
 
     const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
     try {
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
-        for (;;) {
-          const cut = buffer.indexOf("\n\n");
-          if (cut < 0) break;
-          const block = buffer.slice(0, cut);
-          buffer = buffer.slice(cut + 2);
-          const parsed = parseSse(block);
-          if (parsed?.data) yield JSON.parse(parsed.data);
+      for await (const event of readEvents(reader, maxEventBytes)) {
+        signal?.throwIfAborted();
+        // Older adapters omit session_id. Reject an explicit mismatch.
+        if (!Number.isSafeInteger(event?.seq) || event.seq < 1 ||
+            typeof event.kind !== "string" || !event.kind ||
+            (event.session_id !== undefined && event.session_id !== this.id)) {
+          throw new Error("invalid or mismatched session event");
         }
+        if (event.seq <= after) continue;
+        after = event.seq;
+        yield event;
       }
     } finally {
+      // Releasing the reader alone leaves a live response on early return.
+      await reader.cancel().catch(() => {});
       reader.releaseLock();
     }
   }
 
-  async result() {
-    let cursor = 0;
-    for await (const event of this.events({ after: cursor })) {
-      cursor = event.seq;
-      if (event.kind === "session.result") return event.data;
-      if (event.kind === "session.failed") throw new Error(event.data?.error || "agent session failed");
-      if (event.kind === "session.cancelled") throw new Error("agent session cancelled");
-      if (event.kind === "session.expired") throw new Error("agent session expired");
+  async result({ after = 0, signal, maxEventBytes } = {}) {
+    let cursor = after;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      for await (const event of this.events({ after: cursor, signal, maxEventBytes })) {
+        cursor = event.seq;
+        if (event.kind === "session.result") return event.data;
+        if (event.kind === "session.failed") throw new Error(event.data?.error || "agent session failed");
+        if (event.kind === "session.cancelled") throw new Error("agent session cancelled");
+        if (event.kind === "session.expired") throw new Error("agent session expired");
+      }
+      signal?.throwIfAborted();
+      const latest = await this.refresh({ signal });
+      signal?.throwIfAborted();
+      // The runtime reads events before checking terminal state. A final event
+      // can land between those reads. Catch up once, without replaying writes.
+      if (!attempt && latest.last_event_seq > cursor) continue;
+      if (latest.status === "completed" && !(latest.last_event_seq > cursor)) return undefined;
+      if (latest.status === "failed") throw new Error(latest.error || "agent session failed");
+      throw new Error(`session stream ended with status ${latest.status} at sequence ${cursor}`);
     }
-    const latest = await this.refresh();
-    if (latest.status === "completed") return undefined;
-    throw new Error(`session stream ended with status ${latest.status}`);
+  }
+
+  report() {
+    return this.client.request("GET", `/v1/sessions/${encodeURIComponent(this.id)}/report`);
+  }
+
+  recording() {
+    return this.client.request("GET", `/v1/sessions/${encodeURIComponent(this.id)}/recording`);
   }
 }
 
-function parseSse(block) {
-  const out = {};
-  for (const line of block.split("\n")) {
-    if (!line || line.startsWith(":")) continue;
-    const cut = line.indexOf(":");
-    const key = cut < 0 ? line : line.slice(0, cut);
-    const value = cut < 0 ? "" : line.slice(cut + 1).replace(/^ /, "");
-    if (key === "data") out.data = out.data ? `${out.data}\n${value}` : value;
-    else out[key] = value;
+// Split on LF bytes so CRLF and UTF-8 sequences can cross network chunks.
+// Limit each frame independently, even when one read contains many events.
+async function* readEvents(reader, maximum) {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let frame = "";
+  let bytes = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    let start = 0;
+    while (start < value.length) {
+      const lf = value.indexOf(10, start);
+      const end = lf < 0 ? value.length : lf + 1;
+      bytes += end - start;
+      if (bytes > maximum) throw new Error("event exceeds maxEventBytes");
+      frame += decoder.decode(value.subarray(start, end), { stream: true });
+      start = end;
+      if (lf < 0 || !(frame === "\n" || frame === "\r\n" ||
+          frame.endsWith("\n\n") || frame.endsWith("\n\r\n"))) continue;
+      const data = [];
+      let type;
+      for (const line of frame.split(/\r?\n/)) {
+        if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+        if (line.startsWith("event:")) type = line.slice(6).replace(/^ /, "");
+      }
+      frame = "";
+      bytes = 0;
+      if (!data.length) continue;
+      if (type === "error") throw new Error("runtime reported an event stream error");
+      let event;
+      try {
+        event = JSON.parse(data.join("\n"));
+      } catch {
+        throw new Error("invalid event JSON");
+      }
+      yield event;
+    }
   }
-  return out;
+  frame += decoder.decode();
+  if (/^data:/m.test(frame)) throw new Error("incomplete event at end of stream");
 }
-
 
 async function mapConcurrent(items, concurrency, fn) {
   const results = new Array(items.length);

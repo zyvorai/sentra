@@ -191,3 +191,42 @@ console.log(history.find(run => run.id === started.id)?.results);
 Use `client.evals.list()` to find saved sets, `client.evals.runs()` for all
 run history and `client.evals.delete(set.id)` to remove a set. A finished
 run can still contain failed cases. Check each result's `passed` flag.
+
+## Follow a session and resume after a checkpoint
+
+```ts
+import { Fabric } from "@zyvor/sentra-agent";
+
+const client = new Fabric({
+  baseUrl: process.env.FABRIC_AGENT_URL,
+  token: process.env.FABRIC_AGENT_TOKEN,
+});
+const session = await client.sessions.get(process.env.SESSION_ID!);
+let cursor = 0; // Restore the last processed sequence for this session.
+const signal = AbortSignal.timeout(60_000);
+for await (const event of session.events({ after: cursor, signal })) {
+  console.log(event.seq, event.kind);
+  cursor = event.seq; // Persist with the session ID after processing succeeds.
+  if (event.kind === "approval.requested") break;
+}
+```
+
+The cursor is exclusive. Breaking the loop closes the response. Aborting the signal stops the client wait without cancelling the remote session. Each event has a 16 MiB default size limit including framing. Override it with `maxEventBytes` in the options for `events` or `result`.
+
+To retrieve the final output, call `await session.result({ signal: AbortSignal.timeout(120_000) })`. This reads from the beginning by default. Pass `after` only when the saved sequence precedes the result. When the stream ends cleanly and the session advertises newer events, the helper opens one additional stream from the last sequence received. A completed session with no output after the cursor returns undefined. Transport failures propagate and no session creation is retried.
+
+## Inspect a host report and signed recording
+
+```ts
+const report = await session.report();
+console.log(report.status, report.checked.length, report.remaining.length);
+
+const recording = await session.recording();
+const verdict = await client.evidence.verifyRecording(recording);
+const expected = process.env.SENTRA_EXPECTED_SIGNER;
+if (!expected || !verdict.valid || verdict.signer !== expected) {
+  throw new Error("Recording signature or signer mismatch");
+}
+```
+
+Obtain the expected public key independently from the operator. Each successful recording export creates an audit entry. The report and recording are separate requests, so reading a report does not export a recording.
