@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { useCallback, useEffect, useState } from 'react'
+import SkillUsage from './agents/SkillUsage'
 import { listSkills, type SkillRecord } from '../api/agents'
 import { listToolServers, type ToolServer } from '../api/agentGateway'
 import { useAuth } from '../contexts/AuthContext'
@@ -22,6 +23,7 @@ export default function Tools() {
   const { user } = useAuth()
   const isAdmin = user?.role === 'admin'
   const [skills, setSkills] = useState<SkillRecord[]>([])
+  const [catalogReady, setCatalogReady] = useState(false)
   const [servers, setServers] = useState<ToolServer[]>([])
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -29,6 +31,7 @@ export default function Tools() {
 
   const load = useCallback(async () => {
     const [s, t] = await Promise.allSettled([listSkills(), isAdmin ? listToolServers() : Promise.resolve({ items: [] as ToolServer[] })])
+    setCatalogReady(s.status === 'fulfilled')
     if (s.status === 'fulfilled') setSkills(s.value.items ?? [])
     if (t.status === 'fulfilled') setServers(t.value.items ?? [])
     const failed = [s, t].find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined
@@ -133,6 +136,7 @@ export default function Tools() {
           </ul>
         )}
       </section>
+      {catalogReady && <SkillUsage catalog={skills} />}
     </div>
   )
 }

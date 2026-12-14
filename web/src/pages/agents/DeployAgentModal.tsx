@@ -6,7 +6,8 @@ import { Bot, Plus, Upload, X } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import { defaults, plan } from '../../lib/deploymentPlan'
 import { ComputeFields, Review } from './ComputeFields'
-import { deployAgent } from '../../api/agents'
+import SkillPicker from './SkillPicker'
+import { deployAgent, type SkillRecord } from '../../api/agents'
 import { Modal } from '../../components/ui'
 import { useToastContext } from '../../contexts/ToastContext'
 import { toastFailure } from '../../utils/toastError'
@@ -35,6 +36,8 @@ export default function DeployAgentModal({ open, onClose, onDeployed }: DeployAg
   const { user } = useAuth()
   const admin = user?.role === 'admin'
   const [compute, setCompute] = useState(defaults)
+  const [skills, setSkills] = useState<SkillRecord[]>([])
+  const [skillScope, setSkillScope] = useState('')
   const toast = useToastContext()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -55,6 +58,8 @@ export default function DeployAgentModal({ open, onClose, onDeployed }: DeployAg
 
   const reset = () => {
     setCompute(defaults)
+    setSkills([])
+    setSkillScope('')
     if (fileInputRef.current) fileInputRef.current.value = ''
     setName('')
     setTemplate('')
@@ -90,7 +95,7 @@ export default function DeployAgentModal({ open, onClose, onDeployed }: DeployAg
   const draft = {
     name, template, compute, credentials, egressHosts, allowPrivateNetworks,
     runtimePort, ttlSeconds, maxConcurrentSessions, idleHibernateSeconds,
-    warmPoolSize, perUserHome, admin,
+    warmPoolSize, perUserHome, admin, skills, skillScope,
   }
   const result = plan(draft)
 
@@ -290,6 +295,7 @@ export default function DeployAgentModal({ open, onClose, onDeployed }: DeployAg
 
         {!admin && <p className="sn-card-sub">The gateway adds per-user storage for non-admin deployments.</p>}
         <ComputeFields value={compute} update={setCompute} disabled={submitting} />
+        <SkillPicker selected={skills} update={setSkills} scope={skillScope} setScope={setSkillScope} disabled={submitting} />
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-sm font-medium text-[var(--zf-ink)] mb-2">Runtime port</label>

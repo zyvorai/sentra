@@ -1,0 +1,28 @@
+.sk-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.7rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sk-panel button {
+  justify-self: start;
+  white-space: normal;
+  max-width: 100%;
+  height: auto;
+}
+.sk-panel .input-field {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.sk-panel p {
+  color: var(--zf-secondary);
+}
+.sk-panel summary {
+  cursor: pointer;
+  color: var(--zf-link);
+}
+.sk-panel code {
+  white-space: pre-wrap;
+}
