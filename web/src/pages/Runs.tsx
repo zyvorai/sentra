@@ -78,6 +78,7 @@ export default function Runs() {
       <header>
         <h1 className="sn-page-title">Runs</h1>
         <p className="sn-page-sub">Every agent run, newest first. Open one to see each step as a timeline.</p>
+        <Link className="auth-link" to="/app/runs/lifecycle">Session lifecycle</Link>
         {user?.role === "admin" && <Link className="auth-link" to="/app/runs/feedback">Review feedback</Link>}
       </header>
 
