@@ -290,3 +290,7 @@ See the [evaluation guide](../EVALUATIONS.md) for baseline comparisons and repor
 ## Feedback and regression cases
 
 [Rate finished runs, review disagreements by version and save corrected examples as evaluations](../FEEDBACK.md).
+
+## Agent goals
+
+[Request and review plans, manage automatic execution and track blocked steps and retries](../GOALS.md).

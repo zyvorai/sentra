@@ -13,7 +13,7 @@ function identity(run) {
   return JSON.stringify([...keys.map(k => run[k]), run.total]);
 }
 
-function pause(ms, signal) {
+export function pause(ms, signal) {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const abort = () => {
