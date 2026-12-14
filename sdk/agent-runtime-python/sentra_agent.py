@@ -3,6 +3,7 @@
 """Synchronous client for the Sentra Agent Runtime."""
 
 import json
+from contextlib import closing, contextmanager
 from http.client import HTTPConnection, HTTPSConnection
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -12,6 +13,58 @@ class RuntimeAPIError(Exception):
     def __init__(self, status: int, detail: str):
         self.status = status
         super().__init__(f"Sentra HTTP {status}: {detail}")
+
+
+class SessionError(Exception):
+    """A terminal failure reported by the runtime."""
+
+    def __init__(self, session_id, status, detail=None):
+        self.session_id = session_id
+        self.status = status
+        super().__init__(detail or f"agent session {status}")
+
+
+class StreamError(Exception):
+    """An incomplete or invalid stream. Resume after the last processed cursor."""
+
+
+def _frames(response, maximum):
+    """Decode LF/CRLF SSE records, including multi-line data and keepalives."""
+    data = []
+    event_type = None
+    size = 0
+    first = True
+    while True:
+        raw = response.readline(maximum + 1)
+        if not raw:
+            if data:
+                raise StreamError("incomplete event at end of stream")
+            return
+        size += len(raw)
+        if size > maximum:
+            raise StreamError("event exceeds max_event_bytes")
+        if first:
+            raw = raw.removeprefix(b"\xef\xbb\xbf")
+            first = False
+        line = raw.removesuffix(b"\n").removesuffix(b"\r")
+        if not line:
+            if data:
+                if event_type == b"error":
+                    raise StreamError("runtime reported an event stream error")
+                try:
+                    event = json.loads(b"\n".join(data).decode("utf-8"))
+                except ValueError:
+                    raise StreamError("invalid event JSON") from None
+                yield event
+            data = []
+            event_type = None
+            size = 0
+            continue
+        field, _, value = line.partition(b":")
+        if field == b"data":
+            data.append(value.removeprefix(b" "))
+        elif field == b"event":
+            event_type = value.removeprefix(b" ")
 
 
 class Client:
@@ -24,11 +77,12 @@ class Client:
         self._token = token
         self._timeout = timeout
 
-    def _request(self, method, path, payload=None):
+    @contextmanager
+    def _response(self, method, path, payload=None, *, accept="application/json"):
         url = self._url
         transport = HTTPSConnection if url.scheme == "https" else HTTPConnection
         conn = transport(url.hostname, url.port, timeout=self._timeout)
-        headers = {"Accept": "application/json"}
+        headers = {"Accept": accept}
         if self._token:
             headers["Authorization"] = f"Bearer {self._token}"
         body = None
@@ -39,16 +93,22 @@ class Client:
             # Never forward a bearer token through a redirect.
             conn.request(method, url.path.rstrip("/") + "/v1/" + path, body, headers)
             response = conn.getresponse()
-            raw = response.read()
             if not 200 <= response.status < 300:
+                raw = response.read()
                 try:
                     detail = json.loads(raw)["error"]
                 except (ValueError, TypeError, KeyError):
                     detail = response.reason
                 raise RuntimeAPIError(response.status, detail)
-            return json.loads(raw) if raw else None
+            with response:
+                yield response
         finally:
             conn.close()
+
+    def _request(self, method, path, payload=None):
+        with self._response(method, path, payload) as response:
+            raw = response.read()
+            return json.loads(raw) if raw else None
 
     def list_agents(self):
         return self._request("GET", "agents")["items"]
@@ -81,3 +141,63 @@ class Client:
 
     def delete_session(self, session_id):
         self._request("DELETE", f"sessions/{UUID(str(session_id))}")
+
+    def events(self, session_id, *, after=0, max_event_bytes=16 * 1024 * 1024):
+        """Yield session events after an exclusive sequence number. Close on early exit."""
+        sid = str(UUID(str(session_id)))
+        if type(after) is not int or not 0 <= after < 2**64:
+            raise ValueError("after must be an unsigned 64-bit integer")
+        if type(max_event_bytes) is not int or not 0 < max_event_bytes < 2**31:
+            raise ValueError("max_event_bytes must be a positive integer below 2 GiB")
+        path = f"sessions/{sid}/events?after={after}"
+        with self._response("GET", path, accept="text/event-stream") as response:
+            if response.headers.get_content_type() != "text/event-stream":
+                raise StreamError("expected a text/event-stream response")
+            for event in _frames(response, max_event_bytes):
+                if (not isinstance(event, dict) or event.get("session_id") != sid
+                        or not isinstance(event.get("kind"), str) or not event["kind"]
+                        or "data" not in event):
+                    raise StreamError("invalid or mismatched session event")
+                seq = event.get("seq")
+                if type(seq) is not int or not 0 < seq < 2**64:
+                    raise StreamError("invalid event sequence")
+                if seq > after:
+                    after = seq
+                    yield event
+
+    def result(self, session_id, *, after=0, max_event_bytes=16 * 1024 * 1024):
+        """Wait for a result. One extra read covers a terminal event racing EOF."""
+        sid = str(UUID(str(session_id)))
+        cursor = after
+        for attempt in range(2):
+            with closing(self.events(sid, after=cursor, max_event_bytes=max_event_bytes)) as events:
+                for event in events:
+                    cursor = event["seq"]
+                    kind, data = event["kind"], event["data"]
+                    if kind == "session.result":
+                        return data
+                    if kind in ("session.failed", "session.cancelled", "session.expired"):
+                        detail = data.get("error") if isinstance(data, dict) else None
+                        raise SessionError(sid, kind.split(".")[1], detail)
+            latest = self.get_session(sid)
+            status = latest["status"]
+            if attempt == 0 and latest.get("last_event_seq", 0) > cursor:
+                continue
+            if status in ("failed", "cancelled", "expired"):
+                raise SessionError(sid, status, latest.get("error"))
+            raise StreamError(f"stream ended without a result at sequence {cursor} ({status})")
+
+    def report(self, session_id):
+        """Return the host's checks, remaining work and rollback information."""
+        return self._request("GET", f"sessions/{UUID(str(session_id))}/report")
+
+    def cockpit(self, session_id):
+        return self._request("GET", f"sessions/{UUID(str(session_id))}/cockpit")
+
+    def recording(self, session_id):
+        """Export a masked recording. The runtime audits this operation."""
+        return self._request("GET", f"sessions/{UUID(str(session_id))}/recording")
+
+    def verify_recording(self, recording):
+        """Verify the signature. Compare the returned signer with your expected key."""
+        return self._request("POST", "recordings/verify", recording)
