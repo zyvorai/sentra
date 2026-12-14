@@ -124,3 +124,7 @@ if not review["ok"]:
 Use `list_evals()` and `list_eval_runs(eval_id=suite_id)` to resume work from existing records. Pass the original run record to `wait_eval`. A `threading.Event` supplied as `stop` interrupts the delay between polls. A request already in flight can finish. Local cancellation raises `concurrent.futures.CancelledError`. Reaching the poll limit raises `TimeoutError`. Neither cancels a remote run.
 
 Use `set_eval_nightly(suite_id, True)` to opt into automatic evaluations, `False` to disable them, and `delete_eval(suite_id)` to remove a set. See the [evaluation guide](../EVALUATIONS.md) for baseline comparisons and reported cost limits.
+
+## Recurring agents
+
+[Preview UTC schedules, set run and cost limits, and review overlapping starts](../SCHEDULES.md).

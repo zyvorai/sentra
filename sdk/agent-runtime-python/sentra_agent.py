@@ -8,6 +8,7 @@ from http.client import HTTPConnection, HTTPSConnection
 from urllib.parse import urlsplit
 from uuid import UUID
 from sentra_evals import evaluate_run, wait_eval
+from sentra_schedules import preview_cron, schedule_body, review_schedules
 
 
 class RuntimeAPIError(Exception):
@@ -212,6 +213,16 @@ class Client:
         """Submit missing sessions once. Pass a threading.Event to stop queued work."""
         from sentra_batch import submit_batch
         return submit_batch(self, requests, concurrency, stop_on_error, stop)
+
+    def list_schedules(self):
+        return self._request("GET", "schedules")["items"]
+
+    def create_schedule(self, agent, cron, input=None, *, bounds=None, user_id=None):
+        body = schedule_body(agent, cron, input, bounds, user_id)
+        return self._request("POST", "schedules", body)
+
+    def delete_schedule(self, schedule_id):
+        self._request("DELETE", f"schedules/{UUID(str(schedule_id))}")
 
     def list_evals(self):
         return self._request("GET", "evals")["items"]
