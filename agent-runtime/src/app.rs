@@ -1961,6 +1961,22 @@ async fn hibernate_session(
     hibernate_session_inner(&state, id).await.map(Json)
 }
 
+/// Turn the known FluxVM hibernate failures into advice a user can act on, keeping the original text appended.
+/// Pure over the error string; anything unrecognised is returned unchanged.
+fn hibernate_hint(error: &str) -> String {
+    let lower = error.to_ascii_lowercase();
+    let hint = if error.contains("snapshot_sandbox requires BackendKind::FluxVm") {
+        "This sandbox's template uses a backend that cannot be snapshotted. Hibernate needs a template on FluxVM's microVM backend (\"flux-vm\")."
+    } else if lower.contains("permission denied") {
+        "FluxVM cannot write the snapshot. The snapshot directory (ZYVOR_AGENT_SNAPSHOT_DIR) must be writable by FluxVM: owned by root and not under /home."
+    } else if lower.contains("timed out") || lower.contains("timeout") {
+        "The snapshot timed out, which usually means a large guest memory. Try a smaller memory_mib in the template or a newer FluxVM."
+    } else {
+        return error.to_string();
+    };
+    format!("{hint} (FluxVM said: {error})")
+}
+
 async fn hibernate_session_inner(state: &AppState, id: Uuid) -> ApiResult<SessionView> {
     let lock = state.session_lock(id);
     let _guard = lock.lock().await;
@@ -1999,14 +2015,20 @@ async fn hibernate_session_inner(state: &AppState, id: Uuid) -> ApiResult<Sessio
             .map_err(ApiError::bad_gateway)?;
         tokio::fs::create_dir_all(&state.config.snapshot_dir)
             .await
-            .map_err(ApiError::internal)?;
+            .map_err(|e| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: hibernate_hint(&e.to_string()),
+            })?;
         let snapshot = state.config.snapshot_dir.join(format!("{id}.snapshot"));
         let snapshot_string = snapshot.to_string_lossy().into_owned();
         state
             .fluxvm
             .snapshot(session.sandbox_id, &snapshot_string)
             .await
-            .map_err(ApiError::bad_gateway)?;
+            .map_err(|e| ApiError {
+                status: StatusCode::BAD_GATEWAY,
+                message: hibernate_hint(&e.to_string()),
+            })?;
         state
             .fluxvm
             .pause(session.sandbox_id)
@@ -5377,6 +5399,24 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hibernate_hint_maps_known_fluxvm_errors_and_keeps_the_original() {
+        let raw = "FluxVM returned 400 Bad Request: {\"error\":\"snapshot_sandbox requires BackendKind::FluxVm\",\"code\":\"BAD_REQUEST\"}";
+        let m = hibernate_hint(raw);
+        assert!(m.contains("\"flux-vm\"") && m.contains(raw), "{m}");
+        let m = hibernate_hint("write failed: Permission denied (os error 13)");
+        assert!(
+            m.contains("ZYVOR_AGENT_SNAPSHOT_DIR") && m.contains("os error 13"),
+            "{m}"
+        );
+        let m = hibernate_hint("request timed out");
+        assert!(
+            m.contains("memory_mib") && m.contains("request timed out"),
+            "{m}"
+        );
+        assert_eq!(hibernate_hint("boom"), "boom");
+    }
 
     #[test]
     fn the_broker_probe_names_the_host_and_port_and_reads_the_exit_code() {
