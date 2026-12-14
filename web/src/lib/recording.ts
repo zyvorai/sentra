@@ -17,7 +17,7 @@ export interface RecordingStep {
 }
 
 export interface SignedRecording {
-  bundle: { format: string; session: { id: string; agent: string; status: string }; steps: RecordingStep[]; masking: string }
+  bundle: { format: string; session: { id: string; agent: string; agent_version?: string; status: string }; steps: RecordingStep[]; masking: string }
   digest: string
   signature: string
   signer: string
