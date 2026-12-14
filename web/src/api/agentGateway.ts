@@ -180,9 +180,9 @@ export async function patchGoal(id: string, body: { status?: string; autorun?: b
 
 // Threads
 export const listThreads = () => apiGet<{ items: Thread[] }>(agentPath('threads'))
-export const threadMessages = (id: string, page?: { after: number; limit: number }) => {
+export const threadMessages = (id: string, page?: { after: number; limit: number }, signal?: AbortSignal) => {
   const query = page ? '?after=' + page.after + '&limit=' + page.limit : ''
-  return apiGet<{ items: ThreadMessage[] }>(agentPath('threads', id, 'messages') + query)
+  return apiGet<{ items: ThreadMessage[] }>(agentPath('threads', id, 'messages') + query, signal)
 }
 export const deleteThread = (id: string) => apiDelete(agentPath('threads', id))
 

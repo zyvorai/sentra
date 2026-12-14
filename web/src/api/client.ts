@@ -54,8 +54,8 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
   return response
 }
 
-export async function apiGet<T>(url: string): Promise<T> {
-  const res = await apiFetch(url)
+export async function apiGet<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const res = await apiFetch(url, signal ? {signal} : undefined)
   if (!res.ok) await throwApiError(res)
   return parseJsonResponse<T>(res)
 }

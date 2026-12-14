@@ -20,7 +20,7 @@ export function Metadata({entry,index}:{entry:MemoryEntry;index:Index}) {
       {entry.expires_at && ' · Expires '+new Date(entry.expires_at).toLocaleString()}
     </small>
     {session && <Link className="auth-link" to={'/app/runs/'+encodeURIComponent(session)}>Source run</Link>}
-    {entry.source?.thread_id && <small className="mr-meta">Thread · {entry.source.thread_id}</small>}
+    {entry.source?.thread_id && <Link className="auth-link" to={'/app/threads?'+new URLSearchParams({thread:entry.source.thread_id})}> Source conversation</Link>}
     {!!twins.length && <details>
       <summary>Matching text · {twins.length}</summary>
       {twins.map(e => <p key={e.id}>{e.tainted && 'Untrusted · '}{e.status || 'Remembered'} · {e.kind || 'Unspecified'} · {e.text}</p>)}
