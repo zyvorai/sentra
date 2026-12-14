@@ -33,11 +33,11 @@ function canonical(value: unknown): string {
   return JSON.stringify(value)
 }
 
-function signature(result: EvalCaseResult) {
+export function signature(result: { checks: { check: EvalCaseResult["checks"][number]["check"] }[] }) {
   return JSON.stringify(result.checks.map(({ check }) => canonical(check)).sort())
 }
 
-function byName(run: EvalRun) {
+export function byName(run: EvalRun) {
   const map = new Map<string, EvalCaseResult | null>()
   for (const result of run.results) map.set(result.name, map.has(result.name) ? null : result)
   return map
