@@ -265,6 +265,7 @@ export default function SessionLifecycle() {
         <Link className="auth-link" to="/app/runs">
           All runs
         </Link>
+        <Link className="auth-link" to="/app/runs/power">Hibernate or resume</Link>
         <Link className="auth-link" to="/app/agent-insights/startup">
           Startup performance
         </Link>
