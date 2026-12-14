@@ -1,3 +1,4 @@
+.eval-cards .sn-card-actions { flex-wrap: wrap; }
 .sn-cards.eval-cards { grid-template-columns: repeat(auto-fill, minmax(min(21rem, 100%), 1fr)); }
 .eval-cards .sn-card { min-width: 0; overflow-wrap: anywhere; }
 .eval-cards .ec-open { grid-column: 1 / -1; }

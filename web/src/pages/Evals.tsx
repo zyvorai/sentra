@@ -21,6 +21,7 @@ import { checkLabel, summarizeEval } from '../lib/evals'
 import { formatUserError } from '../utils/apiError'
 import { toastFailure } from '../utils/toastError'
 import { Notice } from '../components/ui'
+import CostReview from './evals/CostReview'
 import Readiness from './evals/Readiness'
 import CompareRuns from './evals/CompareRuns'
 import { completedRuns } from '../lib/evalComparison'
@@ -29,8 +30,9 @@ import SecurityTests from './evals/SecurityTests'
 
 function EvalCard({ set, runs, isAdmin, onChanged, onCopy }: { set: EvalSet; runs: EvalRun[]; isAdmin: boolean; onChanged: () => void; onCopy?: () => void }) {
   const toast = useToastContext()
-  const [reviewing, review] = useState(false)
-  const [comparing, compare] = useState(false)
+  const [panel, show] = useState<'review' | 'compare' | 'cost' | null>(null)
+  const reviewing = panel === 'review'
+  const comparing = panel === 'compare'
   const complete = completedRuns(runs.filter(run => run.agent === set.agent))
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -69,7 +71,7 @@ function EvalCard({ set, runs, isAdmin, onChanged, onCopy }: { set: EvalSet; run
   }
 
   return (
-    <li className={comparing || reviewing ? "glass-panel sn-card ec-open" : "glass-panel sn-card"}>
+    <li className={panel ? "glass-panel sn-card ec-open" : "glass-panel sn-card"}>
       <div className="sn-card-head">
         <div>
           <h2 className="sn-card-title">{set.name}</h2>
@@ -107,12 +109,16 @@ function EvalCard({ set, runs, isAdmin, onChanged, onCopy }: { set: EvalSet; run
           </button>
         ) : null}
         <button type="button" className="zf-btn zf-btn-sm" disabled={!onCopy} onClick={onCopy}>Copy eval</button>
+        {(runs.length > 0 || panel === 'cost') && <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm"
+          aria-expanded={panel === 'cost'} onClick={() => show(panel === 'cost' ? null : 'cost')}>
+          {panel === 'cost' ? 'Close costs' : 'Plan costs'}
+        </button>}
         {(runs.length > 0 || reviewing) && <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm"
-          aria-expanded={reviewing} onClick={() => { review(!reviewing); compare(false) }}>
+          aria-expanded={reviewing} onClick={() => show(reviewing ? null : 'review')}>
           {reviewing ? "Close review" : "Review readiness"}
         </button>}
         {(complete.length >= 2 || comparing) && <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm"
-          aria-expanded={comparing} onClick={() => { compare(!comparing); review(false) }}>
+          aria-expanded={comparing} onClick={() => show(comparing ? null : 'compare')}>
           {comparing ? 'Close comparison' : 'Compare runs'}
         </button>}
         {isAdmin ? (
@@ -125,6 +131,7 @@ function EvalCard({ set, runs, isAdmin, onChanged, onCopy }: { set: EvalSet; run
         </button>
       </div>
 
+      {panel === 'cost' && <CostReview set={set} runs={runs} />}
       {reviewing && <Readiness set={set} runs={runs} />}
       {comparing && <CompareRuns runs={complete} />}
       {open && s.latest ? (
