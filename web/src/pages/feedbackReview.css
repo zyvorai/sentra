@@ -1,0 +1,57 @@
+.fr-page,
+.fr-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+.fr-panel {
+  padding: clamp(0.8rem, 3vw, 1.4rem);
+  border-radius: 16px;
+}
+.fr-page h2 {
+  font-size: 1.06rem;
+  font-weight: 650;
+}
+.fr-page p,
+.fr-page small {
+  color: var(--zf-secondary);
+}
+.fr-controls {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.fr-controls .sn-input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.fr-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 0.75rem;
+  max-height: 22rem;
+  overflow: auto;
+}
+.fr-groups button {
+  display: grid;
+  gap: 0.45rem;
+  text-align: left;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 12px;
+  padding: 0.9rem;
+}
+.fr-groups meter {
+  width: 100%;
+}
+.fr-page summary,
+.fr-groups button:enabled {
+  cursor: pointer;
+  color: var(--zf-link);
+}
+.fr-vote {
+  padding: 0.7rem 0;
+  white-space: pre-wrap;
+}

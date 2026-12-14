@@ -450,3 +450,8 @@ export const setRedTeamSchedule = (agent: string, enabled: boolean, inputKey?: s
   apiPut<{ agent: string; enabled: boolean }>(agentPath('agents', agent, 'redteam-schedule'), inputKey ? { enabled, input_key: inputKey } : { enabled })
 export const listRedTeamRuns = (agent?: string) =>
   apiGet<{ items: RedRun[] }>(agentPath('redteam-runs') + (agent ? `?agent=${encodeURIComponent(agent)}` : ''))
+
+/** Admin only. The runtime returns the current vote per reviewer and run. */
+export type FeedbackVote = RunFeedback & { agent: string }
+export const listFeedback = (signal?: AbortSignal) =>
+  apiGet<{ items: FeedbackVote[] }>(agentPath('feedback'), signal)
