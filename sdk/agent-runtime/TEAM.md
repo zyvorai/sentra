@@ -106,3 +106,50 @@ Only completed results contain sections. Invalid outputs and unexpected
 errors halt the run with a BriefError after validation. Inspect its sessions
 for known session IDs. Keep the underlying cause private. The workflow
 does not retry failed stages or cancel remote sessions on disconnect.
+
+## Recover an interrupted brief
+
+The Node.js workflow entry point supports a private checkpoint. From the SDK
+directory, choose a path in a trusted directory outside your repository.
+Use the same input file and runtime configuration when resuming.
+
+```sh
+node examples/brief.mjs examples/brief.json --checkpoint "$HOME/brief-state.json"
+node examples/brief.mjs --status "$HOME/brief-state.json"
+# Run this only when you want to resume the original brief.
+node examples/brief.mjs examples/brief.json --resume "$HOME/brief-state.json"
+```
+
+The status command works offline. A session marked completed has returned
+a result. This says nothing about review, delivery or factual accuracy.
+
+```js
+import { briefStatus, runCheckpointedBrief } from "@zyvor/sentra-agent/workflow";
+
+export async function resumeBrief(client, options, checkpoint, signal) {
+  const { runId, sessions } = briefStatus(checkpoint);
+  console.log(runId, sessions.map(row => row.status));
+  return runCheckpointedBrief(client, options, { checkpoint, resume: true, signal });
+}
+```
+
+A checkpoint contains a random run ID, deployment names, session IDs,
+progress states and hashes of the configuration, requests and results.
+It omits raw documents, model responses, credentials and approval decisions.
+Treat the metadata and hashes as sensitive. Use a separate file per brief.
+Writes use a private temporary file, sync and rename. A sibling lock excludes
+concurrent writers. After a process crash, check the recorded PID and confirm
+the previous writer has exited before removing its stale lock.
+
+Recovery requires retained remote sessions and results. The client retrieves
+known sessions by ID and checks their identity, input and saved result hashes.
+If the create response was lost, it resends the same request ID. Deduplication
+depends on runtime retention. Changing the source data, objective, user ID,
+deployment names or runtime URL requires a new checkpoint. Concurrency may
+change. Keep the same authenticated principal across attempts.
+
+The plan and delivery prompts run again whenever reached. Resume does not
+replay past consent, replace a failed remote session or guarantee delivery
+exactly once. A declined brief can be reviewed again. AbortSignal stops local
+waiting and new work after detection. In-flight HTTP calls and approval
+callbacks can still finish. Remote sessions continue independently.

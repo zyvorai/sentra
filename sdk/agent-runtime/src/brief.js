@@ -16,7 +16,7 @@ function sourceId(value) {
   return value;
 }
 
-function validate({ objective, sources, approve, agents = {}, concurrency = 3, user_id }) {
+export function validateBrief({ objective, sources, approve, agents = {}, concurrency = 3, user_id }) {
   string(objective, 1500, "objective");
   if (!Array.isArray(sources) || !sources.length || sources.length > 8) {
     throw new RangeError("supply one to eight sources");
@@ -97,7 +97,7 @@ function assemble(value, findings, citations, docs) {
 }
 
 export async function executeBrief(runTeam, client, options) {
-  const { objective, docs, names, approve, concurrency, user_id } = validate(options);
+  const { objective, docs, names, approve, concurrency, user_id } = validateBrief(options);
   const byId = new Map(docs.map(doc => [doc.id, doc]));
   const sessions = [];
   const request = role => ({ agent: names[role], ...(user_id === undefined ? {} : { user_id }) });

@@ -35,3 +35,12 @@ export declare function runWorkflow(client: Fabric, plan: Workflow, options: {
   resume?: boolean;
   signal?: AbortSignal;
 }): Promise<{ runId: string; jobs: Array<WorkflowJob & { value?: unknown }> }>;
+
+export declare function briefStatus(checkpoint: string): {
+  runId: string;
+  sessions: Array<{ agent: string; status: "starting" | "running" | "completed"; sessionId?: string }>;
+};
+export declare function runCheckpointedBrief(
+  client: Fabric, options: import("./team.js").BriefOptions,
+  recovery: { checkpoint: string; resume?: boolean; signal?: AbortSignal },
+): Promise<import("./team.js").BriefResult>;
