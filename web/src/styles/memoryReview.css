@@ -1,0 +1,14 @@
+.mr-page { overflow-wrap: anywhere; }
+.mr-line { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.mr-line label { min-width: 0; }
+.mr-page .sn-input { display: block; width: 100%; max-width: 100%; margin: .35rem 0; }
+.mr-page textarea.sn-input { height: auto; resize: vertical; }
+.mr-page .glass-panel { border-radius: 16px; padding: clamp(.85rem,3vw,1.5rem); }
+.mr-page .sn-mem > li { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+.mr-page .sn-mem > li > .mr-copy { flex: 1 1 18rem; min-width: 0; white-space: pre-wrap; }
+.mr-page .mr-meta { display: block; color: var(--zf-secondary); line-height: 1.6; }
+.mr-editor { display: grid; grid-template-columns: minmax(0,1fr); gap: .9rem; }
+.mr-page summary { cursor: pointer; color: var(--zf-link); }
+.mr-preview ol { list-style: decimal; padding-inline-start: 1.6rem; }
+.mr-preview p, .mr-preview li { margin-top: .7rem; }
+.mr-page .mr-actions { margin: 1rem 0; }
