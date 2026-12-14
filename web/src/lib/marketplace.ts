@@ -89,7 +89,7 @@ export function deployment(item: Starter, settings: Settings, agents: AgentRecor
       runtime: 'node' as const, template: settings.template, runtime_port: 8080,
       ttl_seconds: settings.ttl, max_concurrent_sessions: settings.limit,
       credentials: [], egress_allow_hosts: [], allow_private_networks: false,
-      egress_mode: 'deny', warm_pool_size: 0,
+      egress_mode: 'deny' as const, warm_pool_size: 0,
       ...(settings.owner.trim() ? { owner: settings.owner.trim() } : {}),
       ...(settings.maxToolCalls > 0 || settings.maxRepeats > 0
         ? { sequence: {

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+import { controlSummary } from '../../lib/deploymentControls'
 import {
   computeLabel,
   footprint,
@@ -113,6 +114,14 @@ export function Review({ result, draft }: { result: ReturnType<typeof plan>; dra
         {draft.name.trim()} · {m.template} · {m.owner || 'No owner'}
       </p>
       <p>{computeLabel(m)}</p>
+      {controlSummary(m) && <p>{controlSummary(m)}</p>}
+      {m.egress_rules?.map((rule, index) => (
+        <p key={index}>
+          Rule {index + 1} · {rule.host} · {rule.methods?.join(', ') || 'Any method'} ·{' '}
+          {rule.path_prefixes?.join(', ') || 'Any path'} ·{' '}
+          {rule.max_body_bytes ? rule.max_body_bytes + ' bytes' : 'No body limit in this rule'}
+        </p>
+      ))}
       <p>
         {m.home_volume ? 'Per-user storage' : 'Ephemeral storage'} · {m.warm_pool_size} warm ·{' '}
         {m.max_concurrent_sessions ?? 'Default'} concurrent

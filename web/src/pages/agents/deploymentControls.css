@@ -1,0 +1,36 @@
+.dc-controls summary {
+  cursor: pointer;
+  color: var(--zf-link);
+}
+.dc-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 0.7rem;
+  padding: 0.8rem 0;
+  overflow-wrap: anywhere;
+}
+.dc-group .dc-group {
+  border: 1px solid var(--zf-hairline);
+  border-radius: 12px;
+  padding: 0.75rem;
+}
+.dc-group h3,
+.dc-group legend {
+  font-weight: 650;
+}
+.dc-group p {
+  color: var(--zf-secondary);
+  line-height: 1.45;
+}
+.dc-group button {
+  justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+}
+.dc-group .input-field {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
