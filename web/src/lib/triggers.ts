@@ -72,17 +72,16 @@ export function unifyTriggers(schedules: Schedule[], triggers: TriggerItem[]): U
       key: `t:${t.id}`,
       kind: t.kind === 'webhook' ? 'webhook' : 'folder',
       agent: t.use_case,
-      when:
-        t.kind === 'webhook'
-          ? t.cron
-            ? describeCron(t.cron)
-            : 'When called'
-          : `New files in ${t.dir ?? 'a folder'}${t.interval_seconds ? `, checked ${everySeconds(t.interval_seconds)}` : ''}`,
+      when: t.kind === 'webhook'
+        ? 'When called'
+        : 'New files in ' + (t.dir ?? 'a folder') + (t.cron
+          ? ', checked using ' + t.cron + ' UTC'
+          : t.interval_seconds ? ', checked ' + everySeconds(t.interval_seconds) : ''),
       enabled: t.enabled,
       runs: t.runs,
       lastRunAt: t.last_run_at ?? null,
       error: t.last_error ?? null,
-      nextRunAt: null,
+      nextRunAt: t.kind === 'folder' ? t.next_scan_at ?? null : null,
       source: 'trigger',
       id: t.id,
     })),

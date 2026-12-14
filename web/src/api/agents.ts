@@ -572,6 +572,8 @@ export async function listAudit(limit = 100, sessionId?: string): Promise<AuditP
 }
 
 export interface TriggerItem {
+  next_scan_at?: string | null
+  seen?: number
   id: string
   use_case: string
   kind: 'webhook' | 'folder'
@@ -591,6 +593,7 @@ export async function listTriggers(): Promise<{ items: TriggerItem[]; watch_root
 
 /** A webhook trigger's `secret` comes back once, here, and is never listed again. */
 export async function createTrigger(body: {
+  cron?: string
   use_case: string
   kind: 'webhook' | 'folder'
   dir?: string
