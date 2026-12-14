@@ -4,8 +4,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Rocket } from 'lucide-react'
-import { createSession, listAgents, type AgentRecord } from '../api/agents'
-import { useAuth } from '../contexts/AuthContext'
+import { listAgents, type AgentRecord } from '../api/agents'
+import { RunOptions, useSessionStart } from './agents/RunOptions'
+import { optionProblem } from '../lib/sessionStart'
 import { useToastContext } from '../contexts/ToastContext'
 import {
   buildTaskPrompt,
@@ -24,7 +25,7 @@ import { Notice } from '../components/ui'
 export default function Launch() {
   const toast = useToastContext()
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const run = useSessionStart()
   const [agents, setAgents] = useState<AgentRecord[]>([])
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -49,18 +50,15 @@ export default function Launch() {
     return 'error' in r ? null : r
   }, [spec.repo])
   const ready = useMemo(() => readiness(agent, repo, spec.delivery), [agent, repo, spec.delivery])
-  const problem = specProblem(spec, agentName)
+  const taskProblem = specProblem(spec, agentName)
+  const problem = taskProblem || optionProblem(agent, run.options, run.admin)
   const set = <K extends keyof TaskSpec>(k: K, v: TaskSpec[K]) => setSpec((s) => ({ ...s, [k]: v }))
 
   const launch = async () => {
-    if (problem || ready.blockers.length) return
+    if (busy || !agent || problem || ready.blockers.length) return
     setBusy(true)
     try {
-      const session = await createSession({
-        agent: agentName,
-        input: buildTaskPrompt(spec),
-        ...(user?.role === 'admin' ? {} : { user_id: user?.id }),
-      })
+      const session = await run.start(agent, buildTaskPrompt(spec))
       toast.success('Agent started')
       navigate(`/app/runs/${session.id}`)
     } catch (e) {
@@ -74,7 +72,7 @@ export default function Launch() {
     <div className="space-y-5 sn-launch">
       <header>
         <h1 className="sn-page-title">Launch a coding agent</h1>
-        <p className="sn-page-sub">Give an agent a repository and a task. It works in its own sandbox and asks you before anything leaves it.</p>
+        <p className="sn-page-sub">Give an agent a repository and a task. Review the agent’s access and delivery settings before starting.</p>
       </header>
 
       {loadError ? (
@@ -103,7 +101,7 @@ export default function Launch() {
         >
           <label className="sn-field">
             <span>Agent</span>
-            <select className="sn-select" value={agentName} onChange={(e) => setAgentName(e.target.value)}>
+            <select className="sn-select" value={agentName} disabled={busy} onChange={(e) => { run.reset(); setAgentName(e.target.value) }}>
               {agents.map((a) => (
                 <option key={a.name} value={a.name}>
                   {a.name} ({a.manifest?.runtime})
@@ -152,6 +150,7 @@ export default function Launch() {
             ))}
           </fieldset>
 
+          {agent && <RunOptions agent={agent} launch={run} busy={busy} />}
           {ready.blockers.map((b) => (
             <p key={b} className="sn-note" role="alert">
               {b} Change what the agent may reach in the{' '}
@@ -166,7 +165,7 @@ export default function Launch() {
               {n}
             </p>
           ))}
-          {problem && spec.task ? <p className="sn-hint">{problem}</p> : null}
+          {taskProblem && spec.task ? <p className="sn-hint">{taskProblem}</p> : null}
 
           <button type="submit" className="zf-btn zf-btn-primary" disabled={busy || !!problem || ready.blockers.length > 0}>
             <Rocket className="w-4 h-4" aria-hidden /> Launch

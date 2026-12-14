@@ -66,15 +66,20 @@ export interface Readiness {
 export function readiness(agent: AgentRecord | undefined, repo: RepoRef | null, delivery: Delivery): Readiness {
   const out: Readiness = { blockers: [], notes: [] }
   if (!agent) return out
-  const hosts = (agent.manifest?.egress_allow_hosts ?? []).map((h) => h.toLowerCase())
-  const allows = (host: string) => hosts.some((h) => h === host || (h.startsWith('*.') && host.endsWith(h.slice(1))))
-  if (repo && !allows(repo.host)) out.blockers.push(`${agent.name} is not allowed to reach ${repo.host}, so it cannot clone the repository.`)
+  const hosts = (agent.manifest?.egress_allow_hosts ?? []).map(h => h.trim().toLowerCase().replace(/^\.+|\.+$/g, ''))
+  const review = ['ask', 'sentinel'].includes(agent.manifest?.egress_mode ?? 'deny')
+  function checkHost(host: string, purpose: string) {
+    if (hosts.some(h => h && (host === h || host.endsWith('.' + h)))) return
+    if (review) out.notes.push(`Access to ${host} is subject to review and may be refused.`)
+    else out.blockers.push(`${agent!.name} is not allowed to reach ${host}, so it cannot ${purpose}.`)
+  }
+  if (repo) checkHost(repo.host, 'clone the repository')
   if (delivery === 'pull_request') {
     const apiHost = repo?.host === 'github.com' ? 'api.github.com' : repo?.host
-    if (apiHost && !allows(apiHost)) out.blockers.push(`${agent.name} cannot reach ${apiHost}, so it cannot open a pull request.`)
+    if (apiHost && apiHost !== repo?.host) checkHost(apiHost, 'open a pull request')
     if ((agent.manifest?.credentials?.length ?? 0) === 0) out.blockers.push(`${agent.name} has no stored secret, so it cannot push a branch.`)
   } else {
-    out.notes.push('Nothing leaves the sandbox until you approve the changes.')
+    out.notes.push('Review and approve the proposed changes before applying them.')
   }
   return out
 }

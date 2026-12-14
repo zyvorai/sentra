@@ -47,7 +47,14 @@ export interface AgentRecord {
   created_at: string
 }
 
+export type StartPolicy = 'prefer-warm' | 'require-warm' | 'cold-only'
+
 export interface SessionView {
+  start_policy?: StartPolicy
+  start_mode?: 'warm' | 'cold'
+  startup_ms?: number | null
+  expires_at?: string | null
+  sandbox_released?: boolean
   id: string
   agent: string
   agent_version: string
@@ -457,6 +464,7 @@ export async function removeChangesetPolicy(user: string, agent: string): Promis
 }
 
 export async function createSession(body: {
+  start_policy?: StartPolicy
   agent: string
   input?: unknown
   ttl_seconds?: number

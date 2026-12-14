@@ -52,8 +52,8 @@ describe('readiness', () => {
     const r = readiness(agent('a', { runtime: 'claude' }), repo, 'pull_request')
     expect(r.blockers).toHaveLength(3)
   })
-  it('is clear when hosts and a secret are granted, including wildcards', () => {
-    const ok = agent('a', { runtime: 'claude', egress_allow_hosts: ['github.com', '*.github.com'], credentials: ['gh'] })
+  it('recognizes parent domains for GitHub API access', () => {
+    const ok = agent('a', { runtime: 'claude', egress_allow_hosts: ['github.com'], credentials: ['gh'] })
     expect(readiness(ok, repo, 'pull_request').blockers).toEqual([])
   })
   it('only needs the repository host when delivering as a changeset', () => {
