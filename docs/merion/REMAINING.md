@@ -113,7 +113,7 @@ sources, was decided and built; see the table above.)
   needs arbitrary command execution in a cell, which Merion does not give an operator on purpose. Revisit when the interface settles and there is a decision on
   whether a cell may take commands from outside.
 - **Session recording** has no console replay view yet; **on-behalf-of** has no RFC 8693 exchange or sender-constrained tokens; **run webhooks** send only
-  `run.finished`. See each design page.
+  `run.started` and `run.finished`. See each design page.
 
 - **Verified on Linux (2026-10-27):** the runtime's 604 unit tests pass on the `web` host (Linux 6.8, Rust 1.99) at the commit that added the README rows. Five of them read
   files outside `agent-runtime/` and need `docs/` and `examples/` beside it. These are still tests against fakes and local stub servers: no real MCP server, identity

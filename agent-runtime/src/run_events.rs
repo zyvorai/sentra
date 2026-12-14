@@ -6,7 +6,7 @@
 //! Off unless `ZYVOR_AGENT_RUN_WEBHOOK` (an `https` URL, or `http` for loopback) and `ZYVOR_AGENT_RUN_WEBHOOK_SECRET`
 //! are both set. When a session first reaches a final status (completed, failed, cancelled, expired), one `run.finished`
 //! event is POSTed, signed the same way as the approval webhook: `x-zyvor-signature: sha256=<hex HMAC-SHA256>` and
-//! `x-zyvor-event: run.finished`.
+//! `x-zyvor-event: run.finished`. A session that goes from creating to running also sends one `run.started`.
 //!
 //! The body names the run and how it ended, never why: no free-text error, input, output or user. A receiver that wants
 //! more asks the operator API. Delivery never blocks the runtime. Each event is written to a spool directory
@@ -72,7 +72,7 @@ pub fn init(http: reqwest::Client, spool: PathBuf) {
                 // the first tick is immediate, so events left by a previous run go out at start
                 _ = tick.tick() => { sweep(&http, &webhook, &spool, &RETRY_DELAYS, MAX_AGE).await; }
                 Some(job) = rx.recv() => {
-                    match deliver_event(&http, &webhook, "run.finished", &job.body, &RETRY_DELAYS).await {
+                    match deliver_event(&http, &webhook, event_name(&job.body), &job.body, &RETRY_DELAYS).await {
                         Ok(()) => { if let Some(f) = job.file { let _ = std::fs::remove_file(f); } }
                         Err(error) => tracing::warn!(%error, kept = job.file.is_some(), "run webhook delivery failed"),
                     }
@@ -115,7 +115,7 @@ pub async fn sweep(
         let Ok(body) = std::fs::read(&file) else {
             continue;
         };
-        if deliver_event(http, webhook, "run.finished", &body, retry_delays)
+        if deliver_event(http, webhook, event_name(&body), &body, retry_delays)
             .await
             .is_ok()
         {
@@ -124,6 +124,31 @@ pub async fn sweep(
         }
     }
     sent
+}
+
+/// The event a spooled body carries, which is also its `x-zyvor-event` header. Only the two names this module writes are
+/// accepted; anything else (a damaged or foreign file) goes out as `run.finished`, the original single event.
+fn event_name(body: &[u8]) -> &'static str {
+    match serde_json::from_slice::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| v.get("event").and_then(|e| e.as_str().map(str::to_owned)))
+        .as_deref()
+    {
+        Some("run.started") => "run.started",
+        _ => "run.finished",
+    }
+}
+
+/// What the receiver gets for a run that started.
+pub fn started_payload(s: &SessionRecord) -> Vec<u8> {
+    serde_json::to_vec(&json!({
+        "event": "run.started",
+        "session_id": s.id,
+        "agent": s.agent,
+        "agent_version": s.agent_version,
+        "started_at": s.created_at,
+    }))
+    .unwrap_or_default()
 }
 
 /// What the receiver gets for a finished run.
@@ -142,8 +167,17 @@ pub fn payload(s: &SessionRecord) -> Vec<u8> {
 
 /// Queue the event for a session that has just reached a final status. A no-op when the webhook is off; never blocks.
 pub fn finished(s: &SessionRecord) {
+    enqueue(s, payload(s));
+}
+
+/// Queue `run.started` for a session that has just gone from creating to running (a resume from hibernation is not a
+/// start). A no-op when the webhook is off.
+pub fn started(s: &SessionRecord) {
+    enqueue(s, started_payload(s));
+}
+
+fn enqueue(s: &SessionRecord, body: Vec<u8>) {
     if let Some(tx) = QUEUE_TX.get() {
-        let body = payload(s);
         let file = SPOOL.get().and_then(|dir| {
             // unique and sortable: time first, then the session
             let name = format!(
@@ -254,7 +288,35 @@ mod tests {
             .update_session(record.id, |s| s.status = SessionStatus::Failed)
             .await
             .unwrap();
+        // a session that starts: creating -> running is one run.started; a resume from hibernation is not another
+        let mut starter = record.clone();
+        starter.id = uuid::Uuid::new_v4();
+        starter.status = SessionStatus::Creating;
+        state.store.save_session(starter.clone()).await.unwrap();
+        for next in [
+            SessionStatus::Running,
+            SessionStatus::Hibernated,
+            SessionStatus::Running,
+        ] {
+            state
+                .store
+                .update_session(starter.id, |s| s.status = next)
+                .await
+                .unwrap();
+        }
         tokio::time::sleep(Duration::from_millis(500)).await;
+
+        let started: Vec<_> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, _, b)| String::from_utf8_lossy(b).contains(&starter.id.to_string()))
+            .cloned()
+            .collect();
+        assert_eq!(started.len(), 1, "one start, no second for a resume");
+        assert_eq!(started[0].0, "run.started");
+        assert!(String::from_utf8_lossy(&started[0].2).contains("\"event\":\"run.started\""));
+        assert!(!String::from_utf8_lossy(&started[0].2).contains("do-not-send"));
 
         let mine: Vec<_> = seen
             .lock()
@@ -338,5 +400,14 @@ mod tests {
             "an expired event is not sent"
         );
         assert!(!dir.path().join("00000000000000000003-c.json").exists());
+    }
+
+    #[test]
+    fn a_spooled_body_names_its_own_event() {
+        assert_eq!(event_name(br#"{"event":"run.started"}"#), "run.started");
+        assert_eq!(event_name(br#"{"event":"run.finished"}"#), "run.finished");
+        // damaged, foreign or unknown: the original single event, never an attacker-chosen header value
+        assert_eq!(event_name(b"not json"), "run.finished");
+        assert_eq!(event_name(br#"{"event":"x\r\ny: z"}"#), "run.finished");
     }
 }
