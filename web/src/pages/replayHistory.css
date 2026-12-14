@@ -1,0 +1,48 @@
+.rh-page,
+.rh-card,
+.rh-card article,
+.rh-card label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.rh-card {
+  padding: clamp(0.8rem, 3vw, 1.4rem);
+  border-radius: 16px;
+}
+.rh-card h2 {
+  font-size: 1.1rem;
+  font-weight: 650;
+}
+.rh-card p {
+  color: var(--zf-secondary);
+}
+.rh-card article {
+  padding-top: 0.8rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+.rh-row {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+.rh-card .sn-input {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 13rem;
+  width: 100%;
+}
+.rh-page button {
+  justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+}
+.rh-card button[aria-pressed='true'] {
+  outline: 2px solid var(--zf-link);
+}
+.rh-card summary {
+  cursor: pointer;
+  color: var(--zf-link);
+}

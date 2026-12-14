@@ -23,9 +23,11 @@ export function headline(run: ShadowRun): string {
   const c = counts(run)
   const done = run.items.length
   if (run.status === 'running') return `Replaying: ${done} of ${run.total} done`
+  if (done !== run.total) return `Incomplete replay results (${done} of ${run.total}).`
   if (done === 0) return 'Nothing was replayed.'
-  const bad = c.regressed + c.error
+  const bad = c.regressed + c.error + c.unchanged
   if (bad > 0) return `${bad} of ${done} replays did not finish or could not run. Look at those before making this version live.`
+  if (c.improved > 0) return `${c.improved} of ${done} now finish. ${c.changed} answers changed.`
   if (c.changed > 0) return `Every replay finished. ${c.changed} of ${done} answers changed.`
   return `Every replay finished with the same answer (${done} of ${done}).`
 }
