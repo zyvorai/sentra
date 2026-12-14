@@ -193,6 +193,7 @@ function AuditBrowser({ admin }: { admin: boolean }) {
   return <div className="space-y-5 ai-journal">
     <header>
       <h1 className="sn-page-title">Agent audit trail</h1>
+      <Link className="auth-link" to="/app/runs/recordings">Verify recordings</Link>
       <p className="sn-page-sub">Review recent actions and decisions. Select an entry number to inspect its context.</p>
     </header>
     <label>Run scope

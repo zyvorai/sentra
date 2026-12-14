@@ -137,8 +137,8 @@ const REPORT = (s) => ({
 
 const RECORDING = (s) => ({
   bundle: {
-    format: 'zyvor-session-recording/1',
-    session: { id: s.id, agent: s.agent, status: s.status },
+    format: 'merion-recording/1',
+    session: { id: s.id, agent: s.agent, agent_version: s.agent_version, status: s.status },
     masking: 'message text, request bodies and approval wording are not included',
     steps: [
       { n: 0, source: 'journal', at: ago(3300), action: 'session.created', phase: 'Performed' },
