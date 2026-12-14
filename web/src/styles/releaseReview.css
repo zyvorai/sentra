@@ -1,0 +1,20 @@
+.rr-page, .rr-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  overflow-wrap: anywhere;
+  color: var(--zf-ink);
+}
+.rr-page p { color: var(--zf-secondary); line-height: 1.55; }
+.rr-page button, .rr-page a { justify-self: start; }
+.rr-page h2 { font-weight: 650; font-size: 1.12rem; }
+.rr-panel { padding: clamp(.9rem, 3vw, 1.5rem); border-radius: 16px; gap: .75rem; }
+.rr-page summary { cursor: pointer; }
+.rr-options { display: flex; flex-wrap: wrap; gap: 1rem; }
+.rr-page .sn-input { display: block; width: 100%; max-width: 22rem; margin-top: .4rem; }
+.rr-row, .rr-item { border-top: 1px solid var(--zf-hairline); padding-top: .65rem; }
+.rr-row, .rr-pair { display: grid; gap: .8rem; grid-template-columns: repeat(3,minmax(0,1fr)); }
+.rr-pair { grid-template-columns: repeat(2,minmax(0,1fr)); }
+@media (max-width: 720px) {
+  .rr-row, .rr-pair { grid-template-columns: minmax(0,1fr); }
+}
