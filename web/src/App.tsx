@@ -27,6 +27,7 @@ const RolloutReview = lazy(() => import('./pages/RolloutReview'))
 const ReplayHistory = lazy(() => import("./pages/ReplayHistory"))
 const RunDetail = lazy(() => import('./pages/RunDetail'))
 const Approvals = lazy(() => import('./pages/Approvals'))
+const ApprovalWorkload = lazy(() => import("./pages/ApprovalWorkload"))
 const AgentAudit = lazy(() => import('./pages/AgentAudit'))
 const Governance = lazy(() => import('./pages/Governance'))
 const AgentInsights = lazy(() => import("./pages/AgentInsights"))
@@ -188,6 +189,7 @@ function ConsoleRoutes() {
             <Route path="agent-insights/startup" element={<AgentStartup />} />
             <Route path="runs/:id" element={<RunDetail />} />
             <Route path="approvals" element={<Approvals />} />
+            <Route path="approvals/workload" element={<ApprovalWorkload />} />
             <Route path="agent-audit" element={<AgentAudit />} />
             <Route path="governance" element={<Governance />} />
             <Route path="usage" element={<Usage />} />

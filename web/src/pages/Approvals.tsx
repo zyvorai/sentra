@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { listApprovals, listSessions, type ApprovalItem, type SessionView } from '../api/agents'
 import { buildInbox, type InboxItem } from '../lib/governance'
 import { elapsed, emptyFilter, filterQueue, queueStats, type QueueFilter } from '../lib/approvalReview'
@@ -75,6 +75,8 @@ function History({ items }: { items: InboxItem[] }) {
 }
 
 export default function Approvals() {
+  const [params] = useSearchParams()
+  const focus = params.get('request')
   const [approvals, setApprovals] = useState<ApprovalItem[]>([])
   const [sessions, setSessions] = useState<SessionView[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -116,10 +118,29 @@ export default function Approvals() {
     show(batch)
   }
 
+  if (focus) {
+    const item = [...inbox.pending, ...inbox.decided].find(i => i.approval.id === focus)
+    return <div className="space-y-5 aq">
+      <h1 className="sn-page-title">Approval request</h1>
+      <div className="sn-appr-actions">
+        <Link className="auth-link" to="/app/approvals">All approvals</Link>
+        <Link className="auth-link" to="/app/approvals/workload">Approval workload</Link>
+        <button className="zf-btn" onClick={() => void load()}>Refresh</button>
+      </div>
+      {error ? <Notice tone="error">Could not refresh request. {error}</Notice>
+        : !loaded ? <p>Loading…</p>
+        : !item ? <p>This request is no longer visible.</p>
+        : item.approval.status === 'pending'
+          ? <ul className="sn-appr-list"><ApprovalCard key={focus} item={item} refresh={load} /></ul>
+          : <History items={[item]} />}
+    </div>
+  }
+
   return <div className="space-y-5 aq">
     <header>
       <h1 className="sn-page-title">Approvals</h1>
       <p className="sn-page-sub">Oldest requests first. Overdue means waiting at least one hour.</p>
+      <Link className="auth-link" to="/app/approvals/workload">Approval workload ↗</Link>
     </header>
     {loaded && !error && <div className="sn-stats">
       {[
