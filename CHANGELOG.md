@@ -4,6 +4,7 @@
 
 ### Added
 
+- **AG-UI shows tool calls.** An MCP `tools/call` the host relays (or refuses) for an agent now streams as `TOOL_CALL_START`, `TOOL_CALL_END` and `TOOL_CALL_RESULT` on `/v1/agui`, with the tool's name and outcome and never its arguments or output. The runtime writes a `host.tool_call` session event for it; a sandbox can no longer write events under `host.`.
 - **Run webhooks send `run.started`.** The run webhook now also posts one signed `run.started` event when a session goes from creating to running (not on a resume from hibernation), with the same fields minus status and finish time.
 
 ### Fixed

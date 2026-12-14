@@ -67,7 +67,7 @@ Assistant message ids are `<runId>-a<n>` (one per message, so every message of a
 **A chat client cannot approve or deny anything.** An approval the agent asks for is shown as a `CUSTOM` event so the user knows to look, and it is decided on the user's own device through
 `/v1/approvals` (in Solvor: with Touch ID). Nothing sent to this endpoint can decide one.
 
-Not implemented: tool-call events, `STATE_SNAPSHOT` / `STATE_DELTA`, and token-level streaming of a model's reply (text arrives per stdout line or as the final result). A
+Not implemented: `STATE_DELTA`, and token-level streaming of a model's reply (text arrives per stdout line or as the final result). A
 run reconnects by posting again (the stored conversation is sent as a snapshot); there is no separate resume call, and a run that was cut off is not replayed from where it stopped.
 
 ## Prerequisite: agent sessions need IP networking
@@ -90,4 +90,8 @@ runtime's message (`sandbox did not report a default gateway; use tap+netns or s
 
 ## State snapshot
 
-On each run, Keep emits one `STATE_SNAPSHOT` with the client-supplied `state` object (or skips when `state` is JSON null). It does **not** emit `STATE_DELTA` or `TOOL_CALL*` — `tools` / `context` remain accepted and ignored. Approvals stay off this endpoint.
+On each run, Keep emits one `STATE_SNAPSHOT` with the client-supplied `state` object (or skips when `state` is JSON null). It does **not** emit `STATE_DELTA` — `tools` / `context` remain accepted and ignored.
+
+## Tool calls
+
+An MCP `tools/call` the host relays for the agent (and one it refuses) shows up as `TOOL_CALL_START` (name `<server>/<tool>`), `TOOL_CALL_END` and `TOOL_CALL_RESULT` (`performed`, or `refused: <reason>`). Arguments and results are never journaled, so there is no `TOOL_CALL_ARGS` and the result carries no tool output. Only calls through the MCP gateway appear; model calls and plain brokered HTTP do not. The events come from the runtime's own `host.tool_call` session event, which a sandbox cannot write. Approvals stay off this endpoint.

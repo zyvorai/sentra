@@ -288,6 +288,7 @@ pub async fn relay(
         let state = state.clone();
         let (session, server) = (session.id, server.name.clone());
         async move {
+            tool_event(&state, session, &server, phase, &detail).await;
             if let Err(error) = state
                 .store
                 .audit
@@ -301,7 +302,15 @@ pub async fn relay(
     let (method, tool) = match check(&server, &body) {
         Call::Relay { method, tool } => (method, tool),
         Call::Refuse(reason) => {
-            journal(AuditPhase::Denied, json!({ "reason": reason })).await;
+            // a refused `tools/call` still names its tool, so the journal and the event stream can say which
+            let tool = (body.get("method").and_then(Value::as_str) == Some("tools/call"))
+                .then(|| body.pointer("/params/name").and_then(Value::as_str))
+                .flatten();
+            journal(
+                AuditPhase::Denied,
+                json!({ "reason": reason, "method": body.get("method").and_then(Value::as_str).filter(|m| *m == "tools/call"), "tool": tool }),
+            )
+            .await;
             return deny(StatusCode::FORBIDDEN, reason);
         }
     };
@@ -399,6 +408,42 @@ pub async fn relay(
             .await;
             deny(status, message)
         }
+    }
+}
+
+/// Tells the session's event stream (and so AG-UI) that a tool call finished or was refused: its server, tool and outcome only.
+/// Nothing for a call still in flight, a dry-run, or anything that is not a named `tools/call`.
+async fn tool_event(
+    state: &AppState,
+    session: Uuid,
+    server: &str,
+    phase: AuditPhase,
+    detail: &Value,
+) {
+    let outcome = match phase {
+        AuditPhase::Performed => "performed",
+        AuditPhase::Denied => "refused",
+        _ => return,
+    };
+    let Some(tool) = detail.get("tool").and_then(Value::as_str) else {
+        return;
+    };
+    if detail.get("method").and_then(Value::as_str) == Some("tools/list") {
+        return;
+    }
+    let mut data =
+        json!({"id": Uuid::new_v4(), "server": server, "tool": tool, "outcome": outcome});
+    if phase == AuditPhase::Denied {
+        if let Some(reason) = detail.get("reason").and_then(Value::as_str) {
+            data["reason"] = json!(reason);
+        }
+    }
+    if let Err(error) = state
+        .store
+        .append_event(session, "host.tool_call", data)
+        .await
+    {
+        tracing::warn!(%error, "could not record a tool call event");
     }
 }
 

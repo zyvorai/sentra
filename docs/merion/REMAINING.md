@@ -65,10 +65,9 @@ Roughly in the order I would do them. "Can't run here" means the code can be wri
 | Solvor | Open and click the new Goals, Memory and Done panes (#271); the panes need a user token | A Mac and a person to drive the UI |
 | Suggestions | A real finder that proposes something rarer than every run (a heuristic one, `calendar-suggestions`, ships now; a model-backed one still wants your model endpoint) | |
 | Goal planning quality | Try a real model for `goal-planner`, tune the prompt, add step-level `requires_approval` from the model with the person's confirmation | A model endpoint and key from you |
-| AG-UI | `STATE_SNAPSHOT` echo on run start **shipped**; still owed: `TOOL_CALL*` / `STATE_DELTA`, token streaming; try a real CopilotKit or other AG-UI client ([TODO.md](TODO.md)) | |
+| AG-UI | `STATE_SNAPSHOT` echo on run start **shipped**; `TOOL_CALL*` for relayed MCP calls **shipped**; still owed: `STATE_DELTA`, token streaming; try a real CopilotKit or other AG-UI client ([TODO.md](TODO.md)) | |
 | Encryption to the user | Memory and threads readable only with a key the user holds (today the host operator can read them, like the vault) | The Confidential-VM work |
 | Connectors | Drive and OneDrive; editing or deleting events; per-provider rate limits and backoff | |
-| Per-agent budgets | A model-call and run budget per goal, not only per person per day | |
 
 ## 4. Needs a design decision first
 

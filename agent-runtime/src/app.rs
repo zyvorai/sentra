@@ -2204,6 +2204,10 @@ async fn sync_session(state: &Arc<AppState>, session: SessionRecord) -> Result<(
             continue;
         }
         cursor = event.seq;
+        // `host.*` is the runtime's own: an event the sandbox sends under that name would pass for a tool call the host relayed
+        if event.kind.starts_with("host.") {
+            continue;
+        }
         state
             .store
             .append_event(session.id, event.kind.clone(), event.data.clone())

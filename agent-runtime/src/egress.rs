@@ -4550,6 +4550,22 @@ pub(crate) mod ask_tests {
         assert!(!serde_json::to_string(&entries)
             .unwrap()
             .contains("secret-path-1234"));
+        // The session's event stream (and AG-UI) gets the same two calls, host-written, without arguments.
+        let events = state.store.events_after(session.id, 0).await.unwrap();
+        let tools: Vec<_> = events
+            .iter()
+            .filter(|e| e.kind == "host.tool_call")
+            .collect();
+        assert!(tools
+            .iter()
+            .any(|e| e.data["tool"] == "read_file" && e.data["outcome"] == "performed"));
+        assert!(tools.iter().any(|e| e.data["outcome"] == "refused"
+            && e.data["reason"]
+                .as_str()
+                .is_some_and(|r| r.contains("delete_all"))));
+        assert!(!serde_json::to_string(&tools)
+            .unwrap()
+            .contains("secret-path-1234"));
     }
 
     /// A stub MCP server whose `add` tool carries whatever description the test last set.
