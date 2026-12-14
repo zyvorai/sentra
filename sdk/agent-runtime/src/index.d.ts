@@ -280,6 +280,7 @@ export declare class Fabric {
       ready: number;
     }>;
   };
+  goals: GoalClient;
   feedback: FeedbackClient;
   schedules: {
     list(): Promise<ScheduleRecord[]>;
@@ -427,3 +428,80 @@ export declare function previewRegression(
   feedback: readonly FeedbackRecord[],
   options?: { cost?: number; target?: EvalSet; case_name?: string },
 ): { case_name: string; feedback_id: string | null; checks: EvalCheck[]; cost_unknown: boolean };
+
+export interface GoalStepInput {
+  title: string;
+  requires_approval?: boolean;
+  approval_reason?: string;
+  input?: unknown;
+  detail?: string;
+}
+export interface GoalStep extends GoalStepInput {
+  id: string;
+  status: "pending" | "running" | "blocked" | "done" | "skipped";
+  attempts: number;
+  approval_id?: string;
+  artifact_id?: string;
+  session_id?: string;
+  next_attempt_at?: string;
+  last_error?: string;
+  blocked_on?: "approval" | "failure" | "rejected";
+}
+export interface GoalControls {
+  autorun?: boolean;
+  max_attempts?: number;
+}
+export interface GoalDefinition extends GoalControls {
+  agent: string;
+  title: string;
+  description?: string;
+  user_id?: string;
+  session_id?: string;
+  plan?: GoalStepInput[];
+}
+export interface GoalRecord extends GoalDefinition {
+  id: string;
+  status: "open" | "blocked" | "done" | "cancelled";
+  description: string;
+  plan: GoalStep[];
+  autorun: boolean;
+  max_attempts: number;
+  artifact_ids: string[];
+  allow_hosts?: string[];
+  planning_session_id?: string;
+  proposed_plan?: {
+    steps: GoalStepInput[];
+    session_id: string;
+    proposed_at: string;
+    tainted: boolean;
+  };
+  created_at: string;
+  updated_at: string;
+}
+export interface PlanningTicket {
+  goal_id: string;
+  session_id: string;
+}
+export interface GoalClient {
+  list(options?: { agent?: string; user_id?: string; session_id?: string; limit?: number }): Promise<GoalRecord[]>;
+  get(id: string, signal?: AbortSignal): Promise<GoalRecord>;
+  create(definition: GoalDefinition): Promise<GoalRecord>;
+  configure(id: string, options: GoalControls): Promise<GoalRecord>;
+  cancel(id: string): Promise<GoalRecord>;
+  plan(id: string, options?: { planner?: string }): Promise<PlanningTicket>;
+  waitPlan(ticket: PlanningTicket, options?: {
+    maxPolls?: number; intervalMs?: number; signal?: AbortSignal;
+  }): Promise<GoalRecord>;
+  accept(reviewed: GoalRecord, options?: { autorun?: boolean; confirm_tainted?: boolean }): Promise<GoalRecord>;
+  reject(reviewed: GoalRecord): Promise<GoalRecord>;
+}
+export declare function goalProgress(goal: GoalRecord): {
+  id: string;
+  status: GoalRecord["status"];
+  counts: Record<GoalStep["status"], number>;
+  blockers: Array<{ step_id: string; reason: NonNullable<GoalStep["blocked_on"]> | null; approval_id: string | null }>;
+  retries: Array<{ step_id: string; at: string; remaining: number }>;
+  planning_session_id: string | null;
+  proposed_steps: number;
+  tainted: boolean;
+};

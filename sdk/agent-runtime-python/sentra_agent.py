@@ -9,6 +9,7 @@ from urllib.parse import urlencode, urlsplit
 from sentra_feedback import (feedback_body, preview_regression, review_feedback,
                              save_body, validate_rating)
 from uuid import UUID
+from sentra_goals import GoalClient, goal_progress
 from sentra_evals import evaluate_run, wait_eval
 from sentra_schedules import preview_cron, schedule_body, review_schedules
 
@@ -80,6 +81,7 @@ class Client:
         self._url = url
         self._token = token
         self._timeout = timeout
+        self.goals = GoalClient(self)
 
     @contextmanager
     def _response(self, method, path, payload=None, *, accept="application/json"):
