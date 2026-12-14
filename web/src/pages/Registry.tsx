@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { computeLabel } from '../lib/deploymentPlan'
 import { Link, useNavigate } from 'react-router'
 import { AlertTriangle, History, Play, Plus } from 'lucide-react'
 import { createSession, listAgents, listSessions, type AgentRecord, type SessionView } from '../api/agents'
@@ -91,9 +92,10 @@ export default function Registry() {
                   <div>
                     <h2 className="sn-card-title">{e.agent.name}</h2>
                     <p className="sn-card-sub">
-                      {m?.runtime ?? 'node'} · {m?.template ?? 'custom'}
+                      {m?.template ?? 'custom'}
                     </p>
                     <p className="sn-card-sub">{m?.owner ? `Owner: ${m.owner}` : 'No owner set'}</p>
+                    {m && <p className="sn-card-sub">{computeLabel(m)}</p>}
                   </div>
                   <span className={`sn-tier sn-tier-${e.reach.tier}`}>{REACH_LABEL[e.reach.tier]}</span>
                 </div>

@@ -3,7 +3,10 @@
 
 import { useRef, useState } from 'react'
 import { Bot, Plus, Upload, X } from 'lucide-react'
-import { AgentManifest, deployAgent } from '../../api/agents'
+import { useAuth } from '../../contexts/AuthContext'
+import { defaults, plan } from '../../lib/deploymentPlan'
+import { ComputeFields, Review } from './ComputeFields'
+import { deployAgent } from '../../api/agents'
 import { Modal } from '../../components/ui'
 import { useToastContext } from '../../contexts/ToastContext'
 import { toastFailure } from '../../utils/toastError'
@@ -29,6 +32,9 @@ function readFileAsBase64(file: File): Promise<string> {
 }
 
 export default function DeployAgentModal({ open, onClose, onDeployed }: DeployAgentModalProps) {
+  const { user } = useAuth()
+  const admin = user?.role === 'admin'
+  const [compute, setCompute] = useState(defaults)
   const toast = useToastContext()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -48,6 +54,8 @@ export default function DeployAgentModal({ open, onClose, onDeployed }: DeployAg
   const [formError, setFormError] = useState<string | null>(null)
 
   const reset = () => {
+    setCompute(defaults)
+    if (fileInputRef.current) fileInputRef.current.value = ''
     setName('')
     setTemplate('')
     setFile(null)
@@ -79,54 +87,25 @@ export default function DeployAgentModal({ open, onClose, onDeployed }: DeployAg
     setEgressHosts((prev) => prev.map((h, idx) => (idx === i ? value : h)))
   const removeEgressHostRow = (i: number) => setEgressHosts((prev) => prev.filter((_, idx) => idx !== i))
 
-  const parseOptionalNumber = (label: string, value: string): number | undefined | null => {
-    if (!value.trim()) return undefined
-    const n = Number(value)
-    if (!Number.isFinite(n)) throw new Error(`${label} must be a number`)
-    return n
+  const draft = {
+    name, template, compute, credentials, egressHosts, allowPrivateNetworks,
+    runtimePort, ttlSeconds, maxConcurrentSessions, idleHibernateSeconds,
+    warmPoolSize, perUserHome, admin,
   }
-
-  const validate = (): string | null => {
-    if (!name.trim()) return 'Name is required'
-    if (!template.trim()) return 'Template is required'
-    if (!file) return 'Select a bundle file to upload'
-    const port = Number(runtimePort)
-    if (!Number.isFinite(port) || port <= 0) return 'Runtime port must be a positive number'
-    const pool = Number(warmPoolSize)
-    if (!Number.isInteger(pool) || pool < 0 || pool > 64) return 'Warm pool size must be an integer between 0 and 64'
-    for (const [label, value] of [
-      ['TTL (seconds)', ttlSeconds],
-      ['Max concurrent sessions', maxConcurrentSessions],
-      ['Idle hibernate (seconds)', idleHibernateSeconds],
-    ] as const) {
-      if (value.trim() && !Number.isFinite(Number(value))) return `${label} must be a number`
-    }
-    return null
-  }
+  const result = plan(draft)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    const err = validate()
-    if (err) {
-      setFormError(err)
+    const { manifest } = result
+    if (!manifest || submitting) return
+    if (!file || !file.size) {
+      setFormError('Select a non-empty bundle file to upload')
       return
     }
     setFormError(null)
     setSubmitting(true)
     try {
-      const bundle_base64 = await readFileAsBase64(file!)
-      const manifest: AgentManifest = {
-        template: template.trim(),
-        credentials: credentials.map((c) => c.trim()).filter(Boolean),
-        egress_allow_hosts: egressHosts.map((h) => h.trim()).filter(Boolean),
-        allow_private_networks: allowPrivateNetworks,
-        runtime_port: Number(runtimePort),
-        ttl_seconds: parseOptionalNumber('TTL', ttlSeconds) ?? undefined,
-        max_concurrent_sessions: parseOptionalNumber('Max concurrent sessions', maxConcurrentSessions) ?? undefined,
-        idle_hibernate_seconds: parseOptionalNumber('Idle hibernate', idleHibernateSeconds) ?? undefined,
-        warm_pool_size: Number(warmPoolSize),
-        ...(perUserHome ? { home_volume: { per_user: true } } : {}),
-      }
+      const bundle_base64 = await readFileAsBase64(file)
       await deployAgent({ name: name.trim(), bundle_base64, manifest })
       toast.success(`Deployed ${name.trim()}`)
       reset()
@@ -161,9 +140,7 @@ export default function DeployAgentModal({ open, onClose, onDeployed }: DeployAg
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
-        {formError && (
-          <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">{formError}</div>
-        )}
+
 
         <div>
           <label className="block text-sm font-medium text-[var(--zf-ink)] mb-2">Name</label>
@@ -202,7 +179,7 @@ export default function DeployAgentModal({ open, onClose, onDeployed }: DeployAg
             type="file"
             accept=".mjs,.js"
             className="hidden"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            onChange={(e) => { setFile(e.target.files?.[0] ?? null); setFormError(null) }}
           />
           <button
             type="button"
@@ -304,13 +281,15 @@ export default function DeployAgentModal({ open, onClose, onDeployed }: DeployAg
         <label className="flex items-center gap-2 text-sm text-[var(--zf-ink)]">
           <input
             type="checkbox"
-            checked={perUserHome}
+            checked={!admin || perUserHome}
             onChange={(e) => setPerUserHome(e.target.checked)}
-            disabled={submitting}
+            disabled={submitting || !admin}
           />
           Per-user home volume (multi-tenant: each user gets their own disk)
         </label>
 
+        {!admin && <p className="sn-card-sub">The gateway adds per-user storage for non-admin deployments.</p>}
+        <ComputeFields value={compute} update={setCompute} disabled={submitting} />
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-sm font-medium text-[var(--zf-ink)] mb-2">Runtime port</label>
@@ -376,11 +355,13 @@ export default function DeployAgentModal({ open, onClose, onDeployed }: DeployAg
           </div>
         </div>
 
+        {formError && <p role="alert">{formError}</p>}
+        <Review result={result} draft={draft} />
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" onClick={handleClose} disabled={submitting} className="zf-btn zf-btn-ghost">
             Cancel
           </button>
-          <button type="submit" disabled={submitting} className="zf-btn zf-btn-primary">
+          <button type="submit" disabled={submitting || !result.manifest} className="zf-btn zf-btn-primary">
             {submitting && <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
             {submitting ? 'Deploying…' : 'Deploy'}
           </button>
