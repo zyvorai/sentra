@@ -7,21 +7,39 @@ import type { Snapshot } from '../../lib/releaseReview'
 const compare = (a:string,b:string) => '/app/runs/compare?' + new URLSearchParams({a,b})
 const percent = (n:number | null) => n === null ? '—' : (100*n).toFixed(1)+'%'
 
+function rollbackLabel(field:string) {
+  const reverse:Record<string,string> = {
+    'Skill added':'Skill removed','Skill removed':'Skill added',
+    'Added request rule':'Removed request rule','Removed request rule':'Added request rule',
+  }
+  return reverse[field] ?? field.replaceAll('_',' ')
+}
+
 export function ManifestPanel({changes}:Pick<Snapshot,'changes'>) {
   const [area,setArea] = useState('')
-  const shown = changes.filter(c => !area || c.area === area)
+  const [query,search] = useState('')
+  const [reverse,swap] = useState(false)
+  const term = query.trim().toLowerCase()
+  const shown = changes.filter(c => (!area || c.area === area) &&
+    [reverse ? rollbackLabel(c.field) : c.field.replaceAll('_',' '),c.before,c.after].some(value => value.toLowerCase().includes(term)))
   return <section className="glass-panel rr-panel">
     <h2>Configuration changes · {changes.length}</h2>
-    <p>Selected manifest fields and bundle digest. Default means the field was omitted.
-      Host and credential lists compare membership only.</p>
+    <p>The deployment digest covers both code and the manifest. Default means a field was omitted.
+      Host and credential lists compare membership only. Request rules compare as sets and can include additional hidden conditions.</p>
+    <div className="rr-options">
+      <label>Search configuration<input className="sn-input" type="search" value={query} onChange={e=>search(e.target.value)}/></label>
+      <button className="zf-btn" aria-pressed={reverse} onClick={()=>swap(!reverse)}>{reverse?'Show promotion':'Show rollback'}</button>
+    </div>
+    <p role="status">{reverse?'Rollback · candidate to live':'Promotion · live to candidate'} · {shown.length} {shown.length === 1 ? 'change' : 'changes'} shown</p>
     <label>Category<select className="sn-input" value={area} onChange={e => setArea(e.target.value)}>
       <option value="">All changes</option>
       {[...new Set(changes.map(c => c.area))].map(k => <option key={k}>{k}</option>)}
     </select></label>
     {!shown.length && <p>No matching changes.</p>}
     {shown.map((c,i) => <div className="rr-row" key={i}>
-      <strong>{c.area} · {c.field.replaceAll('_',' ')}</strong>
-      <span>Live · {c.before}</span><span>Candidate · {c.after}</span>
+      <strong>{c.area} · {reverse ? rollbackLabel(c.field) : c.field.replaceAll('_',' ')}</strong>
+      <span>{reverse?'Candidate':'Live'} · {reverse?c.after:c.before}</span>
+      <span>{reverse?'Live':'Candidate'} · {reverse?c.before:c.after}</span>
     </div>)}
   </section>
 }
