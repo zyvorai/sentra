@@ -125,9 +125,10 @@ export default function Sessions() {
         onRefresh={() => void load()}
         refreshing={loading}
         actions={
-          <Link to="/app/agents" className="zf-btn zf-btn-ghost">
-            Agents
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link to="/app/runs/power" className="zf-btn zf-btn-ghost">Hibernate or resume</Link>
+            <Link to="/app/agents" className="zf-btn zf-btn-ghost">Agents</Link>
+          </div>
         }
       />
       <PageLoadBanner title="Could not load sessions" headline={loadError} onRetry={() => void load()} />
