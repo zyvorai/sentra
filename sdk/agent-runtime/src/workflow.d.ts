@@ -38,9 +38,14 @@ export declare function runWorkflow(client: Fabric, plan: Workflow, options: {
 
 export declare function briefStatus(checkpoint: string): {
   runId: string;
-  sessions: Array<{ agent: string; status: "starting" | "running" | "completed"; sessionId?: string }>;
+  sessions: Array<{ agent: string; status: "starting" | "running" | "completed"; sessionId?: string; history: import("./team.js").BriefAttempt[] }>;
 };
 export declare function runCheckpointedBrief(
   client: Fabric, options: import("./team.js").BriefOptions,
-  recovery: { checkpoint: string; resume?: boolean; signal?: AbortSignal },
+  recovery: { checkpoint: string; resume?: boolean; signal?: AbortSignal; retryWorkers?: string[] },
 ): Promise<import("./team.js").BriefResult>;
+
+export declare function inspectBriefWorkers(
+  client: Fabric, options: Omit<import("./team.js").BriefOptions, "approve">,
+  recovery: { checkpoint: string; signal?: AbortSignal },
+): Promise<import("./team.js").BriefWorkerInspection[]>;

@@ -157,4 +157,4 @@ export async function runWorkflow(client, source, { checkpoint, resume = false, 
   }
 }
 
-export { briefStatus, runCheckpointedBrief } from "./brief-recovery.js";
+export { briefStatus, inspectBriefWorkers, runCheckpointedBrief } from "./brief-recovery.js";
