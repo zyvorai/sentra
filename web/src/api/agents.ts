@@ -8,6 +8,10 @@ import { formatHttpErrorBody } from '../utils/apiError'
 import { parseJsonResponse } from '../utils/parseJsonResponse'
 
 export interface AgentManifest {
+  cell_backend?: "template" | "firecracker" | "qemu"
+  resources?: { vcpus: number; memory_mib: number }
+  gpus?: number
+  confidential?: "off" | "auto" | "required"
   template: string
   credentials?: string[]
   egress_allow_hosts?: string[]
