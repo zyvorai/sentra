@@ -33,8 +33,20 @@ export interface BriefSection {
   start: number;
   end: number;
 }
+export interface BriefAttempt {
+  sessionId: string;
+  status: "failed" | "expired";
+}
+export interface BriefWorkerInspection {
+  source?: string;
+  sessionId?: string;
+  status: string;
+  eligibility: "eligible" | "retained" | "unconfirmed" | "resume_only" | "exhausted";
+  attempt: number;
+  history: BriefAttempt[];
+}
 export type BriefApproval =
-  | { phase: "plan"; objective: string; sources: Pick<BriefSource, "id" | "title">[];
+  | { phase: "plan"; retries?: BriefWorkerInspection[]; objective: string; sources: Pick<BriefSource, "id" | "title">[];
       tasks: { source: string; question: string }[]; agents: Record<BriefRole, string> }
   | { phase: "delivery"; objective: string; sections: BriefSection[] };
 export interface BriefOptions {

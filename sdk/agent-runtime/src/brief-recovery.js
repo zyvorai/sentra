@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";
-import { isDeepStrictEqual } from "node:util";
+import { checkSession, historyFor, inspectWorkers, preflight, replaceAttempt,
+  requestId, retrySelection, validateHistory } from "./brief-retry.js";
 import { resolve } from "node:path";
 import { validateBrief } from "./brief.js";
 import { runBrief } from "./team.js";
@@ -23,6 +24,7 @@ function readBrief(path) {
         (job.status === "completed" ? !hash.test(job.resultHash) : job.resultHash !== undefined)) {
       throw new Error("invalid brief checkpoint job");
     }
+    validateHistory(job);
     keys.add(job.id);
   }
   return state;
@@ -30,7 +32,21 @@ function readBrief(path) {
 
 export function briefStatus(checkpoint) {
   const { runId, jobs } = readBrief(checkpoint);
-  return { runId, sessions: jobs.map(({ agent, status, sessionId }) => ({ agent, status, sessionId })) };
+  return { runId, sessions: jobs.map(job => ({
+    agent: job.agent, status: job.status, sessionId: job.sessionId, history: historyFor(job),
+  })) };
+}
+
+function fingerprintOf(client, { objective, docs, names, user_id }) {
+  return digest([client.baseUrl, objective, docs, names, user_id]);
+}
+
+export async function inspectBriefWorkers(client, options, { checkpoint, signal }) {
+  const config = validateBrief({ ...options, approve: () => false });
+  const path = resolve(checkpoint);
+  signal?.throwIfAborted();
+  const state = openBrief(path, fingerprintOf(client, config), true);
+  return inspectWorkers(client, state, config, signal);
 }
 
 function openBrief(path, fingerprint, resume) {
@@ -47,7 +63,7 @@ function openBrief(path, fingerprint, resume) {
 
 // A brief uses a distinct deployment for each role and distinct source IDs
 // for workers. Request content, not concurrent launch order, identifies a job.
-function reconnect(client, state, persist, signal) {
+function reconnect(client, state, persist, signal, selected, worker) {
   return {
     async create(request) {
       signal?.throwIfAborted();
@@ -60,17 +76,18 @@ function reconnect(client, state, persist, signal) {
         persist();
       }
       if (job.agent !== request.agent) throw new Error("checkpoint agent mismatch");
-      const request_id = "brief:" + state.runId + ":" + id;
-      const session = job.sessionId
-        ? await client.sessions.get(job.sessionId)
-        : await client.sessions.create({ ...request, request_id });
-      if (typeof session.id !== "string" || !uuid.test(session.id) ||
-          (job.sessionId && job.sessionId !== session.id) || session.agent !== request.agent ||
-          !isDeepStrictEqual(session.input, request.input) || session.parent_session_id != null ||
-          session.request_id !== request_id || (request.user_id && request.user_id !== session.user_id)) {
-        throw new Error("brief session identity mismatch");
+      let session;
+      if (job.sessionId) {
+        session = await client.sessions.get(job.sessionId);
+        checkSession(state, job, session, request);
+        signal?.throwIfAborted();
+        if (request.agent === worker && selected.has(job.sessionId)) {
+          replaceAttempt(job, session, persist);
+        }
       }
       if (!job.sessionId) {
+        session = await client.sessions.create({ ...request, request_id: requestId(state, job) });
+        checkSession(state, job, session, request);
         job.sessionId = session.id;
         job.status = "running";
         persist();
@@ -94,21 +111,25 @@ function reconnect(client, state, persist, signal) {
   };
 }
 
-export async function runCheckpointedBrief(client, options, { checkpoint, resume = false, signal }) {
+export async function runCheckpointedBrief(client, options, { checkpoint, resume = false, signal, retryWorkers }) {
   if (typeof checkpoint !== "string" || !checkpoint.trim() || typeof resume !== "boolean" ||
       typeof client.baseUrl !== "string" || !client.baseUrl) throw new TypeError("invalid checkpoint options");
   signal?.throwIfAborted();
-  const { objective, docs, names, user_id, concurrency, approve } = validateBrief(options);
-  const fingerprint = digest([client.baseUrl, objective, docs, names, user_id]);
+  const selected = retrySelection(retryWorkers, resume);
+  const config = validateBrief(options);
+  const { objective, docs, names, user_id, concurrency, approve } = config;
+  const fingerprint = fingerprintOf(client, config);
   const path = resolve(checkpoint);
   const release = lock(path);
   try {
     const state = openBrief(path, fingerprint, resume);
-    const sessions = reconnect(client, state, () => save(path, state), signal);
+    const retries = await preflight(client, state, config, signal, selected);
+    const sessions = reconnect(client, state, () => save(path, state), signal, selected, names.worker);
     const result = await runBrief({ sessions }, {
       objective, sources: docs, agents: names, user_id, concurrency,
       async approve(request) {
         signal?.throwIfAborted();
+        if (request.phase === "plan" && retries.length) request.retries = retries;
         const answer = await approve(request);
         signal?.throwIfAborted();
         return answer;

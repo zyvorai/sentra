@@ -148,8 +148,67 @@ depends on runtime retention. Changing the source data, objective, user ID,
 deployment names or runtime URL requires a new checkpoint. Concurrency may
 change. Keep the same authenticated principal across attempts.
 
-The plan and delivery prompts run again whenever reached. Resume does not
+The plan and delivery prompts run again whenever reached. Ordinary resume does not
 replay past consent, replace a failed remote session or guarantee delivery
 exactly once. A declined brief can be reviewed again. AbortSignal stops local
 waiting and new work after detection. In-flight HTTP calls and approval
 callbacks can still finish. Remote sessions continue independently.
+
+## Replace failed workers selectively
+
+Use live inspection when a checkpointed brief returns `worker_failed`.
+A transport error can interrupt a worker that is still healthy. Inspect
+the runtime before authorizing another billable session.
+
+```sh
+node examples/brief.mjs examples/brief.json --inspect "$HOME/brief-state.json"
+```
+
+Inspection reads worker sessions without reading their event streams or
+changing the checkpoint. Supply the original documents, account and runtime
+configuration. The report includes source IDs, attempt numbers, prior session
+IDs and terminal states. It omits document bodies, questions and model outputs.
+Treat source IDs and session references as private.
+
+| Eligibility | Interpretation | Action |
+| --- | --- | --- |
+| eligible | The runtime reports failed or expired and attempts remain. | Select the current session ID for replacement. |
+| retained | The checkpoint holds a result hash. | Resume to retrieve and check the retained result. |
+| unconfirmed | A create request has no saved session ID. | Resume with the original request ID. |
+| resume_only | The session is active, cancelled or otherwise ineligible. | Inspect it directly. A cancelled session cannot be replaced. |
+| exhausted | All three attempts for this source have been used. | Investigate before starting a new brief. |
+
+To replace two workers, set WORKER_A and WORKER_B to their current eligible
+session UUIDs. Omit the second one to select a single worker.
+
+```sh
+node examples/brief.mjs examples/brief.json --retry "$HOME/brief-state.json" "$WORKER_A" "$WORKER_B"
+```
+
+The SDK checks the entire selection before submitting work. Each ID must be
+distinct and belong to the current worker attempt. The plan prompt lists
+requested replacements under `retries`. The SDK checks each selected worker
+again after approval. The limit is three attempts per source including the
+first. A batch can partially succeed if a session changes or connectivity
+fails during dispatch. Reinspect before choosing further replacements.
+
+```js
+import { inspectBriefWorkers, runCheckpointedBrief } from "@zyvor/sentra-agent/workflow";
+
+export async function repair(client, options, checkpoint, chooseSessions) {
+  const rows = await inspectBriefWorkers(client, options, { checkpoint });
+  const selected = await chooseSessions(rows.filter(row => row.eligibility === "eligible"));
+  if (!selected.length) return;
+  return runCheckpointedBrief(client, options, {
+    checkpoint, resume: true, retryWorkers: selected,
+  });
+}
+```
+
+Keep the approval callback in options. Ordinary resume reconnects existing
+workers, including unselected failures. Review and verification only start
+after every worker returns a finding. Those downstream sessions may also
+incur costs. An interrupted replacement saves its new request ID before
+submission. Use ordinary resume after a lost response to reuse that identity.
+A failed planner, rejected review or failed verification needs separate
+investigation. Worker retries cannot override those decisions.
