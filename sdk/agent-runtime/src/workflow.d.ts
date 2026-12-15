@@ -13,7 +13,31 @@ export interface Workflow {
   steps: WorkflowStep[];
   concurrency?: number;
   agentLimits?: Record<string, number>;
+  /** Pin every agent to its full deployment SHA-256. */
+  digests?: Record<string, string>;
 }
+
+export interface WorkflowReadiness {
+  ready: boolean;
+  pinned: boolean;
+  /** Available for review only when all checks pass. */
+  digests?: Record<string, string>;
+  deployments: Array<{
+    agent: string;
+    steps: string[];
+    digest?: string;
+    capacity?: number;
+    upperBound: number;
+    errors: Array<"not_found" | "access_denied" | "unavailable" | "invalid_deployment" |
+      "digest_mismatch" | "invalid_capacity" | "user_required">;
+    warnings: Array<"capacity_below_bound">;
+  }>;
+  blocked: Array<{ step: string; causes: string[] }>;
+}
+export declare function preflightWorkflow(client: Fabric, source: Workflow, options?: {
+  signal?: AbortSignal;
+}): Promise<WorkflowReadiness>;
+
 
 export interface WorkflowJob {
   id: string;

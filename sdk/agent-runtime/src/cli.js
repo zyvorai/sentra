@@ -16,6 +16,7 @@ fabric-agent github publish <directory> --approve <digest>
 fabric-agent route explain <policy.json> <request.json>
 fabric-agent route simulate <policy.json> <trace.json>
 fabric-agent workflow validate <plan.json>
+fabric-agent workflow preflight <plan.json>
 fabric-agent workflow run|resume <plan.json> <checkpoint.json>
 fabric-agent workflow status <checkpoint.json>
 fabric-agent init <agent.ts> [echo|interactive|model]

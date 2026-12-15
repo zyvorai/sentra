@@ -30,7 +30,7 @@ export function compile(source) {
     }
     return value;
   }));
-  fields(plan, ["steps", "concurrency", "agentLimits"], "workflow");
+  fields(plan, ["steps", "concurrency", "agentLimits", "digests"], "workflow");
   const { steps, concurrency = 4, agentLimits = {} } = plan;
   check(Array.isArray(steps) && steps.length > 0 && steps.length <= 256, "expected 1–256 steps");
   limit(concurrency);
@@ -70,5 +70,15 @@ export function compile(source) {
     layers.push(ready.map(step => step.id));
     for (const step of ready) done.add(step.id);
   }
-  return { steps, concurrency, agentLimits, layers };
+  const result = { steps, concurrency, agentLimits, layers };
+  if (Object.hasOwn(plan, "digests")) {
+    fields(plan.digests, [...agents], "digests");
+    for (const agent of agents) {
+      check(Object.hasOwn(plan.digests, agent) && typeof plan.digests[agent] === "string" &&
+        /^[a-f0-9]{64}$/.test(plan.digests[agent]), "expected one lowercase SHA-256 digest per agent");
+    }
+    // Stable order keeps equivalent lock maps compatible across resume.
+    result.digests = Object.fromEntries([...agents].map(agent => [agent, plan.digests[agent]]));
+  }
+  return result;
 }

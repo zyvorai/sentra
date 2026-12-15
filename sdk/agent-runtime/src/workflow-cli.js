@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { readFile } from "node:fs/promises";
 import { Fabric } from "./index.js";
-import { runWorkflow, validateWorkflow, workflowStatus } from "./workflow.js";
+import { preflightWorkflow, runWorkflow, validateWorkflow, workflowStatus } from "./workflow.js";
 
 export async function workflowCommand(args) {
   const [command, file, checkpoint] = args;
@@ -11,9 +11,10 @@ export async function workflowCommand(args) {
     return 0;
   }
   const validate = command === "validate";
-  if (!(validate && args.length === 2) &&
+  const preflight = command === "preflight";
+  if (!((validate || preflight) && args.length === 2) &&
       !(["run", "resume"].includes(command) && args.length === 3)) {
-    throw new Error("expected validate PLAN, status CHECKPOINT or run|resume PLAN CHECKPOINT");
+    throw new Error("expected validate|preflight PLAN, status CHECKPOINT or run|resume PLAN CHECKPOINT");
   }
   let source;
   const text = await readFile(file, "utf8");
@@ -34,6 +35,11 @@ export async function workflowCommand(args) {
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   try {
+    if (preflight) {
+      const report = await preflightWorkflow(client, source, { signal: controller.signal });
+      print(report);
+      return report.ready ? 0 : 2;
+    }
     await runWorkflow(client, source, {
       checkpoint, resume: command === "resume", signal: controller.signal,
     });
@@ -42,6 +48,7 @@ export async function workflowCommand(args) {
     return status.jobs.every(job => job.status === "completed") ? 0 : 2;
   } catch (error) {
     if (controller.signal.aborted) {
+      if (preflight) return 130;
       console.error("Detached. Remote sessions may continue. Use workflow resume to reconnect.");
       return 130;
     }
