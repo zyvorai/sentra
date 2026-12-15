@@ -337,8 +337,8 @@ The scheduling timelines still assume unconstrained funding.
 4. Catch `MissionBudgetError` in Node or check exit code 3 from mission.mjs.
    Inspect the checkpoint and runtime audit. Resume with unchanged configuration
    after missing evidence becomes available. A restart checks past sessions
-   again and retains reservations for unresolved starts. A permanent budget
-   shortfall requires a new mission. Review prior actions before repeating work.
+   again and retains reservations for unresolved starts. For a funding
+   shortfall, follow the limit review procedure below.
 
 This is a session admission check. An active session can exceed its reservation
 and remote work can continue after local cancellation. Choose a conservative
@@ -346,3 +346,46 @@ reservation and set runtime or provider limits for stronger controls. Charges
 outside recorded model calls are excluded. The usage reporter defaults to
 the configured price file for guarded runs. Omitting spend preserves the
 original behavior and requires no additional audit access.
+
+## Increase a paused mission's spending limit
+
+Use this procedure for `limit_reached` or `insufficient_reserve`. An incomplete
+audit needs investigation before a limit change. The funding command reads
+the recorded session charges and never starts an agent.
+
+Keep the original configuration. Copy it to a separate file and increase
+only `spend.limitMicros`. Preserve key order. For example, changing 2500000
+to 3000000 raises a USD 2.50 limit to USD 3.00. Use the same runtime and
+authenticated principal as the original mission.
+
+```sh
+node examples/mission-funding.mjs preview current.json higher.json "$HOME/readiness.json"
+node examples/mission-funding.mjs apply current.json higher.json "$HOME/readiness.json"
+node examples/mission.mjs resume higher.json "$HOME/readiness.json"
+```
+
+1. Preview compares the proposed total with audited spending plus one
+   reservation. Check `minimumMicros`, `shortfallMicros` and
+   `availableReservations`. A single reservation may cover only the worker.
+   Allow for reviewers, revisions and retries too. Preview exits with code 3
+   if the higher limit is still insufficient.
+2. Apply takes the writer lock and requires an interactive terminal. Enter
+   the proposed **total** in micro-units to confirm. A different answer
+   declines the change and exits with code 1. Errors exit with code 2.
+   The SDK rechecks the balance and checkpoint after confirmation.
+   Active, missing or unverified sessions prevent approval.
+3. Approval atomically binds the checkpoint to the higher configuration.
+   Keep that file for subsequent resumes and usage reports. The dashboard
+   shows the approved amounts, time and session count. The history is local
+   checkpoint metadata. It does not authorize later increases.
+4. Resume separately. The run keeps its request IDs and rechecks retained
+   results. Plan and delivery decisions are still required. Approval alone
+   never dispatches work or transfers money.
+
+For Node integrations, import `reviewMissionFunding` from
+`@zyvor/sentra-agent/workflow`. Call it with `client, current, proposed,
+{ checkpoint }` for preview. To apply, supply an `approve` callback in the
+options that displays the proposed total and returns literal true only
+after an operator confirms. The callback receives a copy of the proposal.
+Declines, cancellation and stale reviews leave the configuration binding
+unchanged. Reopen a live dashboard after a pause to restart refresh.

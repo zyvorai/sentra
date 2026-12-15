@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+import { fundingHistory } from "./mission-funding.js";
 import { policies } from "./mission-schedule.js";
 import { readState, save } from "./workflow-store.js";
 
 const phases = ["planning", "plan_review", "running", "delivery_review", "completed",
-  "needs_review", "declined", "interrupted", "budget_paused"];
+  "needs_review", "declined", "interrupted", "budget_paused", "funded"];
 const states = ["queued", "working", "reviewing", "revising", "retrying", "failed", "accepted", "rejected", "blocked"];
 const identifier = /^[a-zA-Z0-9_-]{1,64}$/;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -119,7 +120,7 @@ export function missionSnapshot(checkpoint) {
     };
   });
   return {
-    ...(spend && { spend }),
+    ...(spend && { spend, funding: fundingHistory(state, spend.limitMicros) }),
     runId: valid(state.runId, uuid), schedule, phase: view.phase, updatedAt: new Date(view.updatedAt).toISOString(),
     reviewer: valid(view.reviewer), limit, maximum, sessions, tasks, counts,
     remaining: limit - sessions.length,

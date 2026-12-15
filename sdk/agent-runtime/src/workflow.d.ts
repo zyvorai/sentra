@@ -203,6 +203,7 @@ export declare function runMission(client: Fabric, config: Mission, options: {
 
 export type MissionTaskState = "queued" | "working" | "reviewing" | "revising" | "retrying" | "failed" | "accepted" | "rejected" | "blocked";
 export interface MissionSnapshot {
+  funding?: MissionFundingRecord[];
   spend?: MissionSpending & {
     spentMicros: number;
     reservedMicros: number;
@@ -210,7 +211,7 @@ export interface MissionSnapshot {
   };
   schedule: MissionSchedule;
   runId: string;
-  phase: "planning" | "plan_review" | "running" | "delivery_review" | "completed" | "needs_review" | "declined" | "interrupted" | "budget_paused";
+  phase: "planning" | "plan_review" | "running" | "delivery_review" | "completed" | "needs_review" | "declined" | "interrupted" | "budget_paused" | "funded";
   updatedAt: string;
   reviewer: string;
   limit: number;
@@ -265,3 +266,28 @@ export declare function missionUsage(client: Fabric, config: Mission, settings: 
   budget?: number;
   signal?: AbortSignal;
 }): Promise<MissionUsageReport>;
+
+export interface MissionFundingRecord {
+  fromMicros: number;
+  toMicros: number;
+  spentMicros: number;
+  sessions: number;
+  approvedAt: string;
+}
+export interface MissionFundingProposal extends Omit<MissionFundingRecord, "approvedAt"> {
+  runId: string;
+  currency: string;
+  increaseMicros: number;
+  reserveMicros: number;
+  minimumMicros: number;
+  availableReservations: number;
+  shortfallMicros: number;
+}
+export declare function reviewMissionFunding(
+  client: Fabric, current: Mission, proposed: Mission, options: {
+    checkpoint: string;
+    signal?: AbortSignal;
+    /** Omit for a read-only preview. Only literal true commits the increase. */
+    approve?: (proposal: MissionFundingProposal) => boolean | Promise<boolean>;
+  },
+): Promise<MissionFundingProposal & { status: "preview" | "declined" | "approved" }>;

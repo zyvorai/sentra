@@ -159,7 +159,7 @@ export async function runWorkflow(client, source, { checkpoint, resume = false, 
 
 export { briefStatus, briefUsage, inspectBriefWorkers, runCheckpointedBrief } from "./brief-recovery.js";
 
-export { analyzeMission, missionUsage, previewMission, runMission } from "./mission.js";
+export { analyzeMission, reviewMissionFunding, missionUsage, previewMission, runMission } from "./mission.js";
 export { missionSnapshot } from "./mission-monitor.js";
 export { renderMissionDashboard } from "./mission-dashboard.js";
 export { MissionBudgetError } from "./mission-budget.js";
