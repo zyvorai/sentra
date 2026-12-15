@@ -992,6 +992,7 @@ pub(crate) mod tests {
             extra_ca_files: vec![],
             confine_all: false,
             fork_enabled: false,
+            egress_bind_source: false,
             security_profile: None,
             recover_key_a: None,
             recover_key_b: None,
