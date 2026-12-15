@@ -107,3 +107,7 @@ export {
   createBriefEvidence, verifyBriefEvidence, compareBriefEvidence, renderBriefEvidence,
 } from "./brief-evidence.js";
 export { briefSignerKey, signBriefEvidence, verifyBriefSignatures } from "./brief-signatures.js";
+export {
+  createBriefPacket, inspectBriefPacket, addBriefSignature, signBriefPacket,
+  mergeBriefPackets, renderBriefPacket,
+} from "./brief-packets.js";

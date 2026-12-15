@@ -112,3 +112,45 @@ export declare function verifyBriefSignatures(
   bundle: unknown, records: readonly unknown[], policy: BriefTrustPolicy,
   options?: { documents?: BriefDocuments; expectedDigest?: string },
 ): BriefSignatureCheck;
+
+export interface BriefPacket {
+  format: "sentra-brief-review-v1";
+  context: string;
+  bundle: BriefEvidence;
+  signatures: BriefSignature[];
+}
+
+export interface BriefPacketOptions {
+  documents?: BriefDocuments;
+  expectedDigest?: string;
+}
+
+export interface BriefPacketReport extends BriefSignatureCheck {
+  state: "pending" | "signed" | "verified" | "invalid";
+  /** All policy members without an accepted signature, including optional members. */
+  outstanding: string[];
+  /** Minimum further distinct signatures needed, or null for an invalid submission. */
+  additionalNeeded: number | null;
+}
+
+export declare function createBriefPacket(
+  bundle: BriefEvidence, policy: BriefTrustPolicy,
+  options?: BriefPacketOptions & { signatures?: readonly BriefSignature[] },
+): BriefPacket;
+export declare function inspectBriefPacket(
+  packet: unknown, policy: BriefTrustPolicy, options?: BriefPacketOptions,
+): BriefPacketReport;
+export declare function addBriefSignature(
+  packet: BriefPacket, record: BriefSignature, policy: BriefTrustPolicy, options?: BriefPacketOptions,
+): BriefPacket;
+export declare function signBriefPacket(
+  packet: BriefPacket, documents: BriefDocuments, policy: BriefTrustPolicy,
+  options: { seedHex: string; expectedDigest?: string },
+): BriefPacket;
+export declare function mergeBriefPackets(
+  packets: readonly BriefPacket[], policy: BriefTrustPolicy, options?: BriefPacketOptions,
+): BriefPacket;
+export declare function renderBriefPacket(
+  packet: BriefPacket, documents: BriefDocuments, policy: BriefTrustPolicy,
+  options?: { expectedDigest?: string },
+): string;

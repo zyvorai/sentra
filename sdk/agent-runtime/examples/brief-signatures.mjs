@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { open, readFile, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import {
+  addBriefSignature, createBriefPacket, inspectBriefPacket, mergeBriefPackets, renderBriefPacket, signBriefPacket,
   briefSignerKey, renderBriefEvidence, signBriefEvidence, verifyBriefSignatures,
 } from "@zyvor/sentra-agent/evidence";
 
@@ -24,6 +25,12 @@ async function loadSeed(path) {
 }
 
 const usage = [
+  "packet init <policy> <new-packet> <bundle> [signature ...]",
+  "packet status <policy> <packet> [input]",
+  "packet sign <policy> <new-packet> <packet> <input> <seed-file> [expected-digest]",
+  "packet add <policy> <new-packet> <packet> <signature>",
+  "packet merge <policy> <new-packet> <packet> <packet> ...",
+  "packet render <policy> <new-html> <packet> <input> [expected-digest]",
   "keygen <new-seed-file>",
   "public <seed-file>",
   "sign <bundle> <input> <context> <seed-file> <new-signature> [expected-digest]",
@@ -32,7 +39,44 @@ const usage = [
   "render <bundle> <policy> <input> <new-html> <signature> ...",
 ].join("\n");
 
+async function packetCommand([action, trust, target, ...args]) {
+  if (!target || !["init", "status", "sign", "add", "merge", "render"].includes(action)) throw new Error(usage);
+  const policy = await read(trust);
+  if (action === "status" && args.length <= 1) {
+    const documents = args.length ? await read(args[0]) : undefined;
+    const report = inspectBriefPacket(await read(target), policy, { documents });
+    print(report);
+    if (!report.ok) process.exitCode = 1;
+    return;
+  }
+  if (action === "render" && [2, 3].includes(args.length)) {
+    const html = renderBriefPacket(await read(args[0]), await read(args[1]), policy, { expectedDigest: args[2] });
+    await save(target, html);
+    return;
+  }
+
+  let packet;
+  if (action === "init" && args.length >= 1 && args.length <= 33) {
+    const [bundle, ...signatures] = await Promise.all(args.map(read));
+    packet = createBriefPacket(bundle, policy, { signatures });
+  } else if (action === "sign" && [3, 4].includes(args.length)) {
+    packet = signBriefPacket(await read(args[0]), await read(args[1]), policy, {
+      seedHex: await loadSeed(args[2]), expectedDigest: args[3],
+    });
+  } else if (action === "add" && args.length === 2) {
+    packet = addBriefSignature(await read(args[0]), await read(args[1]), policy);
+  } else if (action === "merge" && args.length >= 2 && args.length <= 32) {
+    packet = mergeBriefPackets(await Promise.all(args.map(read)), policy);
+  } else {
+    throw new Error(usage);
+  }
+  const summary = inspectBriefPacket(packet, policy);
+  await save(target, JSON.stringify(packet, null, 2) + "\n");
+  print(summary);
+}
+
 async function main([command, ...args]) {
+  if (command === "packet") return packetCommand(args);
   if (command === "keygen" && args.length === 1) {
     const seed = randomBytes(32).toString("hex");
     await save(args[0], seed + "\n");
