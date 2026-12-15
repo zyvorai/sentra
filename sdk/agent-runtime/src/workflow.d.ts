@@ -150,3 +150,26 @@ export declare function runMission(client: Fabric, config: Mission, options: {
   maximum: number;
   tasks: MissionOutcome[];
 }>;
+
+export type MissionTaskState = "queued" | "working" | "reviewing" | "revising" | "accepted" | "rejected" | "blocked";
+export interface MissionSnapshot {
+  runId: string;
+  phase: "planning" | "plan_review" | "running" | "delivery_review" | "completed" | "needs_review" | "declined" | "interrupted";
+  updatedAt: string;
+  reviewer: string;
+  limit: number;
+  maximum: number | null;
+  remaining: number;
+  revisions: number;
+  counts: Record<MissionTaskState, number>;
+  tasks: Array<{
+    id: string; agent: string; capability: string; layer: number; needs: string[];
+    collect: string[]; blockedBy: string[]; rounds: number; status: MissionTaskState;
+  }>;
+  sessions: Array<{
+    role: "planner" | "worker" | "reviewer"; taskId: string; round: number;
+    agent: string; status: "starting" | "running" | "completed"; sessionId: string | null;
+  }>;
+}
+export declare function missionSnapshot(checkpoint: string): MissionSnapshot;
+export declare function renderMissionDashboard(checkpoint: string): string;

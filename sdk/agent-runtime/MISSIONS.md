@@ -130,3 +130,41 @@ Supply a synchronous progress listener and a trusted review interface that
 returns literal true to proceed. Declining either gate withholds task output
 from the returned result. A decline does not erase runtime records.
 The example packs draft text only. They have no direct infrastructure access.
+
+## Watch a mission and export a report
+
+Once the checkpoint exists, open a second terminal in sdk/agent-runtime.
+Use the same checkpoint path as the running mission.
+
+```sh
+node examples/mission-dashboard.mjs serve "$HOME/readiness.json"
+```
+
+Open the printed loopback URL locally and keep it private. The page refreshes
+every three seconds during active phases. Pause refresh to explore dependency
+links or expand session history. Make approvals in the original terminal.
+Ctrl+C in the dashboard terminal stops only the viewer.
+
+A task can wait for a dependency without reading its answer. Check **Reads
+from** for the permitted inputs and **Blocked by** for failed prerequisites.
+A completed reviewer session can still reject a task. The session budget
+counts reserved attempts, including unconfirmed starts. It does not estimate
+token use or charges.
+
+For a one-time JSON view or a printable, self-contained HTML file, run:
+
+```sh
+node examples/mission-dashboard.mjs inspect "$HOME/readiness.json"
+node examples/mission-dashboard.mjs export "$HOME/readiness.json" "$HOME/readiness-report.html"
+```
+
+Export requires a new filename. Keep reports private. They contain task,
+deployment, capability and session identifiers, but omit prompts, answers
+and reviewer feedback. Node integrations can import `missionSnapshot(path)`
+and `renderMissionDashboard(path)` from `@zyvor/sentra-agent/workflow`.
+
+The viewer reads the last saved checkpoint and never contacts the runtime.
+Check the timestamp if a writer stops unexpectedly. Remote work can continue.
+Resuming a mission rebuilds its task view as results replay and keeps existing
+session records. Older checkpoints gain monitoring on resume. Inspection
+alone never upgrades a checkpoint.

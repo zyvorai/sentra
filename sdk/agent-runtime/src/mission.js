@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+import { monitorMission } from "./mission-monitor.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { lstatSync } from "node:fs";
@@ -222,11 +223,16 @@ export async function runMission(client, source, { checkpoint, resume = false, a
   signal?.throwIfAborted();
   const path = resolve(checkpoint);
   const release = lock(path);
+  let monitor;
   try {
     signal?.addEventListener("abort", stop, { once: true });
     const fixed = config.tasks === undefined ? null : route(config, config.tasks);
     const state = openCheckpoint(path, resume, digest([client.baseUrl, config]), config.maxSessions);
-    const emit = event => onProgress?.({ ...event, runId: state.runId, sessions: state.jobs.length });
+    monitor = monitorMission(state, path, config);
+    const emit = event => {
+      monitor.event(event);
+      onProgress?.({ ...event, runId: state.runId, sessions: state.jobs.length });
+    };
     const dispatch = dispatcher(client, config, state, path, controller.signal, emit);
     let plan = fixed;
     if (!plan) {
@@ -236,9 +242,11 @@ export async function runMission(client, source, { checkpoint, resume = false, a
       fields(response, ["tasks"]);
       plan = route(config, response.tasks);
     }
-    const finish = (status, tasks = []) => ({
-      status, runId: state.runId, sessions: state.jobs.length, maximum: plan.maximum, tasks,
-    });
+    monitor.plan(plan);
+    const finish = (status, tasks = []) => {
+      monitor.phase(status);
+      return { status, runId: state.runId, sessions: state.jobs.length, maximum: plan.maximum, tasks };
+    };
     const consent = async request => {
       controller.signal.throwIfAborted();
       const allowed = await approve(structuredClone(request));
@@ -248,6 +256,7 @@ export async function runMission(client, source, { checkpoint, resume = false, a
     if (!await consent({ phase: "plan", objective: config.objective, reviewer: config.reviewer, plan })) {
       return finish("declined");
     }
+    monitor.phase("running");
     const results = new Map();
     const run = async task => {
       results.set(task.id, await executeTask(task, config, results, dispatch, emit));
@@ -257,8 +266,12 @@ export async function runMission(client, source, { checkpoint, resume = false, a
     }
     const tasks = plan.tasks.map(task => results.get(task.id));
     const status = tasks.every(task => task.status === "accepted") ? "completed" : "needs_review";
+    monitor.phase("delivery_review");
     if (!await consent({ phase: "delivery", objective: config.objective, status, tasks })) return finish("declined");
     return finish(status, tasks);
+  } catch (error) {
+    monitor?.phase("interrupted");
+    throw error;
   } finally {
     signal?.removeEventListener("abort", stop);
     release();
