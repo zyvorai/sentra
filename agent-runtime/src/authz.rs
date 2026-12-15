@@ -209,6 +209,8 @@ pub fn user_route(method: &Method, path: &str) -> UserRoute {
         ["v1", "sessions", _, "changesets", ..] => UserRoute::Denied,
         // Turning a run into a regression case changes what evals measure: an operator action.
         ["v1", "sessions", _, "save-as-eval"] => UserRoute::Denied,
+        // A fork copies the cell's memory, secrets and open connections into a second running cell: an operator action.
+        ["v1", "sessions", _, "fork"] => UserRoute::Denied,
         ["v1", "sessions", sid, ..] => match id(sid) {
             Some(sid) if read => UserRoute::Session(sid, Scope::Read),
             Some(sid) if write => UserRoute::Session(sid, Scope::Run),
@@ -524,6 +526,11 @@ mod tests {
             (
                 Method::POST,
                 format!("/v1/sessions/{sid}/changesets/{aid}/restore"),
+                UserRoute::Denied,
+            ),
+            (
+                Method::POST,
+                format!("/v1/sessions/{sid}/fork"),
                 UserRoute::Denied,
             ),
             (

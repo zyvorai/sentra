@@ -586,6 +586,45 @@ impl FluxVm {
         Ok(())
     }
 
+    /// Fork the running VM into one child from a memory snapshot (`POST /v1/vms/{id}/fork`, `count: 1`,
+    /// `identity: unique`: FluxVM rolls the whole fork back if it cannot reset the child's identity). The parent keeps
+    /// running. The child is a byte-for-byte copy, so the caller must give it its own session identity before it runs.
+    pub async fn fork(&self, id: Uuid, name_prefix: &str) -> Result<SandboxRecord, ForkError> {
+        let response = self
+            .auth(self.http.post(self.url(&format!("/v1/vms/{id}/fork"))?))
+            .json(&json!({"count": 1, "name_prefix": name_prefix, "identity": "unique"}))
+            .send()
+            .await
+            .map_err(|e| ForkError::Failed(e.into()))?;
+        let status = response.status();
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|e| ForkError::Failed(e.into()))?;
+        if !status.is_success() {
+            return Err(classify_fork_failure(
+                status.as_u16(),
+                &String::from_utf8_lossy(&bytes),
+            ));
+        }
+        let mut items = serde_json::from_slice::<ForkResponse>(&bytes)
+            .map_err(|e| {
+                ForkError::Failed(anyhow::Error::new(e).context("decoding FluxVM fork response"))
+            })?
+            .items;
+        if items.len() != 1 {
+            // Asked for one child. Never keep a stray VM nobody owns.
+            for extra in &items {
+                let _ = self.delete(extra.id).await;
+            }
+            return Err(ForkError::Failed(anyhow::anyhow!(
+                "FluxVM fork returned {} children, expected 1",
+                items.len()
+            )));
+        }
+        Ok(items.remove(0))
+    }
+
     /// Run `req.command` in an isolated copy of the sandbox and return the
     /// pending changeset. Nothing reaches the real sandbox until
     /// [`Self::apply_changeset`].
@@ -752,9 +791,115 @@ impl FluxVm {
     }
 }
 
+#[derive(Debug, Deserialize)]
+struct ForkResponse {
+    items: Vec<SandboxRecord>,
+}
+
+/// Why a fork did not happen.
+#[derive(Debug)]
+pub enum ForkError {
+    /// FluxVM says this VM cannot be forked (backend, engine, storage, network). Retrying will not help; the message
+    /// says what to change.
+    Refused(String),
+    /// Anything else: FluxVM unreachable, a quota, a server error.
+    Failed(anyhow::Error),
+}
+
+impl From<anyhow::Error> for ForkError {
+    fn from(error: anyhow::Error) -> Self {
+        ForkError::Failed(error)
+    }
+}
+
+/// Sort a failed `POST /v1/vms/{id}/fork` into "not forkable" (400, 409, 422) and everything else, and turn FluxVM's
+/// reason into something an operator can act on.
+fn classify_fork_failure(status: u16, body: &str) -> ForkError {
+    let detail = serde_json::from_str::<Value>(body)
+        .ok()
+        .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_else(|| body.trim().to_string());
+    if !matches!(status, 400 | 409 | 422) {
+        return ForkError::Failed(anyhow::anyhow!("FluxVM fork failed: {status}: {detail}"));
+    }
+    let lower = detail.to_ascii_lowercase();
+    let hint = if lower.contains("flux-vm backend") || lower.contains("firecracker") {
+        "FluxVM forks only a cell on its flux-vm backend with the in-tree KVM engine; this one runs on the QEMU or Firecracker engine. Deploy the agent on a flux-vm template to make it forkable."
+    } else if lower.contains("storage") || lower.contains("volume") {
+        "FluxVM forks only a cell on default storage; a home volume or shared disk blocks it."
+    } else if lower.contains("network") || lower.contains("nic") || lower.contains("tap") {
+        "FluxVM forks only a cell with network none, user, or tap with a network namespace, and no extra NICs."
+    } else {
+        "FluxVM refused to fork this cell."
+    };
+    ForkError::Refused(format!("{hint} FluxVM said: {detail}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fork_refusal_says_what_to_change() {
+        let refused = |status, body| match classify_fork_failure(status, body) {
+            ForkError::Refused(m) => m,
+            ForkError::Failed(e) => panic!("expected a refusal, got {e}"),
+        };
+        let m = refused(
+            400,
+            r#"{"error":"fork supports the flux-vm backend only (backend=Qemu)"}"#,
+        );
+        assert!(
+            m.contains("flux-vm template") && m.contains("backend=Qemu"),
+            "{m}"
+        );
+        assert!(
+            refused(400, r#"{"error":"fork needs default storage"}"#).contains("default storage")
+        );
+        assert!(refused(409, r#"{"error":"nic hot-added"}"#).contains("network"));
+        // An unknown reason is still a refusal, with FluxVM's words kept.
+        assert!(refused(422, "plain text").ends_with("FluxVM said: plain text"));
+    }
+
+    #[test]
+    fn a_fork_server_error_is_not_a_refusal() {
+        for status in [401, 403, 404, 429, 500, 502, 507] {
+            assert!(
+                matches!(classify_fork_failure(status, "{}"), ForkError::Failed(_)),
+                "{status}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn fork_sends_one_unique_child_and_returns_its_id() {
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let sink = seen.clone();
+        let child = Uuid::new_v4();
+        let app = axum::Router::new().route(
+            "/v1/vms/{id}/fork",
+            axum::routing::post(move |axum::Json(body): axum::Json<Value>| {
+                let sink = sink.clone();
+                async move {
+                    *sink.lock().unwrap() = Some(body);
+                    (
+                        axum::http::StatusCode::CREATED,
+                        axum::Json(json!({"items": [{"id": child}], "elapsed_ms": 5})),
+                    )
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = FluxVm::new(&format!("http://{addr}"), None).unwrap();
+        let got = client.fork(Uuid::new_v4(), "agent-fork-abc").await.unwrap();
+        assert_eq!(got.id, child);
+        assert_eq!(
+            seen.lock().unwrap().clone().unwrap(),
+            json!({"count": 1, "name_prefix": "agent-fork-abc", "identity": "unique"})
+        );
+    }
 
     async fn serve_process(
         reply: Value,

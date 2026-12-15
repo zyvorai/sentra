@@ -879,6 +879,13 @@ pub enum AgentPausedReason {
     Loop,
 }
 
+/// Where a forked session branched from: the parent session and the last event of its journal the child inherits.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ForkedFrom {
+    pub session_id: Uuid,
+    pub seq: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionRecord {
     pub id: Uuid,
@@ -915,6 +922,10 @@ pub struct SessionRecord {
     pub error: Option<String>,
     #[serde(default)]
     pub parent_session_id: Option<Uuid>,
+    /// Set on a session started by forking a running one (`POST /v1/sessions/{id}/fork`). Not delegation: that is
+    /// `parent_session_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forked_from: Option<ForkedFrom>,
     #[serde(default)]
     pub user_id: Option<String>,
     /// Untrusted hosts this session has read from. Non-empty means tainted; see
@@ -981,6 +992,8 @@ pub struct SessionView {
     pub sandbox_released: bool,
     pub error: Option<String>,
     pub parent_session_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forked_from: Option<ForkedFrom>,
     pub user_id: Option<String>,
     pub tainted_by: Vec<String>,
     pub confidential: Option<ConfidentialStatus>,
@@ -1008,6 +1021,7 @@ impl From<SessionRecord> for SessionView {
             sandbox_released: v.sandbox_released,
             error: v.error,
             parent_session_id: v.parent_session_id,
+            forked_from: v.forked_from,
             user_id: v.user_id,
             tainted_by: v.tainted_by,
             confidential: v.confidential,

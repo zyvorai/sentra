@@ -931,6 +931,7 @@ async fn run_demo_inner(
         capability_token: format!("demo-{}", Uuid::new_v4()),
         error: None,
         parent_session_id: None,
+        forked_from: None,
         user_id: user.clone(),
         tainted_by: vec![],
         writes: 0,

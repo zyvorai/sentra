@@ -48,6 +48,8 @@ pub struct Config {
     /// Ceilings for a manifest's `resources`. Absent means FluxVM's own limits decide.
     /// Force `confinement: strict` for every agent, whatever its manifest says.
     pub confine_all: bool,
+    /// Turn on `POST /v1/sessions/{id}/fork` (`ZYVOR_AGENT_FORK=1`). Off by default: FluxVM fork is verified on one host only.
+    pub fork_enabled: bool,
     /// FluxVM Phase 6 security profile for sandboxes (default `measured` in Keep mode).
     pub security_profile: Option<String>,
     /// Dual-key break-glass for host recover on measured/standard only (Keep 0.2).
@@ -139,6 +141,7 @@ impl Config {
             guard: guard_from_env()?,
             approval_webhook: approval_webhook_from_env()?,
             confine_all: env_opt("ZYVOR_AGENT_CONFINE").is_some_and(|v| v == "1"),
+            fork_enabled: env_opt("ZYVOR_AGENT_FORK").is_some_and(|v| v == "1"),
             security_profile: {
                 let keep = env_compat("ZYVOR_AGENT_MERION_MODE", "ZYVOR_AGENT_KEEP_MODE")
                     .as_deref()
