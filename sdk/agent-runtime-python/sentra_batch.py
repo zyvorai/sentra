@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 
 
-_FIELDS = {"agent", "request_id", "input", "user_id", "start_policy", "ttl_seconds"}
+_FIELDS = {"agent", "request_id", "input", "user_id", "start_policy", "ttl_seconds", "expected_digest_sha256"}
 _POLICIES = ("prefer-warm", "require-warm", "cold-only")
 _MAX_SAFE = 2**53 - 1
 
@@ -32,7 +32,9 @@ def _check_json(value):
         raise ValueError("input must contain JSON values")
 
 
-def _prepare(requests):
+def _prepare(requests, require_verified):
+    if type(require_verified) is not bool:
+        raise ValueError("require_verified must be a boolean")
     if not isinstance(requests, (list, tuple)):
         raise ValueError("expected a sequence of requests")
     rows = []
@@ -63,6 +65,14 @@ def _prepare(requests):
             rows.append(json.loads(json.dumps(row, allow_nan=False)))
         except (TypeError, ValueError, RecursionError):
             raise ValueError(f"invalid JSON input at index {index}") from None
+    if require_verified or any("expected_digest_sha256" in row for row in rows):
+        pins = {}
+        for index, row in enumerate(rows):
+            digest = row.get("expected_digest_sha256")
+            if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                raise ValueError(f"invalid expected_digest_sha256 at index {index}")
+            if pins.setdefault(row["agent"], digest) != digest:
+                raise ValueError(f"inconsistent deployment at index {index}")
     return rows
 
 
@@ -92,6 +102,9 @@ def _match(row, session):
     return (isinstance(session, dict) and isinstance(session.get("id"), str) and session["id"]
             and session.get("agent") == row["agent"]
             and session.get("request_id") == row["request_id"]
+            and ("expected_digest_sha256" not in row or
+                 (session.get("agent_version") == row["expected_digest_sha256"][:12]
+                  and not session.get("shadow")))
             and "input" in session and _same(row.get("input"), session["input"])
             and ("user_id" not in row or row["user_id"] == session.get("user_id"))
             and session.get("start_policy", "prefer-warm") == row.get("start_policy", "prefer-warm")
@@ -128,16 +141,16 @@ def _plan(client, rows):
     return results
 
 
-def plan_batch(client, requests):
-    return _plan(client, _prepare(requests))
+def plan_batch(client, requests, require_verified=False):
+    return _plan(client, _prepare(requests, require_verified))
 
 
-def submit_batch(client, requests, concurrency, stop_on_error, stop):
+def submit_batch(client, requests, concurrency, stop_on_error, stop, require_verified=False):
     if type(concurrency) is not int or not 1 <= concurrency <= 32:
         raise ValueError("concurrency must be an integer from 1 to 32")
     if type(stop_on_error) is not bool:
         raise ValueError("stop_on_error must be a boolean")
-    rows = _prepare(requests)
+    rows = _prepare(requests, require_verified)
     results = _plan(client, rows)
     pending = iter(item["index"] for item in results if item["state"] == "missing")
     halted = any(item["state"] == "conflict" for item in results)
@@ -181,3 +194,28 @@ def submit_batch(client, requests, concurrency, stop_on_error, stop):
     for index in pending:
         results[index] = _outcome(index, rows[index], "skipped")
     return results
+
+
+def review_batch(outcomes):
+    """Group original row indexes by recovery action without exposing task identifiers."""
+    if not isinstance(outcomes, (list, tuple)):
+        raise ValueError("expected batch outcomes")
+    report = dict(total=len(outcomes), confirmed=[], replan=[], changed=[], blocked=[])
+    for index, item in enumerate(outcomes):
+        if not isinstance(item, dict) or type(item.get("index")) is not int or item["index"] != index:
+            raise ValueError("expected outcomes in original order")
+        state, status = item.get("state"), item.get("http_status")
+        if state in ("accepted", "existing"):
+            if not isinstance(item.get("session_id"), str) or not item["session_id"]:
+                raise ValueError("missing session ID")
+            report["confirmed"].append(index)
+        elif state == "rejected" and status == 412:
+            report["changed"].append(index)
+        elif state in ("missing", "skipped", "unknown") or (state == "rejected" and status == 429):
+            report["replan"].append(index)
+        elif state in ("conflict", "rejected"):
+            report["blocked"].append(index)
+        else:
+            raise ValueError("invalid batch state")
+    report["complete"] = len(report["confirmed"]) == len(outcomes)
+    return report
