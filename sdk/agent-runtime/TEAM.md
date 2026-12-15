@@ -283,3 +283,79 @@ optional AbortSignal in the settings and stops between requests.
   does not request the full export. Retention and concurrent changes can
   affect coverage even when no warning is visible. Use provider billing
   records for reconciliation.
+
+## Export and verify an approved brief
+
+Use the final `--bundle` flag on a run, checkpoint, resume or retry to write a
+versioned JSON report to stdout. The interactive plan and delivery reviews
+still apply. The example below starts a new brief, which can incur model costs.
+Use a private working directory and a new filename for the redirect.
+
+```sh
+umask 077
+node examples/brief.mjs examples/brief.json --bundle > reviewed.json
+```
+
+Only a completed brief produces a bundle. Check the exit status before using
+the file, since a shell redirect can leave an empty file after a decline.
+Record the SHA-256 digest printed on stderr separately from the report.
+
+The bundle contains the objective, ordered claims, quotes, titles, source IDs,
+UTF-16 offsets and a SHA-256 hash of each complete source text. It omits the
+remaining document text, session IDs and reviewer identities. Claims and
+quotes can still disclose sensitive information. Review them before sharing.
+
+### Check, compare and render offline
+
+The following commands run locally without a runtime connection or model
+calls. The verify and render commands require the original input documents.
+Use an independently retained digest as the optional final argument to
+detect a rewritten bundle whose author also recomputed the checksum.
+
+```sh
+node examples/brief-evidence.mjs verify reviewed.json examples/brief.json
+node examples/brief-evidence.mjs verify reviewed.json examples/brief.json "$EXPECTED_SHA256"
+node examples/brief-evidence.mjs compare reviewed.json revised.json
+node examples/brief-evidence.mjs render reviewed.json examples/brief.json report.html "$EXPECTED_SHA256"
+```
+
+Verification returns exit code 0 on a match, 1 for source or objective
+changes and 2 for invalid input, checksum errors or file errors. A change
+outside the quoted range also invalidates the source hash. Keep whitespace,
+Unicode and line endings intact. A moved quote means the same text can
+still be found elsewhere. The verifier never rewrites a citation.
+
+Comparison checks both bundles' local checksums and aligns sections by
+source ID. It reports added and removed sources, changes in the relative
+order of retained sources and fields that differ. It does not read original
+documents or print the text of the differences.
+
+Rendering checks the documents before writing a new HTML file. It refuses
+to replace an existing file. The standalone report uses no remote assets
+or scripts. Use the browser's print dialog to save a PDF if needed.
+
+### Use the Node SDK
+
+```js
+import {
+  createBriefEvidence, verifyBriefEvidence, compareBriefEvidence, renderBriefEvidence,
+} from "@zyvor/sentra-agent/evidence";
+
+export function reviewRevision(result, config, previous) {
+  const bundle = createBriefEvidence(result, config);
+  const check = verifyBriefEvidence(bundle, config);
+  if (!check.ok) throw new Error("Source documents changed");
+  return {
+    bundle,
+    changes: previous ? compareBriefEvidence(previous, bundle) : undefined,
+    html: renderBriefEvidence(bundle, config),
+  };
+}
+```
+
+Pass the completed result from runBrief or runCheckpointedBrief and the
+original objective and sources. The checksum covers a fixed JSON field
+order and section order. A reformat of the JSON file preserves the digest.
+Checksums cannot prove who approved a report, authenticate its author or
+establish that a claim follows from a quotation. Use a trusted source for
+any expected digest and review the interpretation separately.

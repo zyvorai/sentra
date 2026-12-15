@@ -39,3 +39,37 @@ export declare function verifyEvidence(bundle: unknown): {
   findings: string[];
   verification: "local-checksum-and-shape-only";
 };
+
+import type { BriefOptions, BriefResult, BriefSection } from "./team.js";
+
+export type BriefDocuments = Pick<BriefOptions, "objective" | "sources">;
+export interface BriefEvidence {
+  format: "sentra-brief-v1";
+  objective: string;
+  sections: Array<BriefSection & { sourceHash: string }>;
+  digest: string;
+}
+export interface BriefEvidenceCheck {
+  ok: boolean;
+  digest: string;
+  pinned: boolean;
+  issues: Array<{
+    source?: string;
+    kind: "objective_changed" | "missing_source" | "extra_source" | "title_changed" |
+      "content_changed" | "quote_moved" | "quote_missing";
+  }>;
+}
+export declare function createBriefEvidence(result: BriefResult, config: BriefDocuments): BriefEvidence;
+export declare function verifyBriefEvidence(
+  bundle: unknown, config: BriefDocuments, options?: { expectedDigest?: string },
+): BriefEvidenceCheck;
+export declare function compareBriefEvidence(before: unknown, after: unknown): {
+  objectiveChanged: boolean;
+  reordered: boolean;
+  added: string[];
+  removed: string[];
+  changed: Array<{ source: string; fields: (keyof BriefEvidence["sections"][number])[] }>;
+};
+export declare function renderBriefEvidence(
+  bundle: BriefEvidence, config: BriefDocuments, options?: { expectedDigest?: string },
+): string;

@@ -102,3 +102,7 @@ export function verifyEvidence(bundle) {
     verification: "local-checksum-and-shape-only",
   };
 }
+
+export {
+  createBriefEvidence, verifyBriefEvidence, compareBriefEvidence, renderBriefEvidence,
+} from "./brief-evidence.js";
