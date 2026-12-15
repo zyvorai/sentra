@@ -165,3 +165,4 @@ export { renderMissionDashboard } from "./mission-dashboard.js";
 export { MissionBudgetError } from "./mission-budget.js";
 export { missionFleet } from "./mission-fleet.js";
 export { renderMissionFleet } from "./mission-fleet-html.js";
+export { captureMissionFleet, compareMissionFleet } from "./mission-fleet-diff.js";
