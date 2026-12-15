@@ -13,6 +13,8 @@ Model-independent TypeScript/JavaScript SDK for the Sentra Agent Runtime.
 
 [Plan and review multi-agent missions](MISSIONS.md) with capability routing, parallel tasks, bounded revisions and checkpoint recovery.
 
+[Record and verify mission decisions](MISSION-REVIEW.md) across runs and resumes with the optional review journal.
+
 Use [resumable workflows](WORKFLOWS.md) for priority scheduling, per-agent limits, selective output sharing and local recovery. Use [runTeam](TEAM.md) for in-memory JavaScript workflows or [runBrief](TEAM.md#produce-a-reviewed-brief-from-source-documents) for a five-agent research brief with human review.
 
 ## Start an agent locally
