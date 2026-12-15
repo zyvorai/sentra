@@ -19,6 +19,15 @@ export class MissionBudgetError extends Error {
   }
 }
 
+export function sessionCharge(row) {
+  if (row.issues.length || row.usage.failed || !(row.usage.calls || row.usage.cacheHits)) {
+    throw new MissionBudgetError("incomplete_audit");
+  }
+  const amount = Math.ceil(row.usage.knownCost * 1_000_000);
+  if (!Number.isSafeInteger(amount)) throw new MissionBudgetError("cost_overflow");
+  return amount;
+}
+
 // Only one writer owns the checkpoint. Reserve synchronously before yielding
 // to another task. Never trust dashboard totals as authorization on restart.
 export async function missionBudget(client, config, state, signal, monitor) {
@@ -38,9 +47,13 @@ export async function missionBudget(client, config, state, signal, monitor) {
     if (billed.has(job.id)) return;
     const report = await collectMissionUsage(client, { ...state, jobs: [job] }, config, { priceFile, signal });
     signal.throwIfAborted();
-    const row = report.sessions[0];
-    if (row.issues.length || row.usage.failed || !(row.usage.calls || row.usage.cacheHits)) pause("incomplete_audit");
-    const amount = Math.ceil(row.usage.knownCost * 1_000_000);
+    let amount;
+    try {
+      amount = sessionCharge(report.sessions[0]);
+    } catch (error) {
+      if (error instanceof MissionBudgetError) pause(error.reason);
+      throw error;
+    }
     if (!Number.isSafeInteger(spentMicros + amount)) pause("cost_overflow");
     spentMicros += amount;
     billed.add(job.id);

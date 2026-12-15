@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+import { createServer } from "node:http";
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -7,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import {
-  analyzeMission, missionUsage, MissionBudgetError, missionSnapshot, previewMission, renderMissionDashboard, runMission,
+  analyzeMission, reviewMissionFunding, missionUsage, MissionBudgetError, missionSnapshot, previewMission, renderMissionDashboard, runMission,
 } from "@zyvor/sentra-agent/workflow";
 
 const fixed = JSON.parse(readFileSync(new URL("../examples/mission-fixed.json", import.meta.url)));
@@ -179,4 +183,170 @@ test("dashboard rejects altered budget metadata", async t => {
   state.monitor.spend.currency = "<script>";
   writeFileSync(checkpoint, JSON.stringify(state));
   assert.throws(() => renderMissionDashboard(checkpoint), /invalid mission dashboard/);
+});
+
+async function pausedRun(t) {
+  const opts = { tokens: 3000 };
+  const setup = fixture(t, opts);
+  await assert.rejects(setup.run(), paused("insufficient_reserve"));
+  const proposed = { ...config, spend: { ...spend, limitMicros: 16000 } };
+  const review = (options = {}, next = proposed) => reviewMissionFunding(setup.client, config, next,
+    { checkpoint: setup.checkpoint, ...options });
+  return { ...setup, opts, proposed, review };
+}
+
+test("preview rebuilds spend, shows shortfalls and leaves the checkpoint untouched", async t => {
+  const { review, checkpoint, calls } = await pausedRun(t);
+  const state = JSON.parse(readFileSync(checkpoint));
+  state.monitor.spend.spentMicros = 1;
+  writeFileSync(checkpoint, JSON.stringify(state));
+  const before = readFileSync(checkpoint);
+  const next = { ...config, spend: { ...spend, limitMicros: 10500 } };
+  const preview = await review({}, next);
+  assert.equal(preview.status, "preview");
+  assert.equal(preview.minimumMicros, 11000);
+  assert.equal(preview.shortfallMicros, 500);
+  assert.equal(preview.availableReservations, 0);
+  assert.doesNotMatch(JSON.stringify(preview), /private text|migration|example-model/);
+  await assert.rejects(review({ approve: () => assert.fail("insufficient") }, next), /cannot cover/);
+  assert.deepEqual(readFileSync(checkpoint), before);
+  assert.equal(calls.length, 1);
+});
+
+test("approval rebinds the checkpoint without dispatch, then resume only creates the reviewer", async t => {
+  const { review, run, calls, view, proposed, checkpoint, client } = await pausedRun(t);
+  const runId = view().runId;
+  const result = await review({ approve: proposal => {
+    assert.equal(proposal.increaseMicros, 6000);
+    assert.equal(proposal.availableReservations, 2);
+    proposal.toMicros = 90000;
+    return true;
+  } });
+  assert.equal(result.status, "approved");
+  assert.equal(view().phase, "funded");
+  assert.equal(view().spend.limitMicros, 16000);
+  assert.equal(calls.length, 1);
+  assert.match(renderMissionDashboard(checkpoint), /Approved limit increases/);
+  await assert.rejects(run(config, { resume: true }), /mismatch/);
+  await assert.rejects(review({ approve: () => true }), /mismatch/);
+  const decisions = [];
+  const resumed = await run(proposed, { resume: true, approve: d => { decisions.push(d.phase); return true; } });
+  assert.equal(resumed.runId, runId);
+  assert.equal(resumed.status, "completed");
+  assert.deepEqual(decisions, ["plan", "delivery"]);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].agent, config.reviewer);
+  assert.equal(view().funding[0].spentMicros, 6000);
+  assert.equal((await missionUsage(client, proposed, { checkpoint })).totals.calls, 2);
+});
+
+test("decline, callback failure and cancellation preserve the current policy and release the lock", async t => {
+  const { review, checkpoint } = await pausedRun(t);
+  const before = readFileSync(checkpoint);
+  for (const answer of ["yes", false, null]) {
+    assert.equal((await review({ approve: () => answer })).status, "declined");
+  }
+  await assert.rejects(review({ approve: () => { throw Error("dialog closed"); } }), /dialog closed/);
+  const controller = new AbortController();
+  await assert.rejects(review({ signal: controller.signal, approve: () => {
+    controller.abort();
+    return true;
+  } }), /abort/i);
+  assert.deepEqual(readFileSync(checkpoint), before);
+  assert.equal((await review({ approve: () => true })).status, "approved");
+});
+
+test("review excludes other writers and refuses stale charges after approval", async t => {
+  const { review, run, opts, checkpoint } = await pausedRun(t);
+  const before = readFileSync(checkpoint);
+  await assert.rejects(review({ approve: async () => {
+    await assert.rejects(run(config, { resume: true }), { code: "EEXIST" });
+    opts.tokens++;
+    return true;
+  } }), /charges changed/);
+  assert.deepEqual(readFileSync(checkpoint), before);
+});
+
+test("refuses changed checkpoint during review", async t => {
+  const { review, checkpoint } = await pausedRun(t);
+  await assert.rejects(review({ approve: () => {
+    const state = JSON.parse(readFileSync(checkpoint));
+    state.monitor.phase = "interrupted";
+    writeFileSync(checkpoint, JSON.stringify(state));
+    return true;
+  } }), /checkpoint changed/);
+  assert.equal(JSON.parse(readFileSync(checkpoint)).monitor.phase, "interrupted");
+});
+
+test("rejects changes to the task, rates, reservation or schedule before remote reads", async t => {
+  const { review, proposed, audits } = await pausedRun(t);
+  const count = audits.length;
+  for (const next of [config, { ...proposed, schedule: "ready" }, { ...proposed, objective: "changed" },
+    { ...proposed, spend: { ...proposed.spend, reserveMicros: 1 } },
+    { ...proposed, spend: { ...proposed.spend, priceFile: { ...priceFile, currency: "INR" } } }]) {
+    await assert.rejects(review({}, next), /higher|only/);
+  }
+  assert.equal(audits.length, count);
+});
+
+test("missing audit evidence and non-budget phases cannot authorize funding", async t => {
+  const { review, opts } = await pausedRun(t);
+  opts.model = "unpriced";
+  await assert.rejects(review({ approve: () => true }), paused("incomplete_audit"));
+  const { run, client, checkpoint } = fixture(t);
+  await run();
+  const proposed = { ...config, spend: { ...spend, limitMicros: 20000 } };
+  await assert.rejects(reviewMissionFunding(client, config, proposed, { checkpoint }), /paused/);
+});
+
+test("successive approvals retain ordered history across resumes", async t => {
+  const { client, run, checkpoint, calls, view } = fixture(t, { tokens: 3000 });
+  let current = { ...fixed, concurrency: 1, spend };
+  for (const limitMicros of [16000, 50000]) {
+    await assert.rejects(run(current, { resume: current.spend !== spend }), MissionBudgetError);
+    const next = { ...current, spend: { ...spend, limitMicros } };
+    await reviewMissionFunding(client, current, next, { checkpoint, approve: () => true });
+    current = next;
+  }
+  assert.equal((await run(current, { resume: true })).status, "completed");
+  assert.equal(calls.length, 6);
+  assert.deepEqual(view().funding.map(e => e.toMicros), [16000, 50000]);
+  const state = JSON.parse(readFileSync(checkpoint));
+  state.funding[0].approvedAt = "<script>";
+  writeFileSync(checkpoint, JSON.stringify(state));
+  assert.throws(view, /invalid mission funding history/);
+});
+
+test("funding CLI preview uses only scoped GETs and apply requires a terminal", async t => {
+  const { client, run, checkpoint, calls } = fixture(t, { tokens: 3000 });
+  const reads = [];
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, client.baseUrl);
+    reads.push([req.method, url.pathname]);
+    const value = url.pathname === "/v1/audit"
+      ? await client.evidence.audit({ sessionId: url.searchParams.get("session_id") })
+      : await client.sessions.get(url.pathname.split("/").pop());
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(value));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  client.baseUrl = "http://127.0.0.1:" + server.address().port;
+  await assert.rejects(run(), paused("insufficient_reserve"));
+  const before = readFileSync(checkpoint);
+  const current = checkpoint + ".json", higher = checkpoint + ".higher.json";
+  writeFileSync(current, JSON.stringify(config));
+  writeFileSync(higher, JSON.stringify({ ...config, spend: { ...spend, limitMicros: 16000 } }));
+  const cli = fileURLToPath(new URL("../examples/mission-funding.mjs", import.meta.url));
+  const invoke = command => promisify(execFile)(process.execPath, [cli, command, current, higher, checkpoint],
+    { env: { ...process.env, FABRIC_AGENT_URL: client.baseUrl, FABRIC_AGENT_TOKEN: "mock" } });
+  const { stdout } = await invoke("preview");
+  assert.equal(JSON.parse(stdout).minimumMicros, 11000);
+  await assert.rejects(invoke("apply"), /Interactive approval required/);
+  assert.equal(reads.length, 2);
+  assert.match(reads[0][1], /^\/v1\/sessions\//);
+  assert.equal(reads[1][1], "/v1/audit");
+  assert.ok(reads.every(([method]) => method === "GET"));
+  assert.deepEqual(readFileSync(checkpoint), before);
+  assert.equal(calls.length, 1);
 });

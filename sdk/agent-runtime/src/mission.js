@@ -2,6 +2,7 @@
 import { capacityReport, policies, scheduleMission } from "./mission-schedule.js";
 import { collectMissionUsage, inputDigest } from "./mission-usage.js";
 import { missionBudget, MissionBudgetError, validateSpend } from "./mission-budget.js";
+import { reviewFunding } from "./mission-funding.js";
 import { monitorMission } from "./mission-monitor.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -145,6 +146,29 @@ function openCheckpoint(path, resume, fingerprint, cap) {
     keys.add(job.id);
   }
   return state;
+}
+
+export async function reviewMissionFunding(client, current, proposed, { checkpoint, approve, signal }) {
+  signal?.throwIfAborted();
+  const config = configure(current);
+  const next = configure(proposed);
+  check(typeof checkpoint === "string" && checkpoint.trim() && typeof client.baseUrl === "string" && client.baseUrl &&
+    (approve === undefined || typeof approve === "function"), "invalid mission funding options");
+  check(config.spend && next.spend && next.spend.limitMicros > config.spend.limitMicros,
+    "expected a higher mission spending limit");
+  const expected = structuredClone(config);
+  expected.spend.limitMicros = next.spend.limitMicros;
+  check(isDeepStrictEqual(next, expected) && digest(next) === digest(expected),
+    "only spend.limitMicros may change");
+  const path = resolve(checkpoint);
+  const release = approve ? lock(path) : null;
+  try {
+    const state = openCheckpoint(path, true, digest([client.baseUrl, config]), config.maxSessions);
+    return await reviewFunding(client, state, path, config, next.spend.limitMicros,
+      digest([client.baseUrl, next]), approve, signal);
+  } finally {
+    release?.();
+  }
 }
 
 export async function missionUsage(client, source, settings) {

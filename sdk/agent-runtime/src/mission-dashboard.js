@@ -5,6 +5,7 @@ const labels = {
   planning: "Preparing plan", plan_review: "Awaiting plan approval", running: "In progress",
   delivery_review: "Awaiting delivery approval", completed: "Completed", needs_review: "Needs review",
   declined: "Declined", interrupted: "Interrupted", budget_paused: "Paused by spending policy",
+  funded: "Limit approved · awaiting resume",
 };
 
 const style = `
@@ -94,6 +95,10 @@ export function dashboardPage(view, mode) {
   ${spend ? `<section class="metric"><h2>Mission spending · ${spend.currency}</h2>
     <p>${money(spend.spentMicros)} recorded of ${money(spend.limitMicros)} · ${money(spend.reservedMicros)} reserved</p>
     <small>${spend.reason ? spend.reason.replaceAll("_", " ") : "Estimated from session audits"}</small></section>` : ""}
+  ${view.funding?.length ? `<details><summary>Approved limit increases (${view.funding.length})</summary>
+  <div class="scroll"><table><thead><tr><th>Approved</th><th>Previous</th><th>New limit</th><th>Recorded cost</th><th>Sessions</th></tr></thead>
+  <tbody>${view.funding.map(f => `<tr><td>${f.approvedAt}</td><td>${money(f.fromMicros)}</td><td>${money(f.toMicros)}</td>
+    <td>${money(f.spentMicros)}</td><td>${f.sessions}</td></tr>`).join("")}</tbody></table></div></details>` : ""}
   <h2>Task dependencies</h2>
   <p class="sub">Schedule · ${view.schedule}. Reviewer · ${view.reviewer}. Only tasks listed under “Reads from” share their answers.</p>
   ${layers.map(layer => `<section class="stage"><p>Stage ${layer}</p>
