@@ -158,3 +158,39 @@ test("a wrong session identity cannot release dependent steps", async t => {
   await assert.rejects(run({ steps: [step("a"), step("b", "b", { needs: ["a"] })] }), /identity/);
   assert.equal(calls.length, 1);
 });
+
+test("verified admission retries lost responses with stable identity and binds pins to resume", async t => {
+  const { client, run } = fixture(t);
+  const digests = { first: "a".repeat(64), next: "b".repeat(64) };
+  const steps = [step("first"), step("next", "next", { needs: ["first"], collect: ["first"] })];
+  const requests = [];
+  const create = client.sessions.create;
+  client.sessions.create = () => assert.fail("unexpected unverified start");
+  client.sessions.createVerified = async (request, pin) => {
+    requests.push([request, pin]);
+    if (requests.length === 1) throw new Error("response lost");
+    return { ...await create(request), agent_version: pin.slice(0, 12) };
+  };
+  await assert.rejects(run({ steps, digests }), /response lost/);
+  for (const changed of [{ steps }, { steps, digests: { ...digests, first: "c".repeat(64) } }]) {
+    await assert.rejects(run(changed, { resume: true }), /checkpoint does not match/);
+  }
+  const result = await run({ steps, digests: { next: digests.next, first: digests.first } }, { resume: true });
+  assert.deepEqual(requests[0], requests[1]);
+  assert.deepEqual(requests.map(pair => pair[1]), [digests.first, digests.first, digests.next]);
+  assert.deepEqual(requests[2][0].input.results, { first: "ok" });
+  assert.equal(result.jobs[1].status, "completed");
+});
+
+test("wrong version on reconnect keeps downstream tasks queued", async t => {
+  const { client, run, calls, checkpoint } = fixture(t, async () => { throw new Error("detached"); });
+  const plan = { steps: [step("a"), step("b", "a", { needs: ["a"] })], digests: { a: "a".repeat(64) } };
+  client.sessions.createVerified = async request =>
+    ({ ...await client.sessions.create(request), agent_version: "a".repeat(12) });
+  await assert.rejects(run(plan), /detached/);
+  const get = client.sessions.get;
+  client.sessions.get = async id => ({ ...await get(id), agent_version: "b".repeat(12) });
+  await assert.rejects(run(plan, { resume: true }), /unexpected deployment/);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(workflowStatus(checkpoint).jobs.map(job => job.status), ["running", "queued"]);
+});

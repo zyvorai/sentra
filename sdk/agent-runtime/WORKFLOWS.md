@@ -39,11 +39,53 @@ live activity in Sentra. A completed session means the agent returned a result.
 Use an agent that signals failure for a failing test suite if you want that
 outcome to block downstream work.
 
+## Check deployments and pin a run
+
+Run `fabric-agent workflow preflight plan.json` before launching an expensive graph.
+It reads each distinct deployment once, with up to four concurrent reads. It creates
+no sessions or checkpoints. Exit code 0 means these checks passed, 2 means a
+deployment or step needs attention, and 1 indicates a command or plan error.
+
+The report lists affected steps in plan order. Each entry in `blocked` traces the
+problem to its root step IDs, including dependencies used only for ordering.
+For example, if two reviews depend on a missing reader, the final report lists
+that reader step once. The report includes agent names and step IDs. It omits
+inputs, user IDs, manifest contents and server error bodies.
+
+Preflight checks deployment identity, optional digest pins, and configured
+capacity. It conservatively flags steps missing an explicit user ID for a
+per-user home, even if the token might supply one. Capacity warnings compare
+the configured limit with an upper bound from the number of steps and local
+concurrency limits. Dependencies can reduce actual demand. Preflight does
+not reserve slots or check warm pools, permissions to launch, or quota.
+
+A successful report contains a candidate `digests` map. Compare it with your
+approved release before adding it to the plan. The SDK supports the same checks.
+
+```js
+import { preflightWorkflow, runWorkflow } from "@zyvor/sentra-agent/workflow";
+
+const pinned = { ...plan, digests: approvedDigests };
+const report = await preflightWorkflow(client, pinned);
+if (report.ready) {
+  await runWorkflow(client, pinned, { checkpoint: "review-run/state.json" });
+}
+```
+
+Preflight is optional. The runner enforces pins independently at each new
+start through `POST /v1/sessions/verified`. A changed deployment (HTTP 412)
+or unsupported endpoint stops the runner without falling back. Already
+admitted sessions may continue. Resume with the same pins and checkpoint
+after resolving the incident. Reconnection checks the recorded session
+identity and its 12-character version. Only admission checks the full digest.
+Completed steps still reuse local results.
+
 ## Scheduling and input contract
 
 | Field | Behavior |
 | --- | --- |
 | concurrency | Maximum active steps in this run, 1–64, default 4 |
+| digests | Optional map of every agent name to its 64-character lowercase SHA-256 deployment digest |
 | agentLimits | Optional cap per named agent within this run, 1–64 |
 | steps | 1–256 entries, each with a unique ID and an agent |
 | id | 1–64 ASCII letters, digits, underscores or hyphens |
@@ -88,12 +130,12 @@ If an acknowledgement was lost and the session may have been deleted,
 check runtime records before resuming. A missing known session or missing
 terminal event stops the runner. It never silently substitutes an empty
 result. A new checkpoint starts an independent run and can repeat work.
-Pending steps use the deployment live at admission time.
+Unpinned pending steps use the deployment live at admission time.
 
 Keep the checkpoint on a trusted local disk in a private directory. It
 contains plaintext agent outputs. The runner writes a private temporary
 file, syncs it, then renames it into place. The fingerprint checks the
-endpoint and serialized plan, including object key order. It does not
+endpoint and serialized plan, including object key order except within the digest map. It does not
 authenticate the file. Never load an untrusted checkpoint. Each transition
 rewrites the snapshot, so return small results or artifact references.
 

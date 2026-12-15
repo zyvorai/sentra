@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+export { preflightWorkflow } from "./workflow-preflight.js";
 import { randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { resolve } from "node:path";
@@ -48,7 +49,7 @@ function requestFor(step, jobs, runId) {
   return request;
 }
 
-async function execute(client, step, job, jobs, runId, persist, signal) {
+async function execute(client, step, job, jobs, runId, persist, signal, pin) {
   const request = requestFor(step, jobs, runId);
   signal.throwIfAborted();
   // Persist intent before POST. On a lost response the runtime can return
@@ -59,7 +60,10 @@ async function execute(client, step, job, jobs, runId, persist, signal) {
   }
   const session = job.sessionId
     ? await client.sessions.get(job.sessionId)
-    : await client.sessions.create(request);
+    : pin ? await client.sessions.createVerified(request, pin) : await client.sessions.create(request);
+  if (pin && session.agent_version !== pin.slice(0, 12)) {
+    throw new Error("unexpected deployment for step " + step.id);
+  }
   if (!session.id || session.agent !== step.agent || session.request_id !== request.request_id ||
       (job.sessionId && session.id !== job.sessionId)) {
     throw new Error("unexpected session identity for step " + step.id);
@@ -126,7 +130,8 @@ async function schedule(client, plan, state, persist, signal) {
         const busy = [...active.keys()].filter(item => item.agent === step.agent).length;
         if (Object.hasOwn(plan.agentLimits, step.agent) && busy >= plan.agentLimits[step.agent]) continue;
         queue.splice(queue.indexOf(step), 1);
-        const work = execute(client, step, job, jobs, state.runId, persist, controller.signal)
+        const work = execute(client, step, job, jobs, state.runId, persist, controller.signal,
+          plan.digests?.[step.agent])
           .catch(error => controller.abort(error))
           .finally(() => active.delete(step));
         active.set(step, work);

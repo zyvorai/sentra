@@ -27,10 +27,19 @@ async function setup(t, mode) {
       return;
     }
     requests.push(req.method + " " + req.url);
-    if (req.method === "POST" && req.url === "/v1/sessions") {
+    if (req.method === "GET" && req.url.startsWith("/v1/agents/")) {
+      return json({ name: req.url.split("/").at(-1), digest_sha256: "a".repeat(64),
+        version: "a".repeat(12), manifest: { secret: "private-setting" } });
+    }
+    const verified = req.url === "/v1/sessions/verified";
+    if (req.method === "POST" && (verified || req.url === "/v1/sessions")) {
       let body = "";
       for await (const chunk of req) body += chunk;
-      const request = JSON.parse(body);
+      const envelope = JSON.parse(body);
+      if (verified && (mode === "changed" || envelope.expected_digest_sha256 !== "a".repeat(64))) {
+        return res.writeHead(412).end();
+      }
+      const request = verified ? { ...envelope.request, agent_version: "a".repeat(12) } : envelope;
       const existing = sessions.get(request.request_id);
       if (existing) return json(existing);
       const session = { ...request, id: String(sessions.size + 1) };
@@ -122,4 +131,34 @@ test("terminal failures yield exit 2 and skip children", async t => {
   assert.equal(result.code, 2, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).jobs.map(job => job.status), ["failed", "skipped"]);
   assert.equal(sessions.size, 1);
+});
+
+test("CLI preflight emits a reviewable digest map and pinned runs use only verified POSTs", async t => {
+  const { cwd, run, requests } = await setup(t);
+  const check = await run("preflight", "plan.json");
+  assert.equal(check.code, 0, check.stderr);
+  assert.doesNotMatch(check.stdout, /private-setting|sensitive-input|local-fixture/);
+  assert.deepEqual(requests.slice().sort(), ["GET /v1/agents/reader", "GET /v1/agents/writer"]);
+  const file = join(cwd, "plan.json");
+  const plan = JSON.parse(await readFile(file, "utf8"));
+  plan.digests = JSON.parse(check.stdout).digests;
+  await writeFile(file, JSON.stringify(plan));
+  const result = await run("run", "plan.json", "state.json");
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(requests.filter(r => r.startsWith("POST")), Array(2).fill("POST /v1/sessions/verified"));
+  plan.digests.reader = "b".repeat(64);
+  await writeFile(file, JSON.stringify(plan));
+  const changed = await run("preflight", "plan.json");
+  assert.equal(changed.code, 2);
+  assert.equal(JSON.parse(changed.stdout).blocked.length, 2);
+});
+
+test("drift at admission never falls back to a normal start", async t => {
+  const { cwd, run, requests } = await setup(t, "changed");
+  const file = join(cwd, "plan.json");
+  const plan = JSON.parse(await readFile(file, "utf8"));
+  plan.digests = { reader: "a".repeat(64), writer: "a".repeat(64) };
+  await writeFile(file, JSON.stringify(plan));
+  assert.equal((await run("run", "plan.json", "state.json")).code, 1);
+  assert.deepEqual(requests, ["POST /v1/sessions/verified"]);
 });
