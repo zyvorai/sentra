@@ -164,3 +164,9 @@ ${cards}
 <footer>Brief SHA-256 · ${report.pinned ? "Matched supplied digest" : "Local checksum only"}
 <code>${report.digest}</code></footer></main></body></html>\n`;
 }
+
+/** Check the full schema and canonical checksum without requesting source documents. */
+export function checkedBriefDigest(bundle) {
+  checked(bundle);
+  return bundle.digest;
+}
