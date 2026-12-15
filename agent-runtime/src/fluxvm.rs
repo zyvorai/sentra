@@ -646,6 +646,34 @@ impl FluxVm {
         bail!("FluxVM delete failed: {status}")
     }
 
+    /// Delete the snapshot whose metadata file is `path` and its `.mem`, `.vmstate`, `.rootfs` and `.disks` siblings
+    /// (`POST /v1/snapshots/delete`). FluxVM writes them as its own user, so the runtime cannot remove them itself.
+    /// `Ok(true)` when something was removed, `Ok(false)` when the snapshot was already gone. A FluxVM that predates the
+    /// route answers 404/405 with no `snapshot not found` message, which is an error here, never silently "done".
+    pub async fn delete_snapshot(&self, path: &std::path::Path) -> Result<bool> {
+        let response = self
+            .auth(self.http.post(self.url("/v1/snapshots/delete")?))
+            .json(&json!({ "path": path }))
+            .send()
+            .await?;
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        if status.is_success() {
+            return Ok(true);
+        }
+        let message = serde_json::from_str::<Value>(&body)
+            .ok()
+            .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_string))
+            .unwrap_or_default();
+        if status == reqwest::StatusCode::NOT_FOUND && message == "snapshot not found" {
+            return Ok(false);
+        }
+        if matches!(status.as_u16(), 404 | 405) {
+            bail!("FluxVM does not support snapshot delete (upgrade FluxVM): {status}");
+        }
+        bail!("FluxVM snapshot delete failed: {status}: {message}")
+    }
+
     /// Replace the sandbox's L4 network policy (`POST /v1/vms/{id}/network/policy`).
     pub async fn set_network_policy(&self, id: Uuid, policy: &Value) -> Result<()> {
         let response = self
@@ -748,6 +776,48 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         (FluxVm::new(&format!("http://{addr}"), None).unwrap(), seen)
+    }
+
+    async fn serve_snapshot_delete(status: u16, body: Value) -> FluxVm {
+        let app = axum::Router::new().route(
+            "/v1/snapshots/delete",
+            axum::routing::post(move || {
+                let body = body.clone();
+                async move {
+                    (
+                        axum::http::StatusCode::from_u16(status).unwrap(),
+                        axum::Json(body),
+                    )
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        FluxVm::new(&format!("http://{addr}"), None).unwrap()
+    }
+
+    #[tokio::test]
+    async fn delete_snapshot_tells_removed_from_gone_from_unsupported_from_refused() {
+        let path = std::path::Path::new("/var/lib/fluxvm/agent-snapshots/a.snapshot");
+        let ok = serve_snapshot_delete(200, json!({"ok": true, "removed": ["a.snapshot"]})).await;
+        assert!(ok.delete_snapshot(path).await.unwrap());
+        let gone = serve_snapshot_delete(
+            404,
+            json!({"error": "snapshot not found", "code": "NOT_FOUND"}),
+        )
+        .await;
+        assert!(!gone.delete_snapshot(path).await.unwrap());
+        let old = serve_snapshot_delete(404, json!({})).await;
+        let error = old.delete_snapshot(path).await.unwrap_err().to_string();
+        assert!(error.contains("upgrade FluxVM"), "{error}");
+        let refused = serve_snapshot_delete(
+            400,
+            json!({"error": "outside the configured snapshot_roots"}),
+        )
+        .await;
+        let error = refused.delete_snapshot(path).await.unwrap_err().to_string();
+        assert!(error.contains("snapshot_roots"), "{error}");
     }
 
     #[tokio::test]
