@@ -1,0 +1,12 @@
+{
+  "objective": "Draft a migration readiness memo for 12 Linux VMs. The outage window is 90 minutes. Storage throughput has not been measured. Identify missing evidence and rollback triggers.",
+  "planner": "mission-planner",
+  "reviewer": "mission-reviewer",
+  "workers": [
+    { "agent": "mission-worker", "capabilities": ["risk", "planning", "synthesis"], "slots": 2 }
+  ],
+  "maxTasks": 4,
+  "concurrency": 2,
+  "maxRevisions": 1,
+  "maxSessions": 17
+}
