@@ -2019,7 +2019,7 @@ async fn hibernate_session_inner(state: &AppState, id: Uuid) -> ApiResult<Sessio
                 status: StatusCode::INTERNAL_SERVER_ERROR,
                 message: hibernate_hint(&e.to_string()),
             })?;
-        let snapshot = state.config.snapshot_dir.join(format!("{id}.snapshot"));
+        let snapshot = crate::snapshots::snapshot_path(&state.config.snapshot_dir, id);
         let snapshot_string = snapshot.to_string_lossy().into_owned();
         state
             .fluxvm
@@ -2114,6 +2114,7 @@ async fn delete_session(
         .delete(session.sandbox_id)
         .await
         .map_err(ApiError::bad_gateway)?;
+    crate::snapshots::remove_session_snapshot(&state, id).await;
     state
         .store
         .append_event(id, "session.deleted", json!({}))
@@ -2427,6 +2428,7 @@ pub async fn expiry_loop(state: Arc<AppState>) {
                 );
                 continue;
             }
+            crate::snapshots::remove_session_snapshot(&state, session.id).await;
             if let Err(error) = state
                 .store
                 .append_event(
@@ -2460,6 +2462,7 @@ async fn try_release_sandbox(state: &AppState, session: &SessionRecord) -> Resul
         return Ok(());
     }
     state.fluxvm.delete(session.sandbox_id).await?;
+    crate::snapshots::remove_session_snapshot(state, session.id).await;
     state
         .store
         .update_session(session.id, |s| s.sandbox_released = true)

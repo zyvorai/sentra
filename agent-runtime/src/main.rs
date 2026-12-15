@@ -55,6 +55,7 @@ async fn main() -> Result<()> {
     tokio::spawn(app::auto_hibernate_loop(state.clone()));
     tokio::spawn(app::expiry_loop(state.clone()));
     tokio::spawn(app::terminal_cleanup_loop(state.clone()));
+    tokio::spawn(sentra_agent_runtime::snapshots::sweep_loop(state.clone()));
     tokio::spawn(sentra_agent_runtime::schedules::schedule_loop(
         state.clone(),
     ));

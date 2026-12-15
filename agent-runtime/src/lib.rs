@@ -82,6 +82,7 @@ pub mod scoreboard;
 pub mod sentinel;
 pub mod shadow;
 pub mod skills;
+pub mod snapshots;
 pub mod store;
 pub mod suggestions;
 #[cfg(test)]
