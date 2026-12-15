@@ -205,3 +205,38 @@ export interface MissionSnapshot {
 }
 export declare function missionSnapshot(checkpoint: string): MissionSnapshot;
 export declare function renderMissionDashboard(checkpoint: string): string;
+
+export type MissionUsageRole = "planner" | "worker" | "reviewer";
+export interface MissionUsageGroup {
+  sessions: number;
+  partial: boolean;
+  usage: BriefUsageCounters;
+}
+export interface MissionUsageReport extends Pick<BriefUsageReport,
+  "runId" | "currency" | "partial" | "totals" | "models" | "budget"> {
+  settled: boolean;
+  initial: BriefUsageCounters;
+  revisions: BriefUsageCounters;
+  retries: BriefUsageCounters;
+  tasks: Array<MissionUsageGroup & { taskId: string }>;
+  deployments: Array<MissionUsageGroup & { agent: string }>;
+  roles: Array<{ role: MissionUsageRole; usage: BriefUsageCounters }>;
+  sessions: Array<{
+    role: MissionUsageRole;
+    sessionId?: string;
+    taskId: string | null;
+    agent: string;
+    round: number;
+    attempt: number;
+    category: "initial" | "revision" | "retry";
+    status?: string;
+    usage: BriefUsageCounters;
+    issues: Array<BriefUsageReport["sessions"][number]["issues"][number] | "legacy_input_unverified">;
+  }>;
+}
+export declare function missionUsage(client: Fabric, config: Mission, settings: {
+  checkpoint: string;
+  priceFile?: { currency?: string; prices?: Record<string, { input_per_mtok: number; output_per_mtok: number }> };
+  budget?: number;
+  signal?: AbortSignal;
+}): Promise<MissionUsageReport>;

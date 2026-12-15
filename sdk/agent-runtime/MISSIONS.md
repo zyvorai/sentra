@@ -249,3 +249,48 @@ Check the timestamp if a writer stops unexpectedly. Remote work can continue.
 Resuming a mission rebuilds its task view as results replay and keeps existing
 session records. Older checkpoints gain monitoring on resume. Inspection
 alone never upgrades a checkpoint.
+
+## Attribute model usage and check a budget
+
+Use the same configuration, runtime URL and credentials as the mission.
+Copy examples/mission-prices.json and replace the illustrative model ID
+and rates with your own prices per million input and output tokens.
+Run the following from sdk/agent-runtime.
+
+```sh
+node examples/mission-usage.mjs examples/mission.json "$HOME/readiness.json" "$HOME/prices.json" 2.50
+```
+
+The last two arguments are optional. Without a price file you still get
+token counts, but calls without a price make the cost estimate partial.
+The budget is in the price file's currency. This check reads a snapshot
+of recorded activity. It cannot stop a running mission or enforce spending.
+
+| Exit | Meaning |
+| ---: | --- |
+| 0 | Complete report, below budget if supplied |
+| 2 | Invalid inputs, failed verification or runtime error |
+| 3 | Known cost reached or exceeded the budget, even with partial data |
+| 4 | Incomplete report with no confirmed budget breach |
+
+For Node integrations import `missionUsage` from `@zyvor/sentra-agent/workflow`
+and call `await missionUsage(client, config, { checkpoint, priceFile, budget })`
+with the parsed price file. The report groups recorded model activity by
+deployment, task, role, model and session. The planner has no task ID.
+The initial, revisions and retries counters partition total usage. A retry
+during a revision belongs only to retries. Group totals describe different
+views of the same calls and should never be added together.
+
+The SDK reads session metadata and up to 500 recent audit events per
+confirmed session. It checks session identity and the runtime's audit chain
+flag. An unverified chain or mismatched session aborts the report. A full
+window, missing audit or token data, unknown price, unconfirmed start,
+active session or unsettled checkpoint makes the estimate partial. Older
+checkpoints may lack an order-independent input digest. If their original
+hash cannot be matched, the session is marked legacy_input_unverified.
+A partial estimate never reports remaining funds. Inspect the session
+issues and settled flag before relying on a total.
+
+Known cost covers priced model calls with token data. It excludes hosting
+and other fees. Reports omit prompts, responses, credentials and raw audit
+payloads. Keep task, model, deployment and session identifiers private.
