@@ -118,6 +118,7 @@ export function capacityReport(plan, config) {
       parallelReservations: Math.min(config.concurrency, Math.floor(plan.spend.limitMicros / plan.spend.reserveMicros)),
       fullPlanFitsAtReserve: Math.floor(plan.spend.limitMicros / plan.spend.reserveMicros) >= plan.maximum,
     } }),
+    ...(plan.handoffs && { handoffs: plan.handoffs }),
     selected: config.schedule ?? "layered", concurrency: config.concurrency, maximum: plan.maximum,
     criticalPath: path, criticalDuration: root.rank, workers,
     lowerBound: Math.max(root.rank, Math.ceil(total / config.concurrency), ...workers.map(w => w.lowerBound)),

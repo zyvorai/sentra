@@ -389,3 +389,65 @@ options that displays the proposed total and returns literal true only
 after an operator confirms. The callback receives a copy of the proposal.
 Declines, cancellation and stale reviews leave the configuration binding
 unchanged. Reopen a live dashboard after a pause to restart refresh.
+
+## Review answers before sharing them with another task
+
+Use the optional `handoffs` list to control which capabilities can share
+answers. Inspect the included migration example offline before starting it.
+
+```sh
+node examples/mission.mjs preview examples/mission-handoffs.json
+node examples/mission.mjs analyze examples/mission-handoffs.json
+```
+
+A risk assessment feeds an internal summary. The customer update reads only
+the summary, which could still contain the original findings. These rules
+require an operator to review the summary before it reaches the update task.
+
+```json
+{
+  "handoffs": [
+    { "from": "risk", "to": "planning", "action": "allow" },
+    { "from": "planning", "to": "synthesis", "action": "allow" },
+    { "from": "risk", "to": "synthesis", "action": "review" }
+  ]
+}
+```
+
+| Setting | Effect |
+| --- | --- |
+| Field omitted | Existing missions continue to share answers through collect. |
+| Empty list | Tasks may wait for dependencies but cannot collect answers. |
+| allow | Permit this source and destination capability pair. |
+| review | Require explicit approval before releasing inputs to the destination worker and its reviewer. |
+| Pair omitted from a configured list | Reject the plan before any worker starts, including for indirect sources. |
+
+List each pair once, including any transfers between tasks with the same
+capability. Only collect carries source information. An ordering dependency
+in needs alone does not. The SDK follows every collected input through the
+graph, even when an intermediate answer appears to omit the original text.
+A dynamic planner cannot set these rules. Its planning session can still
+incur charges before the SDK checks the proposed graph.
+
+Preview and analysis list each destination's possible source task IDs in
+`origins` and the subset requiring approval in `review`. The dashboard
+links these IDs without exposing answers. The interactive CLI displays
+the direct answers, destination instruction, worker and reviewer. Treat
+this text as untrusted and keep the terminal private.
+
+For Node integrations, supply `approveHandoff(request)` in the runMission
+options whenever a rule specifies review. The callback receives a copy of
+the direct answers in `request.dependencies`. Show them to the operator
+alongside the destination and source IDs. Only literal true permits sharing.
+The SDK serializes these prompts across parallel branches. One decision
+covers the destination task's reviews, revisions and retries in this run.
+
+Declining marks that task withheld. Its descendants are blocked, independent
+work continues and the final status is needs_review. Callback errors or
+cancellation interrupt the mission. Resume requires unchanged rules and
+asks again. A later refusal cannot retract inputs already sent to a prior
+session. Plan and delivery approvals still apply.
+
+These controls cover collected task answers. Every task still receives
+the shared objective. The normal reviewer sees worker candidates. Use
+separate runtime permissions for tools, shared storage and external access.

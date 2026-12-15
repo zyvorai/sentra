@@ -3,6 +3,7 @@ import { capacityReport, policies, scheduleMission } from "./mission-schedule.js
 import { collectMissionUsage, inputDigest } from "./mission-usage.js";
 import { missionBudget, MissionBudgetError, validateSpend } from "./mission-budget.js";
 import { reviewFunding } from "./mission-funding.js";
+import { handoffGate, planHandoffs, validateHandoffs } from "./mission-handoffs.js";
 import { monitorMission } from "./mission-monitor.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -42,7 +43,7 @@ function sessionsPerTask(config) {
 function configure(source) {
   const config = structuredClone(source);
   fields(config, ["objective", "planner", "reviewer", "workers", "maxTasks", "maxSessions",
-    "maxRevisions", "concurrency", "user_id", "tasks", "schedule", "durations", "maxRetries", "failurePolicy", "spend"]);
+    "maxRevisions", "concurrency", "user_id", "tasks", "schedule", "durations", "maxRetries", "failurePolicy", "spend", "handoffs"]);
   const { planner, reviewer, workers, tasks } = config;
   text(config.objective, 4000);
   name(reviewer);
@@ -61,6 +62,7 @@ function configure(source) {
     worker.slots = integer(worker.slots === undefined ? 1 : worker.slots, 1, 16);
   }
   // Leave omitted options absent so older checkpoint fingerprints still match.
+  validateHandoffs(config.handoffs, workers);
   if (config.spend !== undefined) validateSpend(config.spend);
   if (config.maxRetries !== undefined) integer(config.maxRetries, 0, 3);
   if (config.failurePolicy !== undefined) {
@@ -102,12 +104,14 @@ function route(config, tasks) {
     return { id, agent: chosen.agent, input: { capability, instruction }, needs, collect, priority };
   });
   const { layers } = compile({ steps, concurrency: config.concurrency });
+  const routed = steps.map(({ input, ...step }) => ({ ...step, ...input }));
   return { maximum, layers,
+    ...(config.handoffs !== undefined && { handoffs: planHandoffs(config.handoffs, routed, layers) }),
     ...(config.spend && { spend: { limitMicros: config.spend.limitMicros,
       reserveMicros: config.spend.reserveMicros, currency: config.spend.priceFile.currency } }),
     schedule: config.schedule ?? "layered",
     maxRetries: config.maxRetries ?? 0, failurePolicy: config.failurePolicy ?? "stop",
-    tasks: steps.map(({ input, ...step }) => ({ ...step, ...input })) };
+    tasks: routed };
 }
 
 /** Preview fixed tasks or a candidate planner response without starting any sessions. */
@@ -264,7 +268,7 @@ function dispatcher(client, config, state, path, signal, emit, admit) {
   };
 }
 
-async function executeTask(task, config, results, dispatch, emit) {
+async function executeTask(task, config, results, dispatch, emit, gate) {
   const { id, agent, capability, instruction } = task;
   const blockedBy = task.needs.filter(key => results.get(key).status !== "accepted");
   if (blockedBy.length) {
@@ -272,6 +276,10 @@ async function executeTask(task, config, results, dispatch, emit) {
     return { id, status: "blocked", blockedBy };
   }
   const dependencies = Object.fromEntries(task.collect.map(key => [key, results.get(key).value]));
+  if (gate && !await gate(task, dependencies)) {
+    emit({ event: "withheld", taskId: id });
+    return { id, status: "withheld" };
+  }
   const base = { objective: config.objective, taskId: id, instruction, capability, dependencies };
   let revision;
   for (let round = 0; round <= config.maxRevisions; round++) {
@@ -294,8 +302,11 @@ async function executeTask(task, config, results, dispatch, emit) {
   }
 }
 
-export async function runMission(client, source, { checkpoint, resume = false, approve, onProgress, signal }) {
+export async function runMission(client, source, { checkpoint, resume = false, approve, approveHandoff, onProgress, signal }) {
   const config = configure(source);
+  if (config.handoffs?.some(rule => rule.action === "review")) {
+    check(typeof approveHandoff === "function", "expected a handoff approval callback");
+  }
   check(typeof approve === "function" && (onProgress === undefined || typeof onProgress === "function"),
     "expected a decision callback and optional progress listener");
   check(typeof resume === "boolean" && typeof checkpoint === "string" && checkpoint.trim() &&
@@ -340,10 +351,12 @@ export async function runMission(client, source, { checkpoint, resume = false, a
       return finish("declined");
     }
     monitor.phase("running");
+    const gate = plan.handoffs?.some(item => item.review.length)
+      ? handoffGate(plan, config, state.runId, approveHandoff, emit, controller.signal) : null;
     const results = new Map();
     const run = async task => {
       try {
-        results.set(task.id, await executeTask(task, config, results, dispatch, emit));
+        results.set(task.id, await executeTask(task, config, results, dispatch, emit, gate));
       } catch (error) {
         if (!(error instanceof TerminalFailure)) throw error;
         const { role, reason, round, attempt } = error;

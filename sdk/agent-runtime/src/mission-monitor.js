@@ -5,7 +5,7 @@ import { readState, save } from "./workflow-store.js";
 
 const phases = ["planning", "plan_review", "running", "delivery_review", "completed",
   "needs_review", "declined", "interrupted", "budget_paused", "funded"];
-const states = ["queued", "working", "reviewing", "revising", "retrying", "failed", "accepted", "rejected", "blocked"];
+const states = ["queued", "awaiting_handoff", "withheld", "working", "reviewing", "revising", "retrying", "failed", "accepted", "rejected", "blocked"];
 const identifier = /^[a-zA-Z0-9_-]{1,64}$/;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
@@ -25,9 +25,11 @@ export function monitorMission(state, path, config) {
   return {
     plan(plan) {
       view.maximum = plan.maximum;
+      const flows = new Map(plan.handoffs?.map(flow => [flow.taskId, flow]));
       view.tasks = plan.tasks.map(({ id, agent, capability, needs, collect }) => ({
         id, agent, capability, needs, collect, layer: plan.layers.findIndex(layer => layer.includes(id)) + 1,
         status: "queued", rounds: 0,
+        ...(flows.has(id) && { origins: flows.get(id).origins, review: flows.get(id).review }),
       }));
       view.phase = "plan_review";
       persist();
@@ -101,6 +103,7 @@ export function missionSnapshot(checkpoint) {
     return {
       id: valid(task.id), agent: valid(task.agent), capability: valid(task.capability),
       layer: number(task.layer, 1, 32), needs: links(task.needs), collect: links(task.collect),
+      ...(task.origins !== undefined && { origins: links(task.origins), review: links(task.review) }),
       rounds: number(task.rounds, 0, 4), status: task.status, blockedBy: [],
     };
   });
@@ -109,7 +112,11 @@ export function missionSnapshot(checkpoint) {
   for (const task of tasks) {
     requireValue(task.needs.every(id => byId.get(id)?.layer < task.layer));
     requireValue(task.collect.every(id => task.needs.includes(id)));
-    task.blockedBy = task.needs.filter(id => ["rejected", "failed", "blocked"].includes(byId.get(id).status));
+    if (task.origins) {
+      requireValue(task.origins.every(id => byId.get(id)?.layer < task.layer));
+      requireValue(task.review.every(id => task.origins.includes(id)));
+    }
+    task.blockedBy = task.needs.filter(id => ["rejected", "failed", "blocked", "withheld"].includes(byId.get(id).status));
   }
   const sessions = state.jobs.map(job => {
     const [role, taskId, round, attempt = "0"] = valid(job.id, /^(?:planner::0|(?:worker|reviewer):[a-zA-Z0-9_-]{1,64}:[0-3](?::[1-3])?)$/).split(":");

@@ -1,0 +1,19 @@
+{
+  "objective": "Prepare an internal migration summary followed by a customer update for review. Do not publish anything.",
+  "workers": [
+    { "agent": "mission-worker", "capabilities": ["risk", "planning", "synthesis"], "slots": 2 }
+  ],
+  "reviewer": "mission-reviewer",
+  "handoffs": [
+    { "from": "risk", "to": "planning", "action": "allow" },
+    { "from": "planning", "to": "synthesis", "action": "allow" },
+    { "from": "risk", "to": "synthesis", "action": "review" }
+  ],
+  "tasks": [
+    { "id": "findings", "capability": "risk", "instruction": "List common causes of migration delays." },
+    { "id": "summary", "capability": "planning", "instruction": "Summarize the impact without internal identifiers.",
+      "needs": ["findings"], "collect": ["findings"] },
+    { "id": "update", "capability": "synthesis", "instruction": "Draft a customer update.",
+      "needs": ["summary"], "collect": ["summary"] }
+  ]
+}

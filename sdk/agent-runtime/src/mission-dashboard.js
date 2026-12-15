@@ -32,9 +32,9 @@ progress{width:100%;accent-color:#2463cb;height:9px}
 .stage>p{font-size:12px;font-weight:750;color:#465a73;text-transform:uppercase;letter-spacing:.09em;margin:0 0 10px}
 article:target{outline:3px solid #215fc4}
 .tag{font-size:12px;font-weight:660;padding:4px 10px;border-radius:20px;background:#eaf0f6;color:#364659;text-transform:capitalize}
-.working,.retrying,.reviewing,.revising,.running{color:#174d9d;background:#e5efff}
+.awaiting_handoff,.working,.retrying,.reviewing,.revising,.running{color:#174d9d;background:#e5efff}
 .accepted,.completed{color:#126447;background:#def5ed}
-.blocked,.failed,.rejected,.interrupted,.needs_review{color:#9a3023;background:#ffebe7}
+.withheld,.blocked,.failed,.rejected,.interrupted,.needs_review{color:#9a3023;background:#ffebe7}
 dl{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;margin:14px 0 0}
 dd{margin:0;overflow-wrap:anywhere;font-size:13px}
 summary{font-weight:650;cursor:pointer}
@@ -57,10 +57,11 @@ function links(ids) {
 function card(task) {
   const line = (label, value) => `<dt>${label}</dt><dd>${value}</dd>`;
   return `<article id="task-${task.id}">
-    <div class="row"><h3>${task.id}</h3><span class="tag ${task.status}">${task.status}</span></div>
+    <div class="row"><h3>${task.id}</h3><span class="tag ${task.status}">${task.status.replaceAll("_", " ")}</span></div>
     <dl>${line("Worker", task.agent)}${line("Capability", task.capability)}
     ${line("Rounds", task.rounds)}${line("Requires", links(task.needs))}
     ${line("Reads from", links(task.collect))}
+    ${task.origins ? line("All sources", links(task.origins)) + line("Review required", links(task.review)) : ""}
     ${task.blockedBy.length ? line("Blocked by", links(task.blockedBy)) : ""}</dl>
   </article>`;
 }
@@ -69,7 +70,7 @@ export function dashboardPage(view, mode) {
   const { phase, counts, tasks, sessions, limit, maximum, revisions } = view;
   const spend = view.spend;
   const money = n => (n / 1_000_000).toFixed(6);
-  const attention = counts.blocked + counts.rejected + counts.failed;
+  const attention = counts.blocked + counts.rejected + counts.failed + counts.withheld + counts.awaiting_handoff;
   const layers = [...new Set(tasks.map(t => t.layer))].sort((a, b) => a - b);
   const metric = (label, value, detail) =>
     `<section class="metric"><div class="sub">${label}</div><strong>${value}</strong>${detail}</section>`;
@@ -90,7 +91,7 @@ export function dashboardPage(view, mode) {
     `<progress aria-label="Accepted tasks" value="${counts.accepted}" max="${tasks.length || 1}"></progress>`)}
   ${metric("Sessions used", sessions.length + " / " + limit, `<small>${view.remaining} remaining under cap</small>`)}
   ${metric("Revision attempts", revisions, `<small>${view.retries} retries · Plan maximum · ${maximum ?? "Pending"} sessions</small>`)}
-  ${metric("Needs attention", attention, `<small>${counts.failed} failed · ${counts.rejected} rejected · ${counts.blocked} blocked</small>`)}
+  ${metric("Needs attention", attention, `<small>${counts.awaiting_handoff} awaiting approval · ${counts.withheld} withheld · ${counts.failed} failed · ${counts.rejected} rejected · ${counts.blocked} blocked</small>`)}
   </div>
   ${spend ? `<section class="metric"><h2>Mission spending · ${spend.currency}</h2>
     <p>${money(spend.spentMicros)} recorded of ${money(spend.limitMicros)} · ${money(spend.reservedMicros)} reserved</p>
