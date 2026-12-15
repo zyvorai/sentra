@@ -31,9 +31,9 @@ progress{width:100%;accent-color:#2463cb;height:9px}
 .stage>p{font-size:12px;font-weight:750;color:#465a73;text-transform:uppercase;letter-spacing:.09em;margin:0 0 10px}
 article:target{outline:3px solid #215fc4}
 .tag{font-size:12px;font-weight:660;padding:4px 10px;border-radius:20px;background:#eaf0f6;color:#364659;text-transform:capitalize}
-.working,.reviewing,.revising,.running{color:#174d9d;background:#e5efff}
+.working,.retrying,.reviewing,.revising,.running{color:#174d9d;background:#e5efff}
 .accepted,.completed{color:#126447;background:#def5ed}
-.blocked,.rejected,.interrupted,.needs_review{color:#9a3023;background:#ffebe7}
+.blocked,.failed,.rejected,.interrupted,.needs_review{color:#9a3023;background:#ffebe7}
 dl{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;margin:14px 0 0}
 dd{margin:0;overflow-wrap:anywhere;font-size:13px}
 summary{font-weight:650;cursor:pointer}
@@ -66,7 +66,7 @@ function card(task) {
 
 export function dashboardPage(view, mode) {
   const { phase, counts, tasks, sessions, limit, maximum, revisions } = view;
-  const attention = counts.blocked + counts.rejected;
+  const attention = counts.blocked + counts.rejected + counts.failed;
   const layers = [...new Set(tasks.map(t => t.layer))].sort((a, b) => a - b);
   const metric = (label, value, detail) =>
     `<section class="metric"><div class="sub">${label}</div><strong>${value}</strong>${detail}</section>`;
@@ -86,8 +86,8 @@ export function dashboardPage(view, mode) {
   ${metric("Accepted tasks", counts.accepted + " / " + tasks.length,
     `<progress aria-label="Accepted tasks" value="${counts.accepted}" max="${tasks.length || 1}"></progress>`)}
   ${metric("Sessions used", sessions.length + " / " + limit, `<small>${view.remaining} remaining under cap</small>`)}
-  ${metric("Revision attempts", revisions, `<small>Plan maximum · ${maximum ?? "Pending"} sessions</small>`)}
-  ${metric("Needs attention", attention, `<small>${counts.rejected} rejected · ${counts.blocked} blocked</small>`)}
+  ${metric("Revision attempts", revisions, `<small>${view.retries} retries · Plan maximum · ${maximum ?? "Pending"} sessions</small>`)}
+  ${metric("Needs attention", attention, `<small>${counts.failed} failed · ${counts.rejected} rejected · ${counts.blocked} blocked</small>`)}
   </div>
   <h2>Task dependencies</h2>
   <p class="sub">Schedule · ${view.schedule}. Reviewer · ${view.reviewer}. Only tasks listed under “Reads from” share their answers.</p>
@@ -95,9 +95,9 @@ export function dashboardPage(view, mode) {
     <div class="cards">${tasks.filter(t => t.layer === layer).map(card).join("")}</div></section>`).join("") ||
     "<p>Waiting for a validated plan.</p>"}
   <details><summary>Session history (${sessions.length})</summary><div class="scroll">
-  <table><thead><tr><th>Task</th><th>Role</th><th>Agent</th><th>Round</th><th>State</th><th>Session ID</th></tr></thead>
+  <table><thead><tr><th>Task</th><th>Role</th><th>Agent</th><th>Round</th><th>Attempt</th><th>State</th><th>Session ID</th></tr></thead>
   <tbody>${sessions.map(s => `<tr><td>${s.taskId || "Plan"}</td><td>${s.role}</td><td>${s.agent}</td>
-    <td>${s.round}</td><td>${s.status}</td><td><code>${s.sessionId ?? "Unconfirmed"}</code></td></tr>`).join("")}</tbody>
+    <td>${s.round}</td><td>${s.attempt}</td><td>${s.status}</td><td><code>${s.sessionId ?? "Unconfirmed"}</code></td></tr>`).join("")}</tbody>
   </table></div></details>
   <footer>${live ? "Refreshes every 3 seconds. " : ""}Local checkpoint only. Session states reflect the last recorded activity.
   Make approval decisions in the mission terminal.</footer></main></body></html>`;
