@@ -1,0 +1,6 @@
+{
+  "currency": "USD",
+  "prices": {
+    "example-model": { "input_per_mtok": 2, "output_per_mtok": 4 }
+  }
+}

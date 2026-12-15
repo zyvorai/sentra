@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { capacityReport, policies, scheduleMission } from "./mission-schedule.js";
+import { collectMissionUsage, inputDigest } from "./mission-usage.js";
 import { monitorMission } from "./mission-monitor.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -141,6 +142,12 @@ function openCheckpoint(path, resume, fingerprint, cap) {
   return state;
 }
 
+export async function missionUsage(client, source, settings) {
+  const config = configure(source);
+  const state = openCheckpoint(resolve(settings.checkpoint), true, digest([client.baseUrl, config]), config.maxSessions);
+  return collectMissionUsage(client, state, config, settings);
+}
+
 const failures = ["failed", "expired", "cancelled"];
 
 class TerminalFailure extends Error {
@@ -158,7 +165,7 @@ function dispatcher(client, config, state, path, signal, emit) {
     let job = state.jobs.find(item => item.id === id);
     if (!job) {
       check(state.jobs.length < config.maxSessions, "session budget exhausted");
-      job = { id, agent, hash, status: "starting" };
+      job = { id, agent, hash, inputDigest: inputDigest(input), status: "starting" };
       state.jobs.push(job);
       save(path, state);
     }
