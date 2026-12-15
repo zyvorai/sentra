@@ -12,6 +12,10 @@
       "types": "./src/index.d.ts",
       "default": "./src/index.js"
     },
+    "./review": {
+      "types": "./src/mission-review.d.ts",
+      "default": "./src/mission-review.js"
+    },
     "./workflow": {
       "types": "./src/workflow.d.ts",
       "default": "./src/workflow.js"
