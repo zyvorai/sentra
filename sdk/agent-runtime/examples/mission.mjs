@@ -23,6 +23,10 @@ async function main() {
     const result = await runMission(api, config, {
       checkpoint, resume: command === "resume",
       onProgress: event => console.error(display(event)),
+      async approveHandoff(request) {
+        console.error(display(request));
+        return await prompt.question("Type yes to share these inputs with the worker and reviewer: ") === "yes";
+      },
       async approve(decision) {
         console.error(display(decision));
         const action = decision.phase === "plan" ? "dispatch reviewed tasks" : "print these results";

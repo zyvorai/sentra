@@ -116,7 +116,22 @@ export interface MissionSpending {
   reserveMicros: number;
   currency: string;
 }
+export interface MissionHandoff {
+  taskId: string;
+  origins: string[];
+  review: string[];
+}
+export interface MissionHandoffRequest extends MissionHandoff {
+  runId: string;
+  agent: string;
+  capability: string;
+  reviewer: string;
+  instruction: string;
+  dependencies: Record<string, string>;
+}
 export type Mission = {
+  /** When present, omitted capability pairs cannot exchange task answers. */
+  handoffs?: Array<{ from: string; to: string; action: "allow" | "review" }>;
   spend?: {
     limitMicros: number;
     reserveMicros: number;
@@ -141,6 +156,7 @@ export type Mission = {
 } & ({ planner: string; tasks?: never } | { tasks: MissionTask[]; planner?: never });
 
 export interface MissionPlan {
+  handoffs?: MissionHandoff[];
   spend?: MissionSpending;
   maxRetries: number;
   failurePolicy: "stop" | "isolate";
@@ -151,6 +167,7 @@ export interface MissionPlan {
 }
 
 export type MissionOutcome =
+  | { id: string; status: "withheld" }
   | { id: string; status: "failed"; role: "worker" | "reviewer"; reason: MissionFailure; attempts: number; rounds: number }
   | { id: string; status: "accepted"; rounds: number; value: string }
   | { id: string; status: "rejected"; rounds: number; feedback: string }
@@ -166,10 +183,11 @@ export type MissionProgress = { runId: string; sessions: number; taskId: string 
   | { event: "retrying"; role: "worker" | "reviewer"; agent: string; round: number; attempt: number }
   | { event: "failed"; role: "worker" | "reviewer"; reason: MissionFailure; round: number; attempt: number }
   | { event: "accepted" | "rejected" | "revising"; round: number }
-  | { event: "blocked" }
+  | { event: "blocked" | "awaiting_handoff" | "withheld" }
 );
 
 export interface MissionAnalysis {
+  handoffs?: MissionHandoff[];
   spend?: MissionSpending & { parallelReservations: number; fullPlanFitsAtReserve: boolean };
   selected: MissionSchedule;
   concurrency: number;
@@ -190,6 +208,7 @@ export declare function previewMission(config: Mission, candidate?: MissionTask[
 export declare function runMission(client: Fabric, config: Mission, options: {
   checkpoint: string;
   resume?: boolean;
+  approveHandoff?: (request: MissionHandoffRequest) => boolean | Promise<boolean>;
   approve: (decision: MissionDecision) => boolean | Promise<boolean>;
   onProgress?: (event: MissionProgress) => void;
   signal?: AbortSignal;
@@ -201,7 +220,7 @@ export declare function runMission(client: Fabric, config: Mission, options: {
   tasks: MissionOutcome[];
 }>;
 
-export type MissionTaskState = "queued" | "working" | "reviewing" | "revising" | "retrying" | "failed" | "accepted" | "rejected" | "blocked";
+export type MissionTaskState = "awaiting_handoff" | "withheld" | "queued" | "working" | "reviewing" | "revising" | "retrying" | "failed" | "accepted" | "rejected" | "blocked";
 export interface MissionSnapshot {
   funding?: MissionFundingRecord[];
   spend?: MissionSpending & {
@@ -222,6 +241,7 @@ export interface MissionSnapshot {
   counts: Record<MissionTaskState, number>;
   tasks: Array<{
     id: string; agent: string; capability: string; layer: number; needs: string[];
+    origins?: string[]; review?: string[];
     collect: string[]; blockedBy: string[]; rounds: number; status: MissionTaskState;
   }>;
   sessions: Array<{
