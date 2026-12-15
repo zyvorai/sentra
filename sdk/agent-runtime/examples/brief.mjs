@@ -2,11 +2,18 @@
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline/promises";
 import { Fabric } from "@zyvor/sentra-agent";
+import { createBriefEvidence } from "@zyvor/sentra-agent/evidence";
 import { runBrief } from "@zyvor/sentra-agent/team";
 
 import { briefStatus, briefUsage, inspectBriefWorkers, runCheckpointedBrief } from "@zyvor/sentra-agent/workflow";
 
-const [file, mode, checkpoint, ...extra] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const bundle = args.at(-1) === "--bundle";
+if (bundle) args.pop();
+const [file, mode, checkpoint, ...extra] = args;
+if (bundle && ["--usage", "--inspect", "--status"].includes(mode)) {
+  throw new Error("--bundle requires a brief run or resume");
+}
 if (file === "--status" && mode && !checkpoint) {
   console.log(display(briefStatus(mode)));
   process.exit(0);
@@ -52,7 +59,11 @@ async function run() {
       })
       : await runBrief(client, options);
     console.error(display({ status: result.status, sessions: result.sessions }));
-    if (result.status === "completed") console.log(display(result.sections));
+    if (result.status === "completed" && bundle) {
+      const evidence = createBriefEvidence(result, config);
+      console.error("Brief SHA-256", evidence.digest);
+      console.log(display(evidence));
+    } else if (result.status === "completed") console.log(display(result.sections));
     else {
       if (result.status === "review_failed") console.error(display(result.reason));
       if (result.status === "worker_failed") console.error(display(result.failures));
@@ -69,5 +80,5 @@ async function run() {
 // Escape terminal controls and bidirectional formatting in model-supplied text.
 function display(value) {
   return JSON.stringify(value, null, 2).replace(/[\p{Cf}\u007f-\u009f]/gu,
-    ch => "\\u{" + ch.codePointAt(0).toString(16) + "}");
+    ch => ch.split("").map(unit => "\\u" + unit.charCodeAt(0).toString(16).padStart(4, "0")).join(""));
 }
