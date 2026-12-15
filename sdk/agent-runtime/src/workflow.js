@@ -160,3 +160,5 @@ export async function runWorkflow(client, source, { checkpoint, resume = false, 
 export { briefStatus, briefUsage, inspectBriefWorkers, runCheckpointedBrief } from "./brief-recovery.js";
 
 export { previewMission, runMission } from "./mission.js";
+export { missionSnapshot } from "./mission-monitor.js";
+export { renderMissionDashboard } from "./mission-dashboard.js";
