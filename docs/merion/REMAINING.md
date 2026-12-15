@@ -111,8 +111,8 @@ sources, was decided and built; see the table above.)
 - **An OpenAI Agents SDK sandbox adapter** is not built. The SDK's sandbox interface is in beta and its method signatures could not be confirmed, and an adapter
   needs arbitrary command execution in a cell, which Merion does not give an operator on purpose. Revisit when the interface settles and there is a decision on
   whether a cell may take commands from outside.
-- **Session recording** has no console replay view yet; **on-behalf-of** has no RFC 8693 exchange or sender-constrained tokens; **run webhooks** send only
-  `run.started` and `run.finished`. See each design page.
+- **Session recording** has no console replay view yet; **on-behalf-of** has no RFC 8693 exchange or sender-constrained tokens; **run webhooks** send seven events
+  (`run.started`, `run.finished`, `run.hibernated`, `run.resumed`, `run.approval_decided`, `goal.status_changed`, `goal.step_changed`); one receiver and one secret only. See each design page.
 
 - **Verified on Linux (2026-10-27):** the runtime's 604 unit tests pass on the `web` host (Linux 6.8, Rust 1.99) at the commit that added the README rows. Five of them read
   files outside `agent-runtime/` and need `docs/` and `examples/` beside it. These are still tests against fakes and local stub servers: no real MCP server, identity

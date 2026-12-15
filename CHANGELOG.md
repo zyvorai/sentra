@@ -5,6 +5,7 @@
 ### Added
 
 - **Hibernate prerequisites documented.** The Agent Runtime README now lists what a FluxVM host needs for hibernate and resume: a `flux-vm` template, a root-owned snapshot directory outside `/home`, a writable golden image, and a FluxVM with the snapshot timeout fix.
+- **Run webhook events checked on a lab host.** `run.started`, `run.finished`, `run.hibernated`, `run.resumed`, `run.approval_decided` and `goal.status_changed` were observed end to end there; `goal.step_changed` is unit-tested only.
 - **Run webhooks send `goal.status_changed` and `goal.step_changed`.** A goal that opens, blocks, finishes or is cancelled, and each plan step that changes status, now posts a signed event with ids and status only, never titles or details.
 - **Run webhooks send `run.hibernated`, `run.resumed` and `run.approval_decided`.** A run that goes to sleep or wakes, and an approval that is approved, denied or expires, now post a signed event with ids and outcome only, never the prompt, subject or comment. Same signature, header and spool as the other run events.
 - **AG-UI shows tool calls.** An MCP `tools/call` the host relays (or refuses) for an agent now streams as `TOOL_CALL_START`, `TOOL_CALL_END` and `TOOL_CALL_RESULT` on `/v1/agui`, with the tool's name and outcome and never its arguments or output. The runtime writes a `host.tool_call` session event for it; a sandbox can no longer write events under `host.`.
@@ -14,7 +15,7 @@
 
 - **Docs site: `css-what` is on 8.1.0.** Three Dependabot alerts (call-stack overflow when parsing or serializing deeply nested selectors, and CSS injection from re-emitted structural delimiters) were all in `css-what` 6.2.2, pulled in only by the docs site's build tooling (Docusaurus, svgo, cheerio). Every parent pins `^6`, so `website/package.json` now overrides it to `^8.1.0` (ESM, Node 20.19 or newer; CI uses Node 24). Build time only; the site still builds.
 - **Hibernate failures say what to fix.** A snapshot refused because the template's backend cannot be snapshotted, a permission error on the snapshot directory, or a snapshot timeout now return an actionable message with FluxVM's original text appended; status codes are unchanged.
-- **Run webhook events survive a restart.** A `run.finished` event used to live only in memory, so a restart or a receiver outage lost it. Each event is now spooled to `<state dir>/run-webhook-spool/`, retried every minute and at start, and removed when the receiver accepts it (dropped after 24 hours). Delivery is at least once; dedupe on `session_id`.
+- **Run webhook events survive a restart.** A `run.finished` event used to live only in memory, so a restart or a receiver outage lost it. Each event is now spooled to `<state dir>/run-webhook-spool/`, retried every minute and at start, and removed when the receiver accepts it (dropped after 24 hours). Delivery is at least once; dedupe on the whole body, since one run sends several events and goal events carry no `session_id`.
 - **A policy update no longer drops an agent's path and size limits.** Applying a policy used to reset every egress rule's `path_prefixes` and `max_body_bytes`, so a limit set at deploy silently disappeared. Policy entries now carry both (`allow[].path_prefixes`, `allow[].max_body_bytes`), and removing or loosening one counts as widening access, so it needs `X-Merion-Policy-Ack-Risk: 1` like a dropped method list.
 
 ### Added
@@ -249,7 +250,7 @@
 - **Signed run webhook.** With `ZYVOR_AGENT_RUN_WEBHOOK` (https, or http for loopback) and
   `ZYVOR_AGENT_RUN_WEBHOOK_SECRET` set, one `run.finished` event is POSTed when a session first reaches a final status,
   signed like the approval webhook (`x-zyvor-signature: sha256=<HMAC-SHA256>`). The body names the run and its status,
-  never the error, input or user. Best effort, two retries, lost if the runtime restarts with one queued. Unit test
+  never the error, input or user. Best effort, two retries, lost if the runtime restarts with one queued (later releases spool events to disk; see Unreleased). Unit test
   with a local receiver. Design: `docs/merion/design/run-webhooks.md`.
 - **Model-call caps per run and per goal.** In the operator's prices file, an agent budget can now carry `run` and
   `goal` limits (`max_calls`, `max_cost`) beside the daily ones. A run is one session; a goal is every session started

@@ -6,7 +6,8 @@
 //! Off unless `ZYVOR_AGENT_RUN_WEBHOOK` (an `https` URL, or `http` for loopback) and `ZYVOR_AGENT_RUN_WEBHOOK_SECRET`
 //! are both set. When a session first reaches a final status (completed, failed, cancelled, expired), one `run.finished`
 //! event is POSTed, signed the same way as the approval webhook: `x-zyvor-signature: sha256=<hex HMAC-SHA256>` and
-//! `x-zyvor-event: run.finished`. A session that goes from creating to running also sends one `run.started`.
+//! `x-zyvor-event: run.finished`. The same webhook also sends `run.started`, `run.hibernated`, `run.resumed`,
+//! `run.approval_decided`, `goal.status_changed` and `goal.step_changed` (the event name is also the header value).
 //!
 //! The body names the run and how it ended, never why: no free-text error, input, output or user. A receiver that wants
 //! more asks the operator API. Delivery never blocks the runtime. Each event is written to a spool directory
