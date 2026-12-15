@@ -311,3 +311,36 @@ export declare function reviewMissionFunding(
     approve?: (proposal: MissionFundingProposal) => boolean | Promise<boolean>;
   },
 ): Promise<MissionFundingProposal & { status: "preview" | "declined" | "approved" }>;
+
+export type FleetMetric = "incomplete" | "stale" | "waiting" | "blocked" | "failed" | "rejected" |
+  "withheld" | "retries" | "revisions" | "paused" | "overBudget";
+export interface FleetOptions {
+  /** Unix time in milliseconds, defaults to Date.now(). */
+  now?: number;
+  staleAfterMs?: number;
+  thresholds?: Partial<Record<FleetMetric, number>>;
+}
+export interface MissionFleetReport {
+  generatedAt: string;
+  staleAfterMs: number;
+  totals: Record<FleetMetric | "missions" | "completed" | "tasks" | "accepted" | "sessions" | "unguarded", number>;
+  violations: Array<{ metric: FleetMetric; actual: number; maximum: number }>;
+  missions: Array<Pick<MissionSnapshot, "runId" | "phase" | "updatedAt" | "spend" | "retries" | "revisions" | "remaining"> & {
+    ageMs: number;
+    flags: string[];
+    pendingHandoffs: string[];
+    blockers: Array<{ taskId: string; cause: "failed" | "rejected" | "withheld"; blocked: string[] }>;
+    tasks: number;
+    accepted: number;
+    sessions: number;
+  }>;
+  currencies: Array<{
+    currency: string; missions: number; spentMicros: number; reservedMicros: number; limitMicros: number;
+  }>;
+  deployments: Array<{
+    agent: string; role: MissionUsageRole; sessions: number; retries: number; completed: number;
+    failed: number; expired: number; cancelled: number; unresolved: number;
+  }>;
+}
+export declare function missionFleet(checkpoints: string[], options?: FleetOptions): MissionFleetReport;
+export declare function renderMissionFleet(checkpoints: string[], options?: FleetOptions): string;

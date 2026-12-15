@@ -1,0 +1,9 @@
+{
+  "staleAfterMs": 900000,
+  "thresholds": {
+    "incomplete": 0,
+    "failed": 0,
+    "overBudget": 0,
+    "retries": 2
+  }
+}
