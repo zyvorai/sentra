@@ -451,3 +451,82 @@ session. Plan and delivery approvals still apply.
 These controls cover collected task answers. Every task still receives
 the shared objective. The normal reviewer sees worker candidates. Use
 separate runtime permissions for tools, shared storage and external access.
+
+## Check deployments before starting a mission
+
+After deploying the packs, set FABRIC_AGENT_URL and FABRIC_AGENT_TOKEN
+for an operator with access to the agent records. Run either command
+from sdk/agent-runtime to inspect deployments without starting sessions.
+
+```sh
+node examples/mission.mjs preflight examples/mission-fixed.json
+node examples/mission.mjs preflight examples/mission.json
+```
+
+A fixed plan checks the assigned workers and reviewer. A dynamic plan
+checks the planner, every candidate worker and the reviewer before a
+planner session can incur charges. The dynamic maximum is the configured
+session cap. The final plan can use fewer sessions.
+
+The CLI returns 0 when no deployment has blocking errors, 4 for failed
+readiness checks and 2 for invalid configuration or other errors. Inspect
+each deployment's errors and warnings. The report includes deployment
+names, versions, SHA-256 digests, capacity and model configuration status.
+It omits model endpoints, credential names, sandbox IDs and task inputs.
+
+### Enforce checks during execution
+
+Add this field to the mission configuration before the first run. The
+example packs use model sockets, so this example requires a configured
+endpoint for every checked deployment.
+
+```json
+{
+  "readiness": {
+    "startPolicy": "prefer-warm",
+    "requireModel": true
+  }
+}
+```
+
+| Start policy | Admission behavior |
+| --- | --- |
+| prefer-warm | Empty or inaccessible pools generate warnings. The runtime may cold-start. |
+| require-warm | Every checked deployment needs an enabled pool with at least one ready sandbox. Each session requests warm admission. |
+| cold-only | Skip pool reads and request a fresh cold sandbox for every session. |
+
+A pool reporting the wrong deployment or version blocks either warm mode.
+Capacity warnings compare the configured session ceiling and current
+warm count with an upper bound on simultaneous demand. Dependencies may
+reduce demand. A ready sandbox is single-use. Preflight reserves no slots,
+so a later warm request can still fail. Strict checks run again on resume,
+including for deployments with retained sessions.
+
+For a per-user home, supply an explicit user_id in the configuration.
+Preflight cannot infer a token's user identity. Model checks validate
+endpoint presence only. They never send an inference request or verify
+provider credentials, runtime quotas or network reachability.
+
+For an operator-approved deployment set, add a digests object inside
+readiness. Map every configured deployment name, including idle workers,
+to its trusted lowercase 64-character SHA-256 digest. Compare the values
+with your release records before approving. Fixed plans only fetch
+deployments they use.
+
+The SDK records checked digests in the checkpoint, compares them on
+resume and fetches the active deployment again before each create request.
+It verifies the returned session version and start policy before consuming
+results. The runtime selects the live version when it receives the request.
+A deployment can change between the final read and creation. The SDK
+then rejects the mismatched response, but a remote session may already
+have started. Coordinate rollouts with mission execution when this matters.
+
+### Use from Node
+
+Import preflightMission and MissionReadinessError from
+`@zyvor/sentra-agent/workflow`. Call `await preflightMission(client, config)`
+to get the report. With readiness configured, runMission performs its
+own checks, exposes the report in the plan approval and throws
+MissionReadinessError with a report if the initial checks fail. Omit
+readiness to retain the original dispatch behavior without deployment
+reads. Standalone preflight remains available either way.

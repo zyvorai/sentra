@@ -129,7 +129,37 @@ export interface MissionHandoffRequest extends MissionHandoff {
   instruction: string;
   dependencies: Record<string, string>;
 }
+export type MissionStartPolicy = "prefer-warm" | "require-warm" | "cold-only";
+export interface MissionReadiness {
+  ready: boolean;
+  startPolicy: MissionStartPolicy;
+  maximumSessions: number;
+  planning: "fixed" | "dynamic";
+  deployments: Array<{
+    agent: string;
+    role: MissionUsageRole;
+    demand: number;
+    digest?: string;
+    version?: string;
+    modelConfigured?: boolean;
+    requiresUser?: boolean;
+    capacity?: number;
+    pool?: { ready: number; desired: number; reconciling: number; claiming: number };
+    errors: string[];
+    warnings: string[];
+  }>;
+}
+export declare class MissionReadinessError extends Error {
+  constructor(report: MissionReadiness);
+  readonly report: MissionReadiness;
+}
+export declare function preflightMission(client: Fabric, source: Mission, options?: { signal?: AbortSignal }): Promise<MissionReadiness>;
 export type Mission = {
+  readiness?: {
+    startPolicy?: MissionStartPolicy;
+    requireModel?: boolean;
+    digests?: Record<string, string>;
+  };
   /** When present, omitted capability pairs cannot exchange task answers. */
   handoffs?: Array<{ from: string; to: string; action: "allow" | "review" }>;
   spend?: {
@@ -156,6 +186,7 @@ export type Mission = {
 } & ({ planner: string; tasks?: never } | { tasks: MissionTask[]; planner?: never });
 
 export interface MissionPlan {
+  readiness?: MissionReadiness;
   handoffs?: MissionHandoff[];
   spend?: MissionSpending;
   maxRetries: number;

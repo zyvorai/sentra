@@ -4,6 +4,7 @@ import { collectMissionUsage, inputDigest } from "./mission-usage.js";
 import { missionBudget, MissionBudgetError, validateSpend } from "./mission-budget.js";
 import { reviewFunding } from "./mission-funding.js";
 import { handoffGate, planHandoffs, validateHandoffs } from "./mission-handoffs.js";
+import { inspectDeployments, MissionReadinessError, validateReadiness, verifyDeployment } from "./mission-preflight.js";
 import { monitorMission } from "./mission-monitor.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -43,7 +44,7 @@ function sessionsPerTask(config) {
 function configure(source) {
   const config = structuredClone(source);
   fields(config, ["objective", "planner", "reviewer", "workers", "maxTasks", "maxSessions",
-    "maxRevisions", "concurrency", "user_id", "tasks", "schedule", "durations", "maxRetries", "failurePolicy", "spend", "handoffs"]);
+    "maxRevisions", "concurrency", "user_id", "tasks", "schedule", "durations", "maxRetries", "failurePolicy", "spend", "handoffs", "readiness"]);
   const { planner, reviewer, workers, tasks } = config;
   text(config.objective, 4000);
   name(reviewer);
@@ -63,6 +64,7 @@ function configure(source) {
   }
   // Leave omitted options absent so older checkpoint fingerprints still match.
   validateHandoffs(config.handoffs, workers);
+  validateReadiness(config);
   if (config.spend !== undefined) validateSpend(config.spend);
   if (config.maxRetries !== undefined) integer(config.maxRetries, 0, 3);
   if (config.failurePolicy !== undefined) {
@@ -122,6 +124,12 @@ function candidatePlan(parsed, candidate) {
 
 export function previewMission(config, candidate) {
   return candidatePlan(configure(config), candidate);
+}
+
+export async function preflightMission(client, source, { signal } = {}) {
+  const config = configure(source);
+  const fixed = config.tasks === undefined ? null : route(config, config.tasks);
+  return inspectDeployments(client, config, fixed, signal);
 }
 
 export function analyzeMission(config, candidate) {
@@ -197,6 +205,9 @@ function dispatcher(client, config, state, path, signal, emit, admit) {
     signal?.throwIfAborted();
     const hash = digest([agent, input]);
     let job = state.jobs.find(item => item.id === id);
+    if (config.readiness && !job?.sessionId) {
+      await verifyDeployment(client, agent, state.deployments[agent], signal);
+    }
     if (!job) {
       check(state.jobs.length < config.maxSessions, "session budget exhausted");
       job = { id, agent, hash, inputDigest: inputDigest(input), status: "starting" };
@@ -206,12 +217,17 @@ function dispatcher(client, config, state, path, signal, emit, admit) {
     check(job.agent === agent && job.hash === hash, "mission request changed");
     const request_id = "mission:" + state.runId + ":" + id;
     const request = { agent, input, request_id };
+    if (config.readiness) request.start_policy = config.readiness.startPolicy ?? "prefer-warm";
     if (config.user_id !== undefined) request.user_id = config.user_id;
     const info = { role, agent, taskId, round, attempt };
     emit({ ...info, event: job.sessionId ? "reconnecting" : "starting" });
     signal?.throwIfAborted();
     const session = job.sessionId ? await client.sessions.get(job.sessionId) : await client.sessions.create(request);
     const verify = session => check(typeof session.id === "string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(session.id) &&
+      (!config.readiness || (session.agent_version === state.deployments[agent].slice(0, 12) &&
+        session.start_policy === request.start_policy &&
+        (request.start_policy !== "require-warm" || session.start_mode === "warm") &&
+        (request.start_policy !== "cold-only" || session.start_mode === "cold"))) &&
       (!job.sessionId || job.sessionId === session.id) && session.agent === agent &&
       session.request_id === request_id && session.parent_session_id == null && isDeepStrictEqual(session.input, input) &&
       (config.user_id === undefined || session.user_id === config.user_id), "unexpected mission session");
@@ -320,7 +336,16 @@ export async function runMission(client, source, { checkpoint, resume = false, a
   try {
     signal?.addEventListener("abort", stop, { once: true });
     const fixed = config.tasks === undefined ? null : route(config, config.tasks);
+    const readiness = config.readiness ? await inspectDeployments(client, config, fixed, controller.signal) : null;
+    controller.signal.throwIfAborted();
+    if (readiness && !readiness.ready) throw new MissionReadinessError(readiness);
     const state = openCheckpoint(path, resume, digest([client.baseUrl, config]), config.maxSessions);
+    if (readiness) {
+      const deployments = Object.fromEntries(readiness.deployments.map(row => [row.agent, row.digest]));
+      if (resume) check(isDeepStrictEqual(state.deployments, deployments), "mission deployment changed on resume");
+      state.deployments = deployments;
+      save(path, state);
+    }
     monitor = monitorMission(state, path, config);
     const emit = event => {
       monitor.event(event);
@@ -336,6 +361,7 @@ export async function runMission(client, source, { checkpoint, resume = false, a
       fields(response, ["tasks"]);
       plan = route(config, response.tasks);
     }
+    if (readiness) plan.readiness = readiness;
     monitor.plan(plan);
     const finish = (status, tasks = []) => {
       monitor.phase(status);
