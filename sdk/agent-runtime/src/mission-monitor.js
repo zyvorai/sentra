@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+import { policies } from "./mission-schedule.js";
 import { readState, save } from "./workflow-store.js";
 
 const phases = ["planning", "plan_review", "running", "delivery_review", "completed",
@@ -11,7 +12,7 @@ const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 // never authorizes execution, supplies task input or bypasses an approval.
 export function monitorMission(state, path, config) {
   const view = {
-    phase: "planning", limit: config.maxSessions, maximum: null,
+    phase: "planning", schedule: config.schedule ?? "layered", limit: config.maxSessions, maximum: null,
     reviewer: config.reviewer, tasks: [],
   };
   state.monitor = view;
@@ -73,6 +74,8 @@ export function missionSnapshot(checkpoint) {
   if (state.kind !== "mission" || !view) throw new Error("mission monitor unavailable, resume with a current SDK");
   requireValue(phases.includes(view.phase) && Array.isArray(view.tasks) && view.tasks.length <= 32);
   requireValue(typeof view.updatedAt === "string" && Number.isFinite(Date.parse(view.updatedAt)));
+  const schedule = view.schedule ?? "layered";
+  requireValue(policies.includes(schedule));
   const limit = number(view.limit, 2, 257);
   const maximum = view.maximum === null ? null : number(view.maximum, 2, limit);
   requireValue(state.jobs.length <= (maximum ?? limit));
@@ -102,7 +105,7 @@ export function missionSnapshot(checkpoint) {
     };
   });
   return {
-    runId: valid(state.runId, uuid), phase: view.phase, updatedAt: new Date(view.updatedAt).toISOString(),
+    runId: valid(state.runId, uuid), schedule, phase: view.phase, updatedAt: new Date(view.updatedAt).toISOString(),
     reviewer: valid(view.reviewer), limit, maximum, sessions, tasks, counts,
     remaining: limit - sessions.length,
     revisions: sessions.filter(s => s.role === "worker" && s.round > 1).length,

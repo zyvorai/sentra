@@ -1,0 +1,18 @@
+{
+  "objective": "Prepare a migration runbook and a separate cost note. Flag missing data.",
+  "workers": [
+    { "agent": "mission-worker", "capabilities": ["cost", "inventory", "risk", "planning"], "slots": 2 }
+  ],
+  "reviewer": "mission-reviewer",
+  "schedule": "critical",
+  "durations": { "cost": 5, "inventory": 2, "risk": 4, "planning": 2 },
+  "concurrency": 2,
+  "maxSessions": 20,
+  "tasks": [
+    { "id": "cost", "capability": "cost", "instruction": "List the data needed for cost estimates." },
+    { "id": "checks", "capability": "inventory", "instruction": "List preflight checks." },
+    { "id": "assets", "capability": "inventory", "instruction": "Draft a VM inventory template." },
+    { "id": "risks", "capability": "risk", "instruction": "Identify inventory gaps.", "needs": ["assets"], "collect": ["assets"] },
+    { "id": "runbook", "capability": "planning", "instruction": "Draft the runbook.", "needs": ["checks", "risks"], "collect": ["checks", "risks"] }
+  ]
+}
