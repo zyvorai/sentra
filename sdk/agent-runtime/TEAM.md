@@ -472,3 +472,113 @@ the 64-byte signature. The digest covers the canonical brief payload.
 A signature demonstrates control of a key. It cannot establish the
 signer's identity without a trusted key mapping, certify a signing time
 or prove that the report's conclusions are correct.
+
+## Collect independent reviews in one packet
+
+A review packet carries the brief, its review context and detached
+signatures in a single JSON file. Each reviewer can work offline on a
+separate copy. The file contains the approved claims, quotes and public
+keys. Treat the packet as sensitive. Keep the original documents, seed
+files and trusted reviewer policy separate.
+
+Use the reviewer keys and local policy described above. Each participant
+must obtain their own trusted mapping of public keys to reviewers.
+The context must match across copies. Use a unique context per review
+cycle if a previous signature on the same brief must not count again.
+
+### Start a review
+
+```sh
+node examples/brief-signatures.mjs packet init trust.json request.json reviewed.json
+node examples/brief-signatures.mjs packet status trust.json request.json
+```
+
+An unsigned packet is pending. To import existing detached signatures,
+append their paths after reviewed.json on the init command. To add a single
+existing signature to a packet, use the following command.
+
+```sh
+node examples/brief-signatures.mjs packet add trust.json updated.json request.json editor.sig.json
+```
+
+### Review separate copies
+
+Each reviewer should inspect the objective, claims, evidence and context.
+Confirm the expected brief digest independently before signing. The digest
+argument is optional. Each command below runs on the corresponding
+reviewer's machine. The seed stays with its owner.
+
+```sh
+node examples/brief-signatures.mjs packet sign trust.json editor.json request.json \
+  examples/brief.json "$HOME/brief-editor.seed" "$EXPECTED_SHA256"
+
+node examples/brief-signatures.mjs packet sign trust.json reviewer.json request.json \
+  examples/brief.json "$HOME/brief-reviewer.seed" "$EXPECTED_SHA256"
+```
+
+Signing requires the original documents, a key in the local policy and
+valid existing signatures. The CLI writes a new file and never overwrites
+an existing review. It does not deliver files or send notifications.
+
+### Combine and check the returned copies
+
+```sh
+node examples/brief-signatures.mjs packet merge trust.json collected.json editor.json reviewer.json
+node examples/brief-signatures.mjs packet status trust.json collected.json
+node examples/brief-signatures.mjs packet status trust.json collected.json examples/brief.json
+node examples/brief-signatures.mjs packet render trust.json final.html collected.json examples/brief.json
+```
+
+Merge accepts 2–32 packets for the same brief digest and context. Every
+input is validated before combining. An identical signature appearing in
+different copies counts once. Repeated keys within a single packet,
+conflicting signatures and untrusted signers fail validation.
+
+| State | Meaning |
+| --- | --- |
+| pending | More signatures are needed under the local policy. |
+| signed | The local signature policy passes. No originals were checked. |
+| verified | Both the local signature policy and the original documents passed. |
+| invalid | At least one signature was rejected or the supplied documents changed. |
+
+The status report lists accepted names, missing mandatory signers and all
+outstanding reviewers. The additionalNeeded count includes mandatory
+reviewers who can also satisfy the threshold. It is null for invalid
+submissions. Optional reviewers can remain outstanding after verification.
+
+Status exits with 0 for signed or verified, 1 for pending or invalid, and
+2 for malformed inputs or command errors. Creating or merging a valid
+pending packet succeeds. Use status with original documents before
+releasing a report. Render requires verified status and writes HTML to a
+new file. Retain the signed JSON packet for independent checks.
+
+### Node SDK
+
+```js
+import {
+  createBriefPacket, signBriefPacket, mergeBriefPackets,
+  inspectBriefPacket, renderBriefPacket,
+} from "@zyvor/sentra-agent/evidence";
+
+export function start(bundle, policy, expectedDigest) {
+  return createBriefPacket(bundle, policy, { expectedDigest });
+}
+
+export function review(packet, documents, policy, seedHex, expectedDigest) {
+  return signBriefPacket(packet, documents, policy, { seedHex, expectedDigest });
+}
+
+export function collect(copies, documents, policy, expectedDigest) {
+  const packet = mergeBriefPackets(copies, policy, { expectedDigest });
+  const report = inspectBriefPacket(packet, policy, { documents, expectedDigest });
+  const html = report.state === "verified"
+    ? renderBriefPacket(packet, documents, policy, { expectedDigest })
+    : undefined;
+  return { packet, report, html };
+}
+```
+
+The recipient evaluates the current local policy on every check. Changing
+a threshold or removing a key can change a previous verdict. A signature
+covers the brief digest, context and signing key. It does not attest to a
+particular signer roster, review order, completion time or policy version.
