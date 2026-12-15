@@ -3,7 +3,7 @@ import { policies } from "./mission-schedule.js";
 import { readState, save } from "./workflow-store.js";
 
 const phases = ["planning", "plan_review", "running", "delivery_review", "completed",
-  "needs_review", "declined", "interrupted"];
+  "needs_review", "declined", "interrupted", "budget_paused"];
 const states = ["queued", "working", "reviewing", "revising", "retrying", "failed", "accepted", "rejected", "blocked"];
 const identifier = /^[a-zA-Z0-9_-]{1,64}$/;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -29,6 +29,10 @@ export function monitorMission(state, path, config) {
         status: "queued", rounds: 0,
       }));
       view.phase = "plan_review";
+      persist();
+    },
+    spend(summary) {
+      view.spend = summary;
       persist();
     },
     phase(phase) {
@@ -76,6 +80,16 @@ export function missionSnapshot(checkpoint) {
   requireValue(typeof view.updatedAt === "string" && Number.isFinite(Date.parse(view.updatedAt)));
   const schedule = view.schedule ?? "layered";
   requireValue(policies.includes(schedule));
+  let spend;
+  if (view.spend !== undefined) {
+    const { currency, limitMicros, reserveMicros, spentMicros, reservedMicros, reason } = view.spend;
+    requireValue([null, "limit_reached", "insufficient_reserve", "incomplete_audit", "cost_overflow"].includes(reason));
+    spend = { currency: valid(currency, /^[A-Z]{3}$/), reason,
+      limitMicros: number(limitMicros, 1, Number.MAX_SAFE_INTEGER),
+      reserveMicros: number(reserveMicros, 1, limitMicros),
+      spentMicros: number(spentMicros, 0, Number.MAX_SAFE_INTEGER),
+      reservedMicros: number(reservedMicros, 0, Number.MAX_SAFE_INTEGER) };
+  }
   const limit = number(view.limit, 2, 257);
   const maximum = view.maximum === null ? null : number(view.maximum, 2, limit);
   requireValue(state.jobs.length <= (maximum ?? limit));
@@ -105,6 +119,7 @@ export function missionSnapshot(checkpoint) {
     };
   });
   return {
+    ...(spend && { spend }),
     runId: valid(state.runId, uuid), schedule, phase: view.phase, updatedAt: new Date(view.updatedAt).toISOString(),
     reviewer: valid(view.reviewer), limit, maximum, sessions, tasks, counts,
     remaining: limit - sessions.length,

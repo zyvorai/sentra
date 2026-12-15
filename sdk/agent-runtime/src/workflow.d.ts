@@ -106,7 +106,25 @@ export interface MissionTask {
 export type MissionSchedule = "layered" | "ready" | "critical";
 
 export type MissionFailure = "failed" | "expired" | "cancelled";
+export type MissionBudgetReason = "incomplete_audit" | "limit_reached" | "insufficient_reserve" | "cost_overflow";
+export declare class MissionBudgetError extends Error {
+  constructor(reason: MissionBudgetReason);
+  readonly reason: MissionBudgetReason;
+}
+export interface MissionSpending {
+  limitMicros: number;
+  reserveMicros: number;
+  currency: string;
+}
 export type Mission = {
+  spend?: {
+    limitMicros: number;
+    reserveMicros: number;
+    priceFile: {
+      currency: string;
+      prices: Record<string, { input_per_mtok: number; output_per_mtok: number }>;
+    };
+  };
   maxRetries?: number;
   failurePolicy?: "stop" | "isolate";
   schedule?: MissionSchedule;
@@ -123,6 +141,7 @@ export type Mission = {
 } & ({ planner: string; tasks?: never } | { tasks: MissionTask[]; planner?: never });
 
 export interface MissionPlan {
+  spend?: MissionSpending;
   maxRetries: number;
   failurePolicy: "stop" | "isolate";
   schedule: MissionSchedule;
@@ -151,6 +170,7 @@ export type MissionProgress = { runId: string; sessions: number; taskId: string 
 );
 
 export interface MissionAnalysis {
+  spend?: MissionSpending & { parallelReservations: number; fullPlanFitsAtReserve: boolean };
   selected: MissionSchedule;
   concurrency: number;
   maximum: number;
@@ -183,9 +203,14 @@ export declare function runMission(client: Fabric, config: Mission, options: {
 
 export type MissionTaskState = "queued" | "working" | "reviewing" | "revising" | "retrying" | "failed" | "accepted" | "rejected" | "blocked";
 export interface MissionSnapshot {
+  spend?: MissionSpending & {
+    spentMicros: number;
+    reservedMicros: number;
+    reason: MissionBudgetReason | null;
+  };
   schedule: MissionSchedule;
   runId: string;
-  phase: "planning" | "plan_review" | "running" | "delivery_review" | "completed" | "needs_review" | "declined" | "interrupted";
+  phase: "planning" | "plan_review" | "running" | "delivery_review" | "completed" | "needs_review" | "declined" | "interrupted" | "budget_paused";
   updatedAt: string;
   reviewer: string;
   limit: number;

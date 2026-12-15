@@ -294,3 +294,55 @@ issues and settled flag before relying on a total.
 Known cost covers priced model calls with token data. It excludes hosting
 and other fees. Reports omit prompts, responses, credentials and raw audit
 payloads. Keep task, model, deployment and session identifiers private.
+
+## Pause new sessions on a spending limit
+
+Add a top-level `spend` field to a mission before starting it. This example
+allows USD 2.50 in estimated model charges and reserves USD 0.10 before
+each session. Replace the example model ID and rates with the actual prices
+per million input and output tokens. Use the same three-letter currency
+throughout the price file.
+
+```json
+{
+  "spend": {
+    "limitMicros": 2500000,
+    "reserveMicros": 100000,
+    "priceFile": {
+      "currency": "USD",
+      "prices": {
+        "example-model": { "input_per_mtok": 2, "output_per_mtok": 4 }
+      }
+    }
+  }
+}
+```
+
+Both amounts are positive integers in millionths of the currency unit.
+Use `node examples/mission.mjs analyze config.json` before starting a fixed
+mission. The spend section shows the maximum simultaneous reservations
+under the initial balance and concurrency limit. It also checks whether
+the worst-case session count fits if every session costs its reservation.
+The scheduling timelines still assume unconstrained funding.
+
+1. The SDK reserves funds before starting a planner, worker, reviewer,
+   revision or retry. Parallel tasks wait while active sessions hold funds.
+2. A completed or confirmed failed session is checked against its scoped
+   runtime audit. The SDK replaces the reservation with estimated charges
+   rounded up to a whole micro-unit per session. Unused funds become available.
+3. If the next reservation cannot fit, the SDK stops dispatch. Missing prices,
+   incomplete evidence, failed model calls or no recorded call or cache hit
+   also pause admission. An invalid audit chain or identity mismatch aborts
+   the run. The local dashboard shows recorded and reserved spending.
+4. Catch `MissionBudgetError` in Node or check exit code 3 from mission.mjs.
+   Inspect the checkpoint and runtime audit. Resume with unchanged configuration
+   after missing evidence becomes available. A restart checks past sessions
+   again and retains reservations for unresolved starts. A permanent budget
+   shortfall requires a new mission. Review prior actions before repeating work.
+
+This is a session admission check. An active session can exceed its reservation
+and remote work can continue after local cancellation. Choose a conservative
+reservation and set runtime or provider limits for stronger controls. Charges
+outside recorded model calls are excluded. The usage reporter defaults to
+the configured price file for guarded runs. Omitting spend preserves the
+original behavior and requires no additional audit access.

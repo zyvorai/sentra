@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { capacityReport, policies, scheduleMission } from "./mission-schedule.js";
 import { collectMissionUsage, inputDigest } from "./mission-usage.js";
+import { missionBudget, MissionBudgetError, validateSpend } from "./mission-budget.js";
 import { monitorMission } from "./mission-monitor.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -40,7 +41,7 @@ function sessionsPerTask(config) {
 function configure(source) {
   const config = structuredClone(source);
   fields(config, ["objective", "planner", "reviewer", "workers", "maxTasks", "maxSessions",
-    "maxRevisions", "concurrency", "user_id", "tasks", "schedule", "durations", "maxRetries", "failurePolicy"]);
+    "maxRevisions", "concurrency", "user_id", "tasks", "schedule", "durations", "maxRetries", "failurePolicy", "spend"]);
   const { planner, reviewer, workers, tasks } = config;
   text(config.objective, 4000);
   name(reviewer);
@@ -59,6 +60,7 @@ function configure(source) {
     worker.slots = integer(worker.slots === undefined ? 1 : worker.slots, 1, 16);
   }
   // Leave omitted options absent so older checkpoint fingerprints still match.
+  if (config.spend !== undefined) validateSpend(config.spend);
   if (config.maxRetries !== undefined) integer(config.maxRetries, 0, 3);
   if (config.failurePolicy !== undefined) {
     check(["stop", "isolate"].includes(config.failurePolicy), "invalid mission failure policy");
@@ -99,7 +101,10 @@ function route(config, tasks) {
     return { id, agent: chosen.agent, input: { capability, instruction }, needs, collect, priority };
   });
   const { layers } = compile({ steps, concurrency: config.concurrency });
-  return { maximum, layers, schedule: config.schedule ?? "layered",
+  return { maximum, layers,
+    ...(config.spend && { spend: { limitMicros: config.spend.limitMicros,
+      reserveMicros: config.spend.reserveMicros, currency: config.spend.priceFile.currency } }),
+    schedule: config.schedule ?? "layered",
     maxRetries: config.maxRetries ?? 0, failurePolicy: config.failurePolicy ?? "stop",
     tasks: steps.map(({ input, ...step }) => ({ ...step, ...input })) };
 }
@@ -145,7 +150,9 @@ function openCheckpoint(path, resume, fingerprint, cap) {
 export async function missionUsage(client, source, settings) {
   const config = configure(source);
   const state = openCheckpoint(resolve(settings.checkpoint), true, digest([client.baseUrl, config]), config.maxSessions);
-  return collectMissionUsage(client, state, config, settings);
+  return collectMissionUsage(client, state, config, {
+    ...settings, priceFile: settings.priceFile ?? config.spend?.priceFile,
+  });
 }
 
 const failures = ["failed", "expired", "cancelled"];
@@ -157,10 +164,9 @@ class TerminalFailure extends Error {
   }
 }
 
-function dispatcher(client, config, state, path, signal, emit) {
-  async function start(role, agent, input, taskId, round, attempt) {
+function dispatcher(client, config, state, path, signal, emit, admit) {
+  async function start(id, role, agent, input, taskId, round, attempt) {
     signal?.throwIfAborted();
-    const id = role + ":" + taskId + ":" + round + (attempt ? ":" + attempt : "");
     const hash = digest([agent, input]);
     let job = state.jobs.find(item => item.id === id);
     if (!job) {
@@ -199,7 +205,7 @@ function dispatcher(client, config, state, path, signal, emit) {
       output = await session.result({ signal });
     } catch (error) {
       signal.throwIfAborted();
-      if (!taskId || job.outputHash || (!config.maxRetries && config.failurePolicy !== "isolate")) throw error;
+      if (!taskId || job.outputHash || (!config.spend && !config.maxRetries && config.failurePolicy !== "isolate")) throw error;
       const latest = await client.sessions.get(job.sessionId);
       signal.throwIfAborted();
       verify(latest);
@@ -222,7 +228,9 @@ function dispatcher(client, config, state, path, signal, emit) {
   return async function dispatch(role, agent, input, taskId = "", round = 0) {
     for (let attempt = 0; ; attempt++) {
       try {
-        return await start(role, agent, input, taskId, round, attempt);
+        const id = role + ":" + taskId + ":" + round + (attempt ? ":" + attempt : "");
+        const execute = () => start(id, role, agent, input, taskId, round, attempt);
+        return await (admit ? admit(id, execute) : execute());
       } catch (error) {
         if (!(error instanceof TerminalFailure) || !taskId || error.reason !== "failed" ||
             attempt >= (config.maxRetries ?? 0)) throw error;
@@ -283,7 +291,8 @@ export async function runMission(client, source, { checkpoint, resume = false, a
       monitor.event(event);
       onProgress?.({ ...event, runId: state.runId, sessions: state.jobs.length });
     };
-    const dispatch = dispatcher(client, config, state, path, controller.signal, emit);
+    const admit = config.spend ? await missionBudget(client, config, state, controller.signal, monitor) : null;
+    const dispatch = dispatcher(client, config, state, path, controller.signal, emit, admit);
     let plan = fixed;
     if (!plan) {
       const capabilities = [...new Set(config.workers.flatMap(worker => worker.capabilities))];
@@ -327,7 +336,7 @@ export async function runMission(client, source, { checkpoint, resume = false, a
     if (!await consent({ phase: "delivery", objective: config.objective, status, tasks })) return finish("declined");
     return finish(status, tasks);
   } catch (error) {
-    monitor?.phase("interrupted");
+    monitor?.phase(error instanceof MissionBudgetError ? "budget_paused" : "interrupted");
     throw error;
   } finally {
     signal?.removeEventListener("abort", stop);

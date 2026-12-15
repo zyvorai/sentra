@@ -162,3 +162,4 @@ export { briefStatus, briefUsage, inspectBriefWorkers, runCheckpointedBrief } fr
 export { analyzeMission, missionUsage, previewMission, runMission } from "./mission.js";
 export { missionSnapshot } from "./mission-monitor.js";
 export { renderMissionDashboard } from "./mission-dashboard.js";
+export { MissionBudgetError } from "./mission-budget.js";

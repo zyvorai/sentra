@@ -7,7 +7,7 @@ function amount(value) {
   return value;
 }
 
-function rates(card) {
+export function rates(card) {
   if (!card || typeof card !== "object" || Array.isArray(card) ||
       (card.currency !== undefined && typeof card.currency !== "string")) {
     throw new TypeError("invalid price file");
