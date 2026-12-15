@@ -136,3 +136,20 @@ Use `set_eval_nightly(suite_id, True)` to opt into automatic evaluations, `False
 ## Agent goals
 
 [Request and review plans, manage automatic execution and track blocked steps and retries](../GOALS.md).
+
+## Require a specific deployment
+
+Pass the trusted 64-character lowercase deployment digest to create_session.
+This requires a runtime with the verified creation route.
+
+```python
+session = client.create_session(
+    "echo-agent", {"text": "hello"}, request_id=task_id,
+    expected_digest_sha256=os.environ["APPROVED_AGENT_SHA256"],
+)
+```
+
+A changed deployment raises RuntimeAPIError with status 412 before sandbox
+allocation. Retrying a request ID with incompatible session context returns
+409. The client never retries an unsuccessful verified request on the
+ordinary route. Reuse the same request ID and digest after a transport error.

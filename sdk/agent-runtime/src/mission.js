@@ -205,7 +205,7 @@ function dispatcher(client, config, state, path, signal, emit, admit) {
     signal?.throwIfAborted();
     const hash = digest([agent, input]);
     let job = state.jobs.find(item => item.id === id);
-    if (config.readiness && !job?.sessionId) {
+    if (config.readiness && !config.readiness.verifiedStart && !job?.sessionId) {
       await verifyDeployment(client, agent, state.deployments[agent], signal);
     }
     if (!job) {
@@ -222,7 +222,11 @@ function dispatcher(client, config, state, path, signal, emit, admit) {
     const info = { role, agent, taskId, round, attempt };
     emit({ ...info, event: job.sessionId ? "reconnecting" : "starting" });
     signal?.throwIfAborted();
-    const session = job.sessionId ? await client.sessions.get(job.sessionId) : await client.sessions.create(request);
+    let session;
+    if (job.sessionId) session = await client.sessions.get(job.sessionId);
+    else if (config.readiness?.verifiedStart) {
+      session = await client.sessions.createVerified(request, state.deployments[agent]);
+    } else session = await client.sessions.create(request);
     const verify = session => check(typeof session.id === "string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(session.id) &&
       (!config.readiness || (session.agent_version === state.deployments[agent].slice(0, 12) &&
         session.start_policy === request.start_policy &&
@@ -320,6 +324,9 @@ async function executeTask(task, config, results, dispatch, emit, gate) {
 
 export async function runMission(client, source, { checkpoint, resume = false, approve, approveHandoff, onProgress, signal }) {
   const config = configure(source);
+  if (config.readiness?.verifiedStart) {
+    check(typeof client.sessions.createVerified === "function", "verified session client required");
+  }
   if (config.handoffs?.some(rule => rule.action === "review")) {
     check(typeof approveHandoff === "function", "expected a handoff approval callback");
   }

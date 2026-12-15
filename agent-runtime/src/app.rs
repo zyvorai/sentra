@@ -305,6 +305,7 @@ pub fn public_router(state: Arc<AppState>) -> Router {
             "/v1/sessions",
             get(list_sessions).post(create_session_route),
         )
+        .route("/v1/sessions/verified", post(create_verified_session))
         // AG-UI: a chat client's run becomes a Keep session (see agui.rs). It cannot approve or deny anything.
         .route("/v1/agui", post(crate::agui::agui_run))
         .route("/v1/sessions/{id}", get(get_session).delete(delete_session))
@@ -1036,7 +1037,43 @@ async fn reconcile_warm_pool(
 pub(crate) async fn create_session_route(
     State(state): State<Arc<AppState>>,
     Extension(principal): Extension<Principal>,
-    Json(mut req): Json<CreateSessionRequest>,
+    Json(req): Json<CreateSessionRequest>,
+) -> ApiResult<(StatusCode, Json<SessionView>)> {
+    start_as_principal(state, principal, req, None).await
+}
+
+// A distinct route prevents older runtimes from silently ignoring a digest
+// field on a normal create request.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VerifiedSessionRequest {
+    expected_digest_sha256: String,
+    request: CreateSessionRequest,
+}
+
+async fn create_verified_session(
+    State(state): State<Arc<AppState>>,
+    Extension(principal): Extension<Principal>,
+    Json(body): Json<VerifiedSessionRequest>,
+) -> ApiResult<(StatusCode, Json<SessionView>)> {
+    let digest = body.expected_digest_sha256;
+    if digest.len() != 64
+        || !digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(ApiError::bad_request(
+            "expected_digest_sha256 must be 64 lowercase hexadecimal characters",
+        ));
+    }
+    start_as_principal(state, principal, body.request, Some(digest)).await
+}
+
+async fn start_as_principal(
+    state: Arc<AppState>,
+    principal: Principal,
+    mut req: CreateSessionRequest,
+    expected_digest: Option<String>,
 ) -> ApiResult<(StatusCode, Json<SessionView>)> {
     if let Some(uid) = principal.user() {
         if req.user_id.as_deref().is_some_and(|u| u != uid) {
@@ -1047,7 +1084,7 @@ pub(crate) async fn create_session_route(
         req.user_id = Some(uid.to_string());
         crate::usage::check_run_quota(&state, uid, crate::usage::Limits::from_env()).await?;
     }
-    create_session(State(state), Json(req)).await
+    admit_session(state, req, None, false, expected_digest).await
 }
 
 pub(crate) async fn create_session(
@@ -1065,6 +1102,16 @@ pub(crate) async fn create_session_for(
     pinned: Option<crate::model::AgentRecord>,
     shadow: bool,
 ) -> ApiResult<(StatusCode, Json<SessionView>)> {
+    admit_session(state, req, pinned, shadow, None).await
+}
+
+async fn admit_session(
+    state: Arc<AppState>,
+    req: CreateSessionRequest,
+    pinned: Option<crate::model::AgentRecord>,
+    shadow: bool,
+    expected_digest: Option<String>,
+) -> ApiResult<(StatusCode, Json<SessionView>)> {
     let admission_started = std::time::Instant::now();
     let admitted_at = Utc::now();
     let agent = match pinned {
@@ -1075,6 +1122,18 @@ pub(crate) async fn create_session_for(
             .await
             .ok_or_else(|| ApiError::not_found("agent not found"))?,
     };
+
+    // Use this exact record for pool selection, cold provisioning and the
+    // guest bundle. Never resolve the live deployment again after comparison.
+    if expected_digest
+        .as_ref()
+        .is_some_and(|expected| expected != &agent.digest_sha256)
+    {
+        return Err(ApiError {
+            status: StatusCode::PRECONDITION_FAILED,
+            message: "agent deployment digest changed".into(),
+        });
+    }
 
     let request_id = req
         .request_id
@@ -1131,6 +1190,17 @@ pub(crate) async fn create_session_for(
                 .find_session_by_request_id(&agent.name, value)
                 .await
             {
+                if expected_digest.is_some()
+                    && (existing.agent_version != agent.version
+                        || existing.start_policy != start_policy
+                        || existing.user_id != req.user_id
+                        || existing.parent_session_id != req.parent_session_id
+                        || existing.shadow)
+                {
+                    return Err(ApiError::conflict(
+                        "request_id belongs to a different session context",
+                    ));
+                }
                 if existing.input != req.input {
                     return Err(ApiError::conflict(
                         "request_id was already used for this agent with different input",
@@ -1297,6 +1367,7 @@ pub(crate) async fn create_session_for(
                 json!({
                     "sandbox_id": sandbox_id,
                     "agent_version": agent.version.clone(),
+                    "verified_digest_sha256": expected_digest,
                     "agent_owner": agent.manifest.owner.clone(),
                     "request_id": request_id.clone(),
                     "start_policy": start_policy,
@@ -6056,6 +6127,121 @@ mod tests {
             .await
             .unwrap();
         r
+    }
+
+    fn verified_request(digest: String) -> Json<VerifiedSessionRequest> {
+        Json(VerifiedSessionRequest {
+            expected_digest_sha256: digest,
+            request: serde_json::from_value(json!({
+                "agent": "a",
+                "request_id": "checked-1",
+                "input": {}
+            }))
+            .unwrap(),
+        })
+    }
+
+    #[tokio::test]
+    async fn verified_start_checks_the_entire_digest_before_sandbox_admission() {
+        let state = crate::goals::tests::test_state().await;
+        session_with_manifest(&state, json!({})).await;
+        let agent = state.store.get_agent("a").await.unwrap();
+        let mut changed = agent.digest_sha256.clone();
+        let last = changed.pop().unwrap();
+        changed.push(if last == '0' { '1' } else { '0' });
+        for (expected, status) in [
+            (agent.version, StatusCode::BAD_REQUEST),
+            ("G".repeat(64), StatusCode::BAD_REQUEST),
+            (changed, StatusCode::PRECONDITION_FAILED),
+        ] {
+            let err = create_verified_session(
+                State(state.clone()),
+                Extension(Principal::Operator),
+                verified_request(expected),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(err.status(), status);
+        }
+        assert_eq!(state.store.list_sessions().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn verified_start_preserves_user_binding_and_warm_requirements() {
+        let state = crate::goals::tests::test_state().await;
+        session_with_manifest(&state, json!({})).await;
+        let agent = state.store.get_agent("a").await.unwrap();
+        let mut body = verified_request(agent.digest_sha256.clone());
+        body.request.user_id = Some("other".into());
+        let principal = Principal::User {
+            id: "alice".into(),
+            scopes: vec![Scope::Run],
+        };
+        let err = create_verified_session(State(state.clone()), Extension(principal), body)
+            .await
+            .unwrap_err();
+        assert_eq!(err.status(), StatusCode::FORBIDDEN);
+        let mut body = verified_request(agent.digest_sha256);
+        body.request.start_policy = SessionStartPolicy::RequireWarm;
+        let err = create_verified_session(State(state), Extension(Principal::Operator), body)
+            .await
+            .unwrap_err();
+        assert_eq!(err.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn verified_retry_reuses_only_a_matching_session() {
+        let state = crate::goals::tests::test_state().await;
+        let session = session_with_manifest(&state, json!({})).await;
+        let digest = state.store.get_agent("a").await.unwrap().digest_sha256;
+        state
+            .store
+            .update_session(session.id, |s| s.request_id = Some("checked-1".into()))
+            .await
+            .unwrap();
+        let (status, Json(view)) = create_verified_session(
+            State(state.clone()),
+            Extension(Principal::Operator),
+            verified_request(digest.clone()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(view.id, session.id);
+        for mismatch in ["policy", "user", "parent", "input", "version"] {
+            let mut body = verified_request(digest.clone());
+            state
+                .store
+                .update_session(session.id, |s| s.parent_session_id = None)
+                .await
+                .unwrap();
+            match mismatch {
+                "policy" => body.request.start_policy = SessionStartPolicy::ColdOnly,
+                "user" => body.request.user_id = Some("alice".into()),
+                "parent" => {
+                    let parent = Uuid::new_v4();
+                    state
+                        .store
+                        .update_session(session.id, |s| s.parent_session_id = Some(parent))
+                        .await
+                        .unwrap();
+                }
+                "input" => body.request.input = json!(false),
+                _ => {
+                    state
+                        .store
+                        .update_session(session.id, |s| s.agent_version = "old".into())
+                        .await
+                        .unwrap();
+                }
+            }
+            let caller = Extension(Principal::Operator);
+            let err = create_verified_session(State(state.clone()), caller, body)
+                .await
+                .unwrap_err();
+            assert_eq!(err.status(), StatusCode::CONFLICT);
+        }
+        assert_eq!(state.store.list_sessions().await.len(), 1);
     }
 
     /// A running session whose pinned agent version carries `extra` manifest fields.

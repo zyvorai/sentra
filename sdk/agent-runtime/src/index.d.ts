@@ -255,6 +255,7 @@ export declare class Fabric {
   agent(name: string): { run(input?: unknown, options?: { ttl_seconds?: number; request_id?: string; user_id?: string; start_policy?: "prefer-warm" | "require-warm" | "cold-only" }): Promise<Session> };
   sessions: {
     create(request: CreateSessionRequest): Promise<Session>;
+    createVerified(request: CreateSessionRequest, expectedDigest: string): Promise<Session>;
     planBatch(requests: BatchRequest[]): Promise<BatchOutcome[]>;
     submitBatch(requests: BatchRequest[], options?: BatchOptions): Promise<BatchOutcome[]>;
     createMany(requests: CreateSessionRequest[], options?: { concurrency?: number }): Promise<Session[]>;

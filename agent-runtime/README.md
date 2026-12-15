@@ -662,3 +662,31 @@ A push to `main` also runs [`.github/workflows/lab-deploy.yml`](../.github/workf
 - guest HTTP error bodies are fixed strings (`upstream request failed`, `request failed`). The exception is written to the guest process log, not the response. A failed session records `error.message` in `session.failed`, not the stack.
 
 This broker protects managed provider credentials. For a full no-bypass sandbox, pair it with FluxVM Network Fabric default-deny rules so the guest can reach only the broker/DNS and required internal services.
+
+## Start a session against an approved deployment
+
+Use `POST /v1/sessions/verified` with the same run scope as ordinary session
+creation. Send a JSON envelope containing `expected_digest_sha256` and
+`request`. The nested request uses the normal session creation schema.
+Supply the full lowercase digest from a trusted deployment record.
+The digest covers both the bundle and the serialized manifest.
+
+The runtime compares the digest with the selected active deployment before
+claiming a warm sandbox or starting a cold one. It carries that same record
+through provisioning. A concurrent promotion does not switch an accepted
+request to another deployment. This endpoint cannot start an arbitrary
+historical version. The session.created event records the verified digest.
+
+- HTTP 400 indicates a malformed digest. Invalid JSON envelopes are rejected
+  by the JSON extractor.
+- HTTP 412 indicates the active deployment differs. This check runs before
+  request ID lookup. If the response to a previous attempt was lost, a 412
+  after promotion does not rule out an earlier successful creation.
+- HTTP 409 indicates a request ID conflict when the existing session has a
+  different version, input, user, parent or start policy, or is a shadow run.
+- A compatible retry returns the existing session. Usual admission limits,
+  user binding and warm pool policies still apply.
+
+The separate endpoint keeps old runtimes from ignoring the precondition.
+See the [mission SDK](../sdk/agent-runtime/MISSIONS.md) and
+[Python client](../sdk/agent-runtime-python/README.md) for examples.

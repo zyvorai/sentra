@@ -29,6 +29,18 @@ export class Fabric {
       planBatch: async requests => planBatch(this, requests),
       submitBatch: (requests, options) => submitBatch(this, requests, options),
       create: async (request) => new Session(this, await this.request("POST", "/v1/sessions", request)),
+      createVerified: async (request, expectedDigest) => {
+        if (typeof expectedDigest !== "string" || !/^[a-f0-9]{64}$/.test(expectedDigest)) {
+          throw new TypeError("expected a lowercase SHA-256 deployment digest");
+        }
+        const agent = request.agent;
+        const value = await this.request("POST", "/v1/sessions/verified",
+          { expected_digest_sha256: expectedDigest, request }, {}, undefined, "error");
+        if (value?.agent !== agent || value.agent_version !== expectedDigest.slice(0, 12)) {
+          throw new Error("unexpected verified session deployment");
+        }
+        return new Session(this, value);
+      },
       createMany: async (requests, { concurrency = 4 } = {}) => {
         if (!Array.isArray(requests)) throw new TypeError("requests must be an array");
         if (!Number.isInteger(concurrency) || concurrency < 1) {

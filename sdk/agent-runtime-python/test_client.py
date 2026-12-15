@@ -75,3 +75,35 @@ class ClientTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.client.cancel("../other")
         self.assertFalse(self.server.calls)
+
+    def test_verified_start(self):
+        digest = "ab" * 32
+        data = {"id": str(uuid4()), "agent": "echo", "agent_version": digest[:12]}
+        self.server.reply = 201, json.dumps(data).encode()
+        result = self.client.create_session("echo", False, request_id="job-1",
+                                            start_policy="cold-only", user_id="alice",
+                                            expected_digest_sha256=digest)
+        self.assertEqual(result, data)
+        self.assertEqual(self.server.calls, [("POST", "/api/v1/sessions/verified", "Bearer test", {
+            "expected_digest_sha256": digest,
+            "request": {"agent": "echo", "input": False, "request_id": "job-1",
+                        "start_policy": "cold-only", "user_id": "alice"},
+        })])
+
+    def test_verified_start_never_retries_as_unchecked(self):
+        for code in (404, 405, 409, 412):
+            self.server.reply = code, b'{"error":"unavailable"}'
+            with self.assertRaises(RuntimeAPIError) as error:
+                self.client.create_session("echo", expected_digest_sha256="a" * 64)
+            self.assertEqual(error.exception.status, code)
+        self.assertEqual(len(self.server.calls), 4)
+        self.assertTrue(all(c[1].endswith("/sessions/verified") for c in self.server.calls))
+
+    def test_verified_start_rejects_malformed_digest_and_identity_drift(self):
+        for digest in ("", "a" * 12, "B" * 64, 42):
+            with self.assertRaises(ValueError):
+                self.client.create_session("echo", expected_digest_sha256=digest)
+        self.assertEqual(self.server.calls, [])
+        self.server.reply = 200, b'{"agent":"echo","agent_version":"different"}'
+        with self.assertRaisesRegex(RuntimeError, "unexpected verified"):
+            self.client.create_session("echo", expected_digest_sha256="a" * 64)

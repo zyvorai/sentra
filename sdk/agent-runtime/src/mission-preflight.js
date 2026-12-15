@@ -7,8 +7,9 @@ const object = value => value && typeof value === "object" && !Array.isArray(val
 export function validateReadiness(config) {
   const policy = config.readiness;
   if (policy === undefined) return;
-  if (!object(policy) || Object.keys(policy).some(key => !["startPolicy", "requireModel", "digests"].includes(key)) ||
+  if (!object(policy) || Object.keys(policy).some(key => !["startPolicy", "requireModel", "digests", "verifiedStart"].includes(key)) ||
       (policy.startPolicy !== undefined && !["prefer-warm", "require-warm", "cold-only"].includes(policy.startPolicy)) ||
+      (policy.verifiedStart !== undefined && typeof policy.verifiedStart !== "boolean") ||
       (policy.requireModel !== undefined && typeof policy.requireModel !== "boolean")) {
     throw new TypeError("invalid mission readiness policy");
   }
@@ -112,6 +113,7 @@ export async function inspectDeployments(client, config, plan, signal) {
     deployments.push(await inspect(client, config, target, startPolicy, signal));
   }
   return {
+    verifiedStart: config.readiness?.verifiedStart === true,
     ready: deployments.every(row => !row.errors.length), startPolicy, deployments,
     maximumSessions: plan?.maximum ?? config.maxSessions,
     planning: config.planner ? "dynamic" : "fixed",

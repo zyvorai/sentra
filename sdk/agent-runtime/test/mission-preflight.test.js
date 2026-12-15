@@ -207,3 +207,35 @@ test("CLI preflight reads only agent metadata and returns code four for blocked 
   assert.equal(requests.length, 6);
   assert.ok(requests.every(([method, url]) => method === "GET" && url.startsWith("/v1/agents/")));
 });
+
+test("verified starts bind planner, workers and reviewers and reconnect without new POSTs", async t => {
+  const { client, run, calls, reads } = fixture(t);
+  const create = client.sessions.create;
+  client.sessions.create = () => assert.fail("unchecked creation");
+  client.sessions.createVerified = (req, digest) => {
+    assert.equal(digest, sha);
+    return create(req);
+  };
+  const source = { ...dynamic, readiness: { verifiedStart: true } };
+  const result = await run(source, { approve(decision) {
+    if (decision.plan) assert.equal(decision.plan.readiness.verifiedStart, true);
+    return true;
+  } });
+  assert.equal(result.status, "completed");
+  assert.equal(reads.length, 6);
+  assert.deepEqual(calls.map(req => req.agent), ["mission-planner", "mission-worker", "mission-reviewer"]);
+  await run(source, { resume: true });
+  assert.equal(calls.length, 3);
+});
+
+test("verified starts require client support and cannot silently downgrade", async t => {
+  const { client, run, calls, checkpoint } = fixture(t);
+  await assert.rejects(run({ ...config, readiness: { verifiedStart: "true" } }), /readiness policy/);
+  const source = { ...config, readiness: { verifiedStart: true } };
+  await assert.rejects(run(source), /verified session client/);
+  assert.equal(existsSync(checkpoint), false);
+  client.sessions.createVerified = async () => { throw Object.assign(Error("changed"), { status: 412 }); };
+  await assert.rejects(run(source), error => error.status === 412);
+  assert.equal(calls.length, 0);
+  await assert.rejects(run(config, { resume: true }), /mismatch/);
+});
