@@ -262,6 +262,8 @@ for (const item of outcomes) {
 
 Call `stop.abort()` to stop queued work. In-flight submissions can still complete. The default concurrency is four, configurable from one to 32. Set `stopOnError: false` to continue after a rejected or uncertain request. A conflict detected in the initial inventory always blocks new submissions.
 
+Set `requireVerified: true` on both calls and supply `expected_digest_sha256` per row to pin deployments. Use `reviewBatch(outcomes)` to group row indexes by recovery action.
+
 The [batch recovery guide](../SESSION_BATCHES.md) covers input validation, outcome states and how to resume with either SDK.
 
 ## Evaluate a deployed agent

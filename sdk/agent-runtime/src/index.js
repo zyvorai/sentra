@@ -9,6 +9,7 @@ import { scheduleBody } from "./schedules.js";
 export { previewCron, reviewSchedules } from "./schedules.js";
 import { waitEval } from "./eval-review.js";
 export { evaluateRun } from "./eval-review.js";
+export { reviewBatch } from "./session-batch.js";
 import { planBatch, submitBatch } from "./session-batch.js";
 
 export function defineAgent(definition) {
@@ -26,7 +27,7 @@ export class Fabric {
     this.token = token;
     this.fetch = fetchImpl;
     this.sessions = {
-      planBatch: async requests => planBatch(this, requests),
+      planBatch: async (requests, options) => planBatch(this, requests, options),
       submitBatch: (requests, options) => submitBatch(this, requests, options),
       create: async (request) => new Session(this, await this.request("POST", "/v1/sessions", request)),
       createVerified: async (request, expectedDigest) => {

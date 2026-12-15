@@ -9,6 +9,7 @@ from urllib.parse import urlencode, urlsplit
 from sentra_feedback import (feedback_body, preview_regression, review_feedback,
                              save_body, validate_rating)
 from uuid import UUID
+from sentra_batch import review_batch as review_batch
 from sentra_goals import GoalClient, goal_progress
 from sentra_evals import evaluate_run, wait_eval
 from sentra_schedules import preview_cron, schedule_body, review_schedules
@@ -220,15 +221,15 @@ class Client:
         """Verify the signature. Compare the returned signer with your expected key."""
         return self._request("POST", "recordings/verify", recording)
 
-    def plan_batch(self, requests):
+    def plan_batch(self, requests, *, require_verified=False):
         """Match requests to visible sessions without creating any."""
         from sentra_batch import plan_batch
-        return plan_batch(self, requests)
+        return plan_batch(self, requests, require_verified)
 
-    def submit_batch(self, requests, *, concurrency=4, stop_on_error=True, stop=None):
+    def submit_batch(self, requests, *, concurrency=4, stop_on_error=True, stop=None, require_verified=False):
         """Submit missing sessions once. Pass a threading.Event to stop queued work."""
         from sentra_batch import submit_batch
-        return submit_batch(self, requests, concurrency, stop_on_error, stop)
+        return submit_batch(self, requests, concurrency, stop_on_error, stop, require_verified)
 
     def rate_session(self, session_id, rating, *, note=None, correction=None, user_id=None):
         body = feedback_body(rating, note, correction, user_id)

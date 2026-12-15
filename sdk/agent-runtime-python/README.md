@@ -101,6 +101,8 @@ Planning validates the entire list locally, then reads visible sessions once. Su
 
 The default concurrency is four, configurable from one to 32. By default, a rejection or uncertain response stops new work. Set `stop_on_error=False` to continue independent requests. Already submitted requests can finish. A stop does not cancel remote sessions.
 
+Set `require_verified=True` on both calls and supply `expected_digest_sha256` per row to pin deployments. Use `sentra_agent.review_batch(outcomes)` to group row indexes by recovery action.
+
 See the [batch recovery guide](../SESSION_BATCHES.md) for state meanings and limitations.
 
 ## Evaluate a deployed agent

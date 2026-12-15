@@ -64,7 +64,7 @@ export interface CreateSessionRequest<TInput = unknown> {
   user_id?: string;
 }
 
-export type BatchRequest = CreateSessionRequest & { request_id: string };
+export type BatchRequest = CreateSessionRequest & { request_id: string; expected_digest_sha256?: string };
 export interface BatchOutcome {
   index: number;
   agent: string;
@@ -73,7 +73,20 @@ export interface BatchOutcome {
   session_id: string | null;
   http_status: number | null;
 }
-export interface BatchOptions {
+export interface BatchPlanOptions {
+  /** Reject any unpinned request before reading inventory. */
+  requireVerified?: boolean;
+}
+export interface BatchReview {
+  total: number;
+  confirmed: number[];
+  replan: number[];
+  changed: number[];
+  blocked: number[];
+  complete: boolean;
+}
+export function reviewBatch(outcomes: BatchOutcome[]): BatchReview;
+export interface BatchOptions extends BatchPlanOptions {
   /** From 1 through 32. Defaults to 4. */
   concurrency?: number;
   /** Stop scheduling new writes on a rejected or unknown response. Defaults to true. */
@@ -256,7 +269,7 @@ export declare class Fabric {
   sessions: {
     create(request: CreateSessionRequest): Promise<Session>;
     createVerified(request: CreateSessionRequest, expectedDigest: string): Promise<Session>;
-    planBatch(requests: BatchRequest[]): Promise<BatchOutcome[]>;
+    planBatch(requests: BatchRequest[], options?: BatchPlanOptions): Promise<BatchOutcome[]>;
     submitBatch(requests: BatchRequest[], options?: BatchOptions): Promise<BatchOutcome[]>;
     createMany(requests: CreateSessionRequest[], options?: { concurrency?: number }): Promise<Session[]>;
     get(id: string): Promise<Session>;

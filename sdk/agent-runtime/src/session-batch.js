@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-const fields = new Set(["agent", "input", "request_id", "user_id", "start_policy", "ttl_seconds"]);
+const fields = new Set(["agent", "input", "request_id", "user_id", "start_policy", "ttl_seconds", "expected_digest_sha256"]);
 
 function validateJson(value, ancestors = new Set()) {
   if (value === null || typeof value === "string" || typeof value === "boolean") return;
@@ -23,10 +23,11 @@ function validateJson(value, ancestors = new Set()) {
 
 const keyOf = row => JSON.stringify([row.agent, row.request_id]);
 
-function prepare(requests) {
+function prepare(requests, requireVerified) {
+  if (typeof requireVerified !== "boolean") throw new TypeError("requireVerified must be a boolean");
   if (!Array.isArray(requests)) throw new TypeError("expected an array of requests");
   const seen = new Set();
-  return Array.from(requests, (row, index) => {
+  const rows = Array.from(requests, (row, index) => {
     if (!row || typeof row !== "object" || Array.isArray(row) ||
         Object.keys(row).some(key => !fields.has(key))) {
       throw new TypeError(`invalid request fields at index ${index}`);
@@ -58,6 +59,21 @@ function prepare(requests) {
     }
     return row;
   });
+  if (requireVerified || rows.some(row => Object.hasOwn(row, "expected_digest_sha256"))) {
+    const pins = new Map();
+    for (const [index, row] of rows.entries()) {
+      const digest = row.expected_digest_sha256;
+      if (!Object.hasOwn(row, "expected_digest_sha256") ||
+          typeof digest !== "string" || !/^[0-9a-f]{64}$/.test(digest)) {
+        throw new TypeError(`invalid expected_digest_sha256 at index ${index}`);
+      }
+      if (pins.has(row.agent) && pins.get(row.agent) !== digest) {
+        throw new TypeError(`inconsistent deployment at index ${index}`);
+      }
+      pins.set(row.agent, digest);
+    }
+  }
+  return rows;
 }
 
 function same(a, b) {
@@ -72,6 +88,8 @@ function same(a, b) {
 
 function matches(row, session) {
   return typeof session?.id === "string" && session.id && keyOf(row) === keyOf(session) &&
+    (!Object.hasOwn(row, "expected_digest_sha256") ||
+      (session.agent_version === row.expected_digest_sha256.slice(0, 12) && !session.shadow)) &&
     same(row.input ?? null, session.input) &&
     (row.user_id === undefined || row.user_id === session.user_id) &&
     (session.start_policy ?? "prefer-warm") === (row.start_policy ?? "prefer-warm") &&
@@ -104,16 +122,16 @@ async function plan(client, rows) {
   });
 }
 
-export function planBatch(client, requests) {
-  return plan(client, prepare(requests));
+export function planBatch(client, requests, { requireVerified = false } = {}) {
+  return plan(client, prepare(requests, requireVerified));
 }
 
-export async function submitBatch(client, requests, { concurrency = 4, stopOnError = true, signal } = {}) {
+export async function submitBatch(client, requests, { concurrency = 4, stopOnError = true, requireVerified = false, signal } = {}) {
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 32) {
     throw new TypeError("concurrency must be an integer from 1 to 32");
   }
   if (typeof stopOnError !== "boolean") throw new TypeError("stopOnError must be a boolean");
-  const rows = prepare(requests);
+  const rows = prepare(requests, requireVerified);
   const results = await plan(client, rows);
   let halted = results.some(r => r.state === "conflict");
   let next = 0;
@@ -124,7 +142,10 @@ export async function submitBatch(client, requests, { concurrency = 4, stopOnErr
       const row = rows[i];
       try {
         // Let in-flight writes settle, even when the caller stops queued work.
-        const reply = await client.request("POST", "/v1/sessions", row, {}, undefined, "error");
+        const { expected_digest_sha256, ...request } = row;
+        const reply = Object.hasOwn(row, "expected_digest_sha256")
+          ? await client.sessions.createVerified(request, expected_digest_sha256)
+          : await client.request("POST", "/v1/sessions", row, {}, undefined, "error");
         results[i] = matches(row, reply) ? outcome(i, row, "accepted", reply.id) : outcome(i, row, "unknown");
       } catch (error) {
         const status = Number.isInteger(error?.status) ? error.status : null;
@@ -135,4 +156,28 @@ export async function submitBatch(client, requests, { concurrency = 4, stopOnErr
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, rows.length) }, worker));
   return results.map(r => r.state === "missing" ? { ...r, state: "skipped" } : r);
+}
+
+// Keep reports safe to aggregate without copying agent, user or task identifiers.
+export function reviewBatch(outcomes) {
+  if (!Array.isArray(outcomes)) throw new TypeError("expected batch outcomes");
+  const report = { total: outcomes.length, confirmed: [], replan: [], changed: [], blocked: [] };
+  for (const [index, item] of outcomes.entries()) {
+    if (item?.index !== index) throw new TypeError("expected outcomes in original order");
+    const { state, http_status: status } = item;
+    if (state === "accepted" || state === "existing") {
+      if (typeof item.session_id !== "string" || !item.session_id) throw new TypeError("missing session ID");
+      report.confirmed.push(index);
+    } else if (state === "rejected" && status === 412) {
+      report.changed.push(index);
+    } else if (["missing", "skipped", "unknown"].includes(state) ||
+               (state === "rejected" && status === 429)) {
+      report.replan.push(index);
+    } else if (state === "conflict" || state === "rejected") {
+      report.blocked.push(index);
+    } else {
+      throw new TypeError("invalid batch state");
+    }
+  }
+  return { ...report, complete: report.confirmed.length === report.total };
 }
