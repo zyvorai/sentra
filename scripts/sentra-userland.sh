@@ -14,6 +14,8 @@
 # The admin password is read once by fabricd on its first start: `cat $SENTRA_HOME/secrets/admin_password`.
 # fabricd's FluxVM driver points at a dead address so it cannot act on a FluxVM on the same host; set
 # fluxvm_url in $SENTRA_HOME/fabricd.toml, and ZYVOR_AGENT_FLUXVM_URL/TOKEN in secrets/runtime.env, to attach one.
+# Hibernate needs ZYVOR_AGENT_SNAPSHOT_DIR (set it in secrets/runtime.env) to be a root-owned directory outside /home that FluxVM can
+# write, e.g. /var/lib/fluxvm/agent-snapshots; the default $SENTRA_HOME/snap works only for a FluxVM that can write under /home.
 set -euo pipefail
 H="${SENTRA_HOME:-$HOME/sentra-run}"
 FABRICD_PORT="${SENTRA_PORT:-9195}"
@@ -80,7 +82,7 @@ start_cmd() {
       [[ -s "$H/secrets/runtime.env" ]] && . "$H/secrets/runtime.env"
       ZYVOR_AGENT_API_TOKEN="$(cat "$H/secrets/runtime_token")"
       ZYVOR_AGENT_LISTEN="127.0.0.1:$RUNTIME_PORT" ZYVOR_AGENT_EGRESS_LISTEN="127.0.0.1:$EGRESS_PORT"
-      ZYVOR_AGENT_STATE_DIR="$H/state" ZYVOR_AGENT_SNAPSHOT_DIR="$H/snap"
+      ZYVOR_AGENT_STATE_DIR="$H/state" ZYVOR_AGENT_SNAPSHOT_DIR="${ZYVOR_AGENT_SNAPSHOT_DIR:-$H/snap}"
       ZYVOR_AGENT_FLUXVM_URL="${ZYVOR_AGENT_FLUXVM_URL:-http://127.0.0.1:1}"
       set +a
       cd "$H"; setsid nohup "$H/bin/sentra-agent-runtime" >> "$H/logs/runtime.log" 2>&1 &
