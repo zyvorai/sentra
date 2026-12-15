@@ -59,8 +59,8 @@ these entries in the workers list, adjusting capability coverage for your plan.
 For each task in declaration order, the SDK selects an eligible worker with
 the lowest assigned task count divided by slots. A tie goes to the first
 registered worker. Assignment is deterministic and independent of live host
-load. Higher priority starts first within a dependency layer when slots permit.
-The next layer waits for the previous layer to finish.
+load. Higher priority starts first among eligible tasks when slots permit.
+The default schedule waits for each dependency layer to finish.
 
 - Each task specifies an id, capability and instruction. The planner cannot
   override a deployment, request ID, user identity or reviewer.
@@ -76,6 +76,49 @@ The next layer waits for the previous layer to finish.
   Invalid output or transport errors stop scheduling and release the lock
   after active tasks settle. Revisions may repeat a worker's actions.
   Use text-only or idempotent agents and retain runtime approval policies.
+
+## Compare schedules before dispatch
+
+Run an offline simulation with the included migration example. It needs no
+runtime, credentials or checkpoint.
+
+```sh
+node examples/mission.mjs analyze examples/mission-scheduling.json
+```
+
+Choose a `schedule` in the operator configuration. The dashboard shows the
+selected policy. Its stages always represent graph depth, even when tasks
+from multiple stages run together.
+
+| Schedule | When a task can start | Example elapsed units |
+| --- | --- | ---: |
+| layered (default) | All earlier stages have finished | 11 |
+| ready | Its own dependencies have finished | 10 |
+| critical | Same as ready, favoring the longest remaining chain for equal priorities | 9 |
+
+All modes require accepted prerequisites for dispatch. A rejection blocks
+descendants. Explicit priority wins over chain length. Remaining ties follow
+declaration order. A task holds one worker slot and one global concurrency
+slot across all reviews and revisions. Running work is never preempted.
+Keep layered scheduling if independent branches must wait for a stage boundary.
+
+Set `durations` to relative whole time units per registered capability, from
+1 to 86400. Unspecified capabilities use one unit. Include expected review
+and revision time in each estimate. These hints affect critical scheduling
+and simulation only. They do not impose timeouts. Keep both scheduling
+settings unchanged on resume.
+
+The report shows the longest dependency chain, each worker's assigned work
+and an optimistic lower bound combining the chain, global concurrency and
+worker slots. The three timelines assume every task passes and takes exactly
+its estimated duration. They exclude planning, human decisions and runtime
+queue delays. Real completion order can change the schedule. No policy is
+guaranteed to be fastest.
+
+In Node, call `analyzeMission(config)` for fixed tasks or
+`analyzeMission(config, candidateTasks)` for a proposed dynamic plan. Both
+use the same validation and session budget as preview. The report includes
+deployment and task names but omits prompts and instructions.
 
 ## Limits and recovery
 

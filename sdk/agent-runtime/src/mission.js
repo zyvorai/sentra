@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+import { capacityReport, policies, scheduleMission } from "./mission-schedule.js";
 import { monitorMission } from "./mission-monitor.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -34,7 +35,7 @@ function integer(value, min, max) {
 function configure(source) {
   const config = structuredClone(source);
   fields(config, ["objective", "planner", "reviewer", "workers", "maxTasks", "maxSessions",
-    "maxRevisions", "concurrency", "user_id", "tasks"]);
+    "maxRevisions", "concurrency", "user_id", "tasks", "schedule", "durations"]);
   const { planner, reviewer, workers, tasks } = config;
   text(config.objective, 4000);
   name(reviewer);
@@ -51,6 +52,12 @@ function configure(source) {
     check(Array.isArray(caps) && caps.length && caps.length <= 32 &&
       new Set(caps.map(name)).size === caps.length, "expected distinct capabilities");
     worker.slots = integer(worker.slots === undefined ? 1 : worker.slots, 1, 16);
+  }
+  // Leave omitted options absent so older checkpoint fingerprints still match.
+  if (config.schedule !== undefined) check(policies.includes(config.schedule), "invalid mission schedule");
+  if (config.durations !== undefined) {
+    fields(config.durations, workers.flatMap(worker => worker.capabilities));
+    for (const duration of Object.values(config.durations)) integer(duration, 1, 86400);
   }
   if (config.user_id !== undefined) text(config.user_id, 128);
   for (const [key, fallback, min, max] of [
@@ -83,14 +90,22 @@ function route(config, tasks) {
     return { id, agent: chosen.agent, input: { capability, instruction }, needs, collect, priority };
   });
   const { layers } = compile({ steps, concurrency: config.concurrency });
-  return { maximum, layers, tasks: steps.map(({ input, ...step }) => ({ ...step, ...input })) };
+  return { maximum, layers, schedule: config.schedule ?? "layered", tasks: steps.map(({ input, ...step }) => ({ ...step, ...input })) };
 }
 
 /** Preview fixed tasks or a candidate planner response without starting any sessions. */
-export function previewMission(config, candidate) {
-  const parsed = configure(config);
+function candidatePlan(parsed, candidate) {
   if (parsed.tasks !== undefined && candidate !== undefined) throw new TypeError("fixed plan already supplied");
   return route(parsed, structuredClone(candidate === undefined ? parsed.tasks : candidate));
+}
+
+export function previewMission(config, candidate) {
+  return candidatePlan(configure(config), candidate);
+}
+
+export function analyzeMission(config, candidate) {
+  const parsed = configure(config);
+  return capacityReport(candidatePlan(parsed, candidate), parsed);
 }
 
 function openCheckpoint(path, resume, fingerprint, cap) {
@@ -189,29 +204,6 @@ async function executeTask(task, config, results, dispatch, emit) {
   }
 }
 
-// Drain outstanding tasks before unlocking the checkpoint, including on errors.
-async function runLayer(queue, config, run, controller) {
-  const slots = new Map(config.workers.map(worker => [worker.agent, worker.slots]));
-  const active = new Set();
-  queue.sort((a, b) => b.priority - a.priority);
-  while (queue.length || active.size) {
-    while (!controller.signal.aborted && active.size < config.concurrency) {
-      const next = queue.findIndex(task => slots.get(task.agent) > 0);
-      if (next < 0) break;
-      const [task] = queue.splice(next, 1);
-      slots.set(task.agent, slots.get(task.agent) - 1);
-      const work = run(task).catch(error => controller.abort(error)).finally(() => {
-        active.delete(work);
-        slots.set(task.agent, slots.get(task.agent) + 1);
-      });
-      active.add(work);
-    }
-    if (!active.size) break;
-    await Promise.race(active);
-  }
-  controller.signal.throwIfAborted();
-}
-
 export async function runMission(client, source, { checkpoint, resume = false, approve, onProgress, signal }) {
   const config = configure(source);
   check(typeof approve === "function" && (onProgress === undefined || typeof onProgress === "function"),
@@ -261,9 +253,7 @@ export async function runMission(client, source, { checkpoint, resume = false, a
     const run = async task => {
       results.set(task.id, await executeTask(task, config, results, dispatch, emit));
     };
-    for (const layer of plan.layers) {
-      await runLayer(plan.tasks.filter(task => layer.includes(task.id)), config, run, controller);
-    }
+    await scheduleMission(plan, config, run, controller);
     const tasks = plan.tasks.map(task => results.get(task.id));
     const status = tasks.every(task => task.status === "accepted") ? "completed" : "needs_review";
     monitor.phase("delivery_review");

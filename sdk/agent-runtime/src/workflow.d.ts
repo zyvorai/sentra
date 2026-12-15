@@ -103,7 +103,12 @@ export interface MissionTask {
   collect?: string[];
 }
 
+export type MissionSchedule = "layered" | "ready" | "critical";
+
 export type Mission = {
+  schedule?: MissionSchedule;
+  /** Relative task durations by capability, including reviews. */
+  durations?: Record<string, number>;
   objective: string;
   reviewer: string;
   workers: Array<{ agent: string; capabilities: string[]; slots?: number }>;
@@ -115,6 +120,7 @@ export type Mission = {
 } & ({ planner: string; tasks?: never } | { tasks: MissionTask[]; planner?: never });
 
 export interface MissionPlan {
+  schedule: MissionSchedule;
   maximum: number;
   layers: string[][];
   tasks: Array<Required<MissionTask> & { agent: string }>;
@@ -136,6 +142,22 @@ export type MissionProgress = { runId: string; sessions: number; taskId: string 
   | { event: "blocked" }
 );
 
+export interface MissionAnalysis {
+  selected: MissionSchedule;
+  concurrency: number;
+  maximum: number;
+  criticalPath: string[];
+  criticalDuration: number;
+  lowerBound: number;
+  workers: Array<{ agent: string; slots: number; tasks: number; work: number; lowerBound: number }>;
+  schedules: Array<{
+    policy: MissionSchedule;
+    elapsed: number;
+    peak: number;
+    timeline: Array<{ id: string; agent: string; start: number; end: number }>;
+  }>;
+}
+export declare function analyzeMission(config: Mission, candidate?: MissionTask[]): MissionAnalysis;
 export declare function previewMission(config: Mission, candidate?: MissionTask[]): MissionPlan;
 export declare function runMission(client: Fabric, config: Mission, options: {
   checkpoint: string;
@@ -153,6 +175,7 @@ export declare function runMission(client: Fabric, config: Mission, options: {
 
 export type MissionTaskState = "queued" | "working" | "reviewing" | "revising" | "accepted" | "rejected" | "blocked";
 export interface MissionSnapshot {
+  schedule: MissionSchedule;
   runId: string;
   phase: "planning" | "plan_review" | "running" | "delivery_review" | "completed" | "needs_review" | "declined" | "interrupted";
   updatedAt: string;

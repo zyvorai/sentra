@@ -90,7 +90,7 @@ export function dashboardPage(view, mode) {
   ${metric("Needs attention", attention, `<small>${counts.rejected} rejected · ${counts.blocked} blocked</small>`)}
   </div>
   <h2>Task dependencies</h2>
-  <p class="sub">Reviewer · ${view.reviewer}. Only tasks listed under “Reads from” share their answers.</p>
+  <p class="sub">Schedule · ${view.schedule}. Reviewer · ${view.reviewer}. Only tasks listed under “Reads from” share their answers.</p>
   ${layers.map(layer => `<section class="stage"><p>Stage ${layer}</p>
     <div class="cards">${tasks.filter(t => t.layer === layer).map(card).join("")}</div></section>`).join("") ||
     "<p>Waiting for a validated plan.</p>"}
