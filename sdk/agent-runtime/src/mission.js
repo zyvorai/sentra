@@ -32,10 +32,14 @@ function integer(value, min, max) {
   return value;
 }
 
+function sessionsPerTask(config) {
+  return 2 * (1 + config.maxRevisions) * (1 + (config.maxRetries ?? 0));
+}
+
 function configure(source) {
   const config = structuredClone(source);
   fields(config, ["objective", "planner", "reviewer", "workers", "maxTasks", "maxSessions",
-    "maxRevisions", "concurrency", "user_id", "tasks", "schedule", "durations"]);
+    "maxRevisions", "concurrency", "user_id", "tasks", "schedule", "durations", "maxRetries", "failurePolicy"]);
   const { planner, reviewer, workers, tasks } = config;
   text(config.objective, 4000);
   name(reviewer);
@@ -54,6 +58,10 @@ function configure(source) {
     worker.slots = integer(worker.slots === undefined ? 1 : worker.slots, 1, 16);
   }
   // Leave omitted options absent so older checkpoint fingerprints still match.
+  if (config.maxRetries !== undefined) integer(config.maxRetries, 0, 3);
+  if (config.failurePolicy !== undefined) {
+    check(["stop", "isolate"].includes(config.failurePolicy), "invalid mission failure policy");
+  }
   if (config.schedule !== undefined) check(policies.includes(config.schedule), "invalid mission schedule");
   if (config.durations !== undefined) {
     fields(config.durations, workers.flatMap(worker => worker.capabilities));
@@ -66,14 +74,14 @@ function configure(source) {
   ]) {
     config[key] = integer(config[key] === undefined ? fallback : config[key], min, max);
   }
-  check(config.maxSessions >= (planner ? 1 : 0) + 2 * (1 + config.maxRevisions),
+  check(config.maxSessions >= (planner ? 1 : 0) + sessionsPerTask(config),
     "session budget cannot cover a single reviewed task");
   return config;
 }
 
 function route(config, tasks) {
   check(Array.isArray(tasks) && tasks.length > 0 && tasks.length <= config.maxTasks, "invalid task count");
-  const maximum = Number(Boolean(config.planner)) + tasks.length * 2 * (1 + config.maxRevisions);
+  const maximum = Number(Boolean(config.planner)) + tasks.length * sessionsPerTask(config);
   check(maximum <= config.maxSessions, "plan exceeds session budget");
   const assigned = new Map(config.workers.map(worker => [worker.agent, 0]));
   const steps = Array.from(tasks, task => {
@@ -90,7 +98,9 @@ function route(config, tasks) {
     return { id, agent: chosen.agent, input: { capability, instruction }, needs, collect, priority };
   });
   const { layers } = compile({ steps, concurrency: config.concurrency });
-  return { maximum, layers, schedule: config.schedule ?? "layered", tasks: steps.map(({ input, ...step }) => ({ ...step, ...input })) };
+  return { maximum, layers, schedule: config.schedule ?? "layered",
+    maxRetries: config.maxRetries ?? 0, failurePolicy: config.failurePolicy ?? "stop",
+    tasks: steps.map(({ input, ...step }) => ({ ...step, ...input })) };
 }
 
 /** Preview fixed tasks or a candidate planner response without starting any sessions. */
@@ -122,7 +132,7 @@ function openCheckpoint(path, resume, fingerprint, cap) {
     state.jobs.length <= cap, "mission checkpoint mismatch");
   for (const job of state.jobs) {
     check(typeof job.id === "string" && !keys.has(job.id) && /^[a-f0-9]{64}$/.test(job.hash) &&
-      ["starting", "running", "completed"].includes(job.status) &&
+      ["starting", "running", "completed", ...failures].includes(job.status) &&
       (job.status === "starting" ? job.sessionId === undefined : uuid.test(job.sessionId)) &&
       (job.status === "completed" ? /^[a-f0-9]{64}$/.test(job.outputHash) : job.outputHash === undefined),
     "invalid mission checkpoint job");
@@ -131,10 +141,19 @@ function openCheckpoint(path, resume, fingerprint, cap) {
   return state;
 }
 
+const failures = ["failed", "expired", "cancelled"];
+
+class TerminalFailure extends Error {
+  constructor(role, reason, round, attempt) {
+    super("mission " + role + " session " + reason);
+    Object.assign(this, { role, reason, round, attempt });
+  }
+}
+
 function dispatcher(client, config, state, path, signal, emit) {
-  return async function dispatch(role, agent, input, taskId = "", round = 0) {
+  async function start(role, agent, input, taskId, round, attempt) {
     signal?.throwIfAborted();
-    const id = role + ":" + taskId + ":" + round;
+    const id = role + ":" + taskId + ":" + round + (attempt ? ":" + attempt : "");
     const hash = digest([agent, input]);
     let job = state.jobs.find(item => item.id === id);
     if (!job) {
@@ -147,21 +166,41 @@ function dispatcher(client, config, state, path, signal, emit) {
     const request_id = "mission:" + state.runId + ":" + id;
     const request = { agent, input, request_id };
     if (config.user_id !== undefined) request.user_id = config.user_id;
-    const info = { role, agent, taskId, round };
+    const info = { role, agent, taskId, round, attempt };
     emit({ ...info, event: job.sessionId ? "reconnecting" : "starting" });
     signal?.throwIfAborted();
     const session = job.sessionId ? await client.sessions.get(job.sessionId) : await client.sessions.create(request);
-    check(typeof session.id === "string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(session.id) &&
+    const verify = session => check(typeof session.id === "string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(session.id) &&
       (!job.sessionId || job.sessionId === session.id) && session.agent === agent &&
       session.request_id === request_id && session.parent_session_id == null && isDeepStrictEqual(session.input, input) &&
       (config.user_id === undefined || session.user_id === config.user_id), "unexpected mission session");
+    verify(session);
     if (!job.sessionId) {
       job.sessionId = session.id;
       job.status = "running";
       save(path, state);
     }
     signal?.throwIfAborted();
-    const output = await session.result({ signal });
+    // Never infer a remote failure from an exception message or a broken
+    // stream. Confirm the exact retained request before replacing it.
+    if (failures.includes(job.status)) {
+      check(job.status === session.status, "retained mission failure changed");
+      throw new TerminalFailure(role, job.status, round, attempt);
+    }
+    let output;
+    try {
+      output = await session.result({ signal });
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!taskId || job.outputHash || (!config.maxRetries && config.failurePolicy !== "isolate")) throw error;
+      const latest = await client.sessions.get(job.sessionId);
+      signal.throwIfAborted();
+      verify(latest);
+      if (!failures.includes(latest.status)) throw error;
+      job.status = latest.status;
+      save(path, state);
+      throw new TerminalFailure(role, job.status, round, attempt);
+    }
     signal?.throwIfAborted();
     check(output != null && Buffer.byteLength(JSON.stringify(output)) <= 65536, "missing or oversized mission result");
     const outputHash = digest(output);
@@ -171,6 +210,18 @@ function dispatcher(client, config, state, path, signal, emit) {
     save(path, state);
     emit({ ...info, event: "completed", sessionId: session.id });
     return output;
+  }
+
+  return async function dispatch(role, agent, input, taskId = "", round = 0) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await start(role, agent, input, taskId, round, attempt);
+      } catch (error) {
+        if (!(error instanceof TerminalFailure) || !taskId || error.reason !== "failed" ||
+            attempt >= (config.maxRetries ?? 0)) throw error;
+        emit({ event: "retrying", role, agent, taskId, round, attempt: attempt + 1 });
+      }
+    }
   };
 }
 
@@ -229,7 +280,7 @@ export async function runMission(client, source, { checkpoint, resume = false, a
     let plan = fixed;
     if (!plan) {
       const capabilities = [...new Set(config.workers.flatMap(worker => worker.capabilities))];
-      const maxTasks = Math.min(config.maxTasks, Math.floor((config.maxSessions - 1) / (2 * (1 + config.maxRevisions))));
+      const maxTasks = Math.min(config.maxTasks, Math.floor((config.maxSessions - 1) / sessionsPerTask(config)));
       const response = await dispatch("planner", config.planner, { objective: config.objective, capabilities, maxTasks });
       fields(response, ["tasks"]);
       plan = route(config, response.tasks);
@@ -251,7 +302,16 @@ export async function runMission(client, source, { checkpoint, resume = false, a
     monitor.phase("running");
     const results = new Map();
     const run = async task => {
-      results.set(task.id, await executeTask(task, config, results, dispatch, emit));
+      try {
+        results.set(task.id, await executeTask(task, config, results, dispatch, emit));
+      } catch (error) {
+        if (!(error instanceof TerminalFailure)) throw error;
+        const { role, reason, round, attempt } = error;
+        emit({ event: "failed", taskId: task.id, role, reason, round, attempt });
+        if (config.failurePolicy !== "isolate") throw error;
+        results.set(task.id, { id: task.id, status: "failed", role, reason,
+          rounds: round + 1, attempts: attempt + 1 });
+      }
     };
     await scheduleMission(plan, config, run, controller);
     const tasks = plan.tasks.map(task => results.get(task.id));

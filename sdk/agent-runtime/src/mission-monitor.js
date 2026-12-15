@@ -4,7 +4,7 @@ import { readState, save } from "./workflow-store.js";
 
 const phases = ["planning", "plan_review", "running", "delivery_review", "completed",
   "needs_review", "declined", "interrupted"];
-const states = ["queued", "working", "reviewing", "revising", "accepted", "rejected", "blocked"];
+const states = ["queued", "working", "reviewing", "revising", "retrying", "failed", "accepted", "rejected", "blocked"];
 const identifier = /^[a-zA-Z0-9_-]{1,64}$/;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
@@ -94,13 +94,13 @@ export function missionSnapshot(checkpoint) {
   for (const task of tasks) {
     requireValue(task.needs.every(id => byId.get(id)?.layer < task.layer));
     requireValue(task.collect.every(id => task.needs.includes(id)));
-    task.blockedBy = task.needs.filter(id => ["rejected", "blocked"].includes(byId.get(id).status));
+    task.blockedBy = task.needs.filter(id => ["rejected", "failed", "blocked"].includes(byId.get(id).status));
   }
   const sessions = state.jobs.map(job => {
-    const [role, taskId, round] = valid(job.id, /^(?:planner::0|(?:worker|reviewer):[a-zA-Z0-9_-]{1,64}:[0-3])$/).split(":");
-    requireValue(["starting", "running", "completed"].includes(job.status));
+    const [role, taskId, round, attempt = "0"] = valid(job.id, /^(?:planner::0|(?:worker|reviewer):[a-zA-Z0-9_-]{1,64}:[0-3](?::[1-3])?)$/).split(":");
+    requireValue(["starting", "running", "completed", "failed", "expired", "cancelled"].includes(job.status));
     return {
-      role, taskId, round: Number(round) + 1, agent: valid(job.agent), status: job.status,
+      role, taskId, attempt: Number(attempt) + 1, round: Number(round) + 1, agent: valid(job.agent), status: job.status,
       sessionId: job.status === "starting" ? null : valid(job.sessionId, uuid),
     };
   });
@@ -108,6 +108,7 @@ export function missionSnapshot(checkpoint) {
     runId: valid(state.runId, uuid), schedule, phase: view.phase, updatedAt: new Date(view.updatedAt).toISOString(),
     reviewer: valid(view.reviewer), limit, maximum, sessions, tasks, counts,
     remaining: limit - sessions.length,
-    revisions: sessions.filter(s => s.role === "worker" && s.round > 1).length,
+    retries: sessions.filter(s => s.attempt > 1).length,
+    revisions: sessions.filter(s => s.role === "worker" && s.round > 1 && s.attempt === 1).length,
   };
 }

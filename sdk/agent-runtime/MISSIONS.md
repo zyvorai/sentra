@@ -120,19 +120,57 @@ In Node, call `analyzeMission(config)` for fixed tasks or
 use the same validation and session budget as preview. The report includes
 deployment and task names but omits prompts and instructions.
 
+## Recover from worker and reviewer failures
+
+By default a session error stops the mission. For text-only or idempotent
+agents, add these fields to the fixed migration example to allow one
+replacement per worker and reviewer in each round.
+
+```json
+{
+  "maxRetries": 1,
+  "failurePolicy": "isolate",
+  "maxSessions": 24
+}
+```
+
+Inspect the policy and worst-case session count during plan approval.
+Enabling retries authorizes automatic replacements. A failed session may
+already have performed actions or incurred charges. The SDK checks the
+retained session identity and status before starting a new attempt with
+the same input and a distinct request ID.
+
+| Runtime outcome | Behavior |
+| --- | --- |
+| Confirmed failed | Retry that role up to maxRetries times. A reviewer retry reuses the candidate. |
+| Cancelled or expired | Never replace the session automatically. |
+| Exhausted or non-retryable terminal failure | Stop by default. With isolate, record a failed task, block descendants and finish independent work. |
+| Negative review | Use the revision allowance to request an improved answer. |
+| Unknown status, identity mismatch, invalid output or planner error | Stop scheduling. No automatic replacement. |
+
+An isolated failure produces a needs_review mission. The delivery decision
+shows the affected role, reason, round count and attempts in the failed
+round. No failed candidate reaches a dependent task. The operator can
+still withhold all results. Dashboard session history distinguishes rounds
+from attempts. Progress callbacks count both from zero, while reports and
+outcomes count from one. Resume checks retained failures again and reuses
+existing replacements. Leave the policy and retry limit unchanged.
+
 ## Limits and recovery
 
-The maximum number of logical sessions equals the planner count (zero or one)
-plus twice the task count times one plus the revision allowance, i.e.
-`plannerCount + 2 * tasks * (1 + maxRevisions)`. A fixed plan over budget
-fails before dispatch. A dynamic plan is checked after the planner returns.
-Each worker attempt has a corresponding review. Session counts do not cap
-tokens, elapsed time or provider charges.
+The upper bound includes the optional planner and both roles in every round.
+
+`plannerCount + 2 * tasks * (1 + maxRevisions) * (1 + maxRetries)`
+
+A fixed plan over budget fails before dispatch. A dynamic plan is checked
+after the planner returns. Session counts do not cap tokens, elapsed time
+or provider charges.
 
 | Setting | Default | Range |
 | --- | ---: | ---: |
 | maxTasks | 8 | 1–32 |
 | maxRevisions | 1 | 0–3 |
+| maxRetries | 0 | 0–3 |
 | maxSessions | 33 | 2–257 |
 | concurrency | 4 | 1–16 |
 | slots per worker | 1 | 1–16 |

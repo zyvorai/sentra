@@ -105,7 +105,10 @@ export interface MissionTask {
 
 export type MissionSchedule = "layered" | "ready" | "critical";
 
+export type MissionFailure = "failed" | "expired" | "cancelled";
 export type Mission = {
+  maxRetries?: number;
+  failurePolicy?: "stop" | "isolate";
   schedule?: MissionSchedule;
   /** Relative task durations by capability, including reviews. */
   durations?: Record<string, number>;
@@ -120,6 +123,8 @@ export type Mission = {
 } & ({ planner: string; tasks?: never } | { tasks: MissionTask[]; planner?: never });
 
 export interface MissionPlan {
+  maxRetries: number;
+  failurePolicy: "stop" | "isolate";
   schedule: MissionSchedule;
   maximum: number;
   layers: string[][];
@@ -127,6 +132,7 @@ export interface MissionPlan {
 }
 
 export type MissionOutcome =
+  | { id: string; status: "failed"; role: "worker" | "reviewer"; reason: MissionFailure; attempts: number; rounds: number }
   | { id: string; status: "accepted"; rounds: number; value: string }
   | { id: string; status: "rejected"; rounds: number; feedback: string }
   | { id: string; status: "blocked"; blockedBy: string[] };
@@ -137,7 +143,9 @@ export type MissionDecision =
 
 export type MissionProgress = { runId: string; sessions: number; taskId: string } & (
   | { event: "starting" | "completed" | "reconnecting"; role: "planner" | "worker" | "reviewer";
-      agent: string; round: number; sessionId?: string }
+      agent: string; round: number; attempt: number; sessionId?: string }
+  | { event: "retrying"; role: "worker" | "reviewer"; agent: string; round: number; attempt: number }
+  | { event: "failed"; role: "worker" | "reviewer"; reason: MissionFailure; round: number; attempt: number }
   | { event: "accepted" | "rejected" | "revising"; round: number }
   | { event: "blocked" }
 );
@@ -173,7 +181,7 @@ export declare function runMission(client: Fabric, config: Mission, options: {
   tasks: MissionOutcome[];
 }>;
 
-export type MissionTaskState = "queued" | "working" | "reviewing" | "revising" | "accepted" | "rejected" | "blocked";
+export type MissionTaskState = "queued" | "working" | "reviewing" | "revising" | "retrying" | "failed" | "accepted" | "rejected" | "blocked";
 export interface MissionSnapshot {
   schedule: MissionSchedule;
   runId: string;
@@ -184,14 +192,15 @@ export interface MissionSnapshot {
   maximum: number | null;
   remaining: number;
   revisions: number;
+  retries: number;
   counts: Record<MissionTaskState, number>;
   tasks: Array<{
     id: string; agent: string; capability: string; layer: number; needs: string[];
     collect: string[]; blockedBy: string[]; rounds: number; status: MissionTaskState;
   }>;
   sessions: Array<{
-    role: "planner" | "worker" | "reviewer"; taskId: string; round: number;
-    agent: string; status: "starting" | "running" | "completed"; sessionId: string | null;
+    role: "planner" | "worker" | "reviewer"; taskId: string; round: number; attempt: number;
+    agent: string; status: "starting" | "running" | "completed" | MissionFailure; sessionId: string | null;
   }>;
 }
 export declare function missionSnapshot(checkpoint: string): MissionSnapshot;
