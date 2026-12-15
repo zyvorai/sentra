@@ -212,3 +212,74 @@ incur costs. An interrupted replacement saves its new request ID before
 submission. Use ordinary resume after a lost response to reuse that identity.
 A failed planner, rejected review or failed verification needs separate
 investigation. Worker retries cannot override those decisions.
+
+## Estimate model usage for a checkpointed brief
+
+Use the same input file, runtime URL, user identity and deployment mapping as
+the original run. The usage command reads one checkpoint snapshot and asks
+the runtime for session metadata and recent audit records. It does not start
+or resume sessions, prompt for approval or change the checkpoint.
+
+```sh
+node examples/brief.mjs examples/brief.json --usage "$HOME/brief-state.json"
+node examples/brief.mjs examples/brief.json --usage "$HOME/brief-state.json" prices.json 0.50
+```
+
+The first command reports usage without pricing. The second compares the
+estimated model cost with a local threshold of 0.50 in the price file's
+currency. The price file uses the runtime's per-million-token format.
+For example, the following illustrative rates apply to model ID small-1.
+
+```json
+{
+  "currency": "USD",
+  "prices": {
+    "small-1": { "input_per_mtok": 2, "output_per_mtok": 4 }
+  }
+}
+```
+
+Use actual provider rates for the period being reviewed. A call with
+1,000 input and 500 output tokens at those example rates contributes
+0.004 USD. The SDK applies the supplied rates to all attempts. It does
+not retrieve historical rates, convert currencies or enforce spending limits.
+
+```js
+import { briefUsage } from "@zyvor/sentra-agent/workflow";
+
+export async function showUsage(client, config, checkpoint, priceFile) {
+  const report = await briefUsage(client, config, { checkpoint, priceFile, budget: 0.50 });
+  console.table(report.roles.map(({ role, usage }) => ({ role, ...usage })));
+  console.log(report.currency, report.totals.knownCost, report.budget.state);
+  return report.sessions.filter(row => row.issues.length);
+}
+```
+
+For config, pass the original objective and sources plus any custom agents
+and user_id. A local approval callback is unnecessary. The SDK accepts an
+optional AbortSignal in the settings and stops between requests.
+
+### Reading the estimate
+
+- Totals count performed model calls and their reported tokens. Failed
+  calls, budget refusals, failovers and cache hits have separate counters.
+  Only performed calls with both token counts and a matching price contribute
+  to knownCost. This excludes infrastructure, storage and other provider fees.
+- Roles and models are separate views of the same totals. Events without
+  a model ID appear under a null model. Replacements include attempts two
+  and three. Their cost is already in totals. A previous session can also
+  be a replacement if a third attempt ran.
+- Each session row reports its attempt number, whether it was superseded
+  and any coverage issues. No raw audit detail, document text, credentials,
+  user IDs or model responses appear in the returned report. Session IDs,
+  model names and costs can still be sensitive.
+- Partial reports flag active sessions, unconfirmed creates, unavailable
+  sessions, missing prices or token counts, empty audit responses and
+  responses at the 500-row window limit. A reached threshold remains
+  reached on partial data. Otherwise a partial comparison returns unknown
+  and the remaining amount is null.
+- The runtime verifies its audit chain. A failed chain verdict, unexpected
+  session identity or duplicate audit sequence stops the report. The SDK
+  does not request the full export. Retention and concurrent changes can
+  affect coverage even when no warning is visible. Use provider billing
+  records for reconciliation.

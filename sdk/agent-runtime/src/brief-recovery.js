@@ -5,6 +5,7 @@ import { checkSession, historyFor, inspectWorkers, preflight, replaceAttempt,
   requestId, retrySelection, validateHistory } from "./brief-retry.js";
 import { resolve } from "node:path";
 import { validateBrief } from "./brief.js";
+import { collectUsage } from "./brief-usage.js";
 import { runBrief } from "./team.js";
 import { digest } from "./workflow-plan.js";
 import { lock, readState, save } from "./workflow-store.js";
@@ -143,4 +144,12 @@ export async function runCheckpointedBrief(client, options, { checkpoint, resume
   } finally {
     release();
   }
+}
+
+/** Read one checkpoint snapshot without locking or modifying the running brief. */
+export async function briefUsage(client, options, settings) {
+  const config = validateBrief({ ...options, approve: () => false });
+  settings.signal?.throwIfAborted();
+  const state = openBrief(resolve(settings.checkpoint), fingerprintOf(client, config), true);
+  return collectUsage(client, state, config, settings);
 }
