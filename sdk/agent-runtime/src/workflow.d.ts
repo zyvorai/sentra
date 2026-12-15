@@ -344,3 +344,50 @@ export interface MissionFleetReport {
 }
 export declare function missionFleet(checkpoints: string[], options?: FleetOptions): MissionFleetReport;
 export declare function renderMissionFleet(checkpoints: string[], options?: FleetOptions): string;
+
+export interface MissionFleetBaseline {
+  version: 1;
+  generatedAt: string;
+  staleAfterMs: number;
+  hash: string;
+  runs: Array<Pick<MissionSnapshot, "runId" | "phase" | "updatedAt" | "retries" | "revisions"> & {
+    sessions: number;
+    signals: string[];
+    currency?: string;
+    spentMicros?: number;
+  }>;
+}
+export type FleetChangeMetric = "missing" | "added" | "newlyFlagged" | "newStale" | "newWaiting" |
+  "newBlocked" | "newFailed" | "newRejected" | "newWithheld" | "newPaused" | "newOverBudget" |
+  "newRetries" | "newRevisions";
+export interface MissionFleetChanges {
+  baselineHash: string;
+  currentHash: string;
+  elapsedMs: number;
+  totals: Record<FleetChangeMetric | "matched" | "recovered" | "completed", number>;
+  changes: Array<{
+    runId: string;
+    kind: "added" | "missing" | "changed";
+    from: MissionSnapshot["phase"] | null;
+    to: MissionSnapshot["phase"] | null;
+    opened: string[];
+    cleared: string[];
+    delta?: {
+      sessions: number;
+      retries: number;
+      revisions: number;
+      currency?: string;
+      spentMicros?: number;
+      spendUnavailable?: boolean;
+    };
+  }>;
+  violations: Array<{ metric: FleetChangeMetric; actual: number; maximum: number }>;
+  spending: Array<{ currency: string; spentMicros: number }>;
+}
+export declare function captureMissionFleet(
+  checkpoints: string[], options?: Pick<FleetOptions, "now" | "staleAfterMs">,
+): MissionFleetBaseline;
+export declare function compareMissionFleet(
+  baseline: MissionFleetBaseline, current: MissionFleetBaseline,
+  options?: { expectedHash?: string; maxAgeMs?: number; maxCurrentAgeMs?: number; thresholds?: Partial<Record<FleetChangeMetric, number>> },
+): MissionFleetChanges;

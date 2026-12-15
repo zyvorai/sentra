@@ -1,0 +1,12 @@
+{
+  "maxAgeMs": 86400000,
+  "maxCurrentAgeMs": 300000,
+  "thresholds": {
+    "missing": 0,
+    "newStale": 0,
+    "newBlocked": 0,
+    "newFailed": 0,
+    "newOverBudget": 0,
+    "newRetries": 2
+  }
+}

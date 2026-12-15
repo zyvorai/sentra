@@ -83,3 +83,80 @@ export function shiftReport(paths) {
 Call renderMissionFleet(paths, options) to read the files and return HTML.
 For reproducible tests, the SDK also accepts now as Unix milliseconds.
 The CLI always uses the current clock.
+
+## Compare two shifts or gate a rollout
+
+Capture the same set of mission checkpoints before and after a change.
+Keep both captures. The CLI creates each file with mode 0600 and refuses
+to replace it. For a custom staleness interval, put `--stale-ms 600000`
+immediately after `capture` on both commands.
+
+```sh
+node examples/mission-fleet-diff.mjs capture before.json east.json west.json
+# After the rollout or at the next shift
+node examples/mission-fleet-diff.mjs capture after.json east.json west.json
+node examples/mission-fleet-diff.mjs diff before.json after.json
+node examples/mission-fleet-diff.mjs gate examples/mission-fleet-diff-policy.json before.json after.json
+```
+
+Capture prints a SHA-256 checksum. Save the first checksum separately in
+trusted CI configuration and set `expectedHash` in the gate policy to pin
+the baseline. The built-in checksums detect accidental edits. Someone who
+can replace a file can also recompute its checksum. Keep snapshots private.
+They include run IDs, task IDs for issues, timestamps and recorded costs.
+They exclude prompts, answers, session IDs, paths and deployment names.
+
+The comparison matches runs by ID across file renames. Each changed run
+lists its earlier and current phases, opened and cleared signals, and
+activity since the baseline. A task that fails while another recovers
+still appears as a new failure. Missing runs are listed separately.
+Only previously flagged runs that finish completed with no remaining
+signals count as recovered. The report covers the two observed states.
+It cannot reconstruct changes that occurred entirely between captures.
+
+### Change thresholds
+
+Supply at least one inclusive maximum in `thresholds` for the gate command.
+A metric is checked only when listed. Newly added runs contribute their
+currently visible signals. Issues already present on a matched run do
+not count again. Keep the absolute fleet check for standing requirements.
+
+| Metrics | What counts |
+| --- | --- |
+| added, missing | Run IDs present on only one side |
+| newlyFlagged | Runs with at least one new signal, even if another signal was already present |
+| newStale, newWaiting | Runs newly stale or with a new review request, including a different pending handoff |
+| newFailed, newRejected, newWithheld, newBlocked | Task IDs newly observed in each state within a run |
+| newPaused, newOverBudget | Runs newly paused by spending policy or above their individual limit |
+| newRetries, newRevisions | Additional attempts and revision rounds for matched runs only |
+
+`maxAgeMs` limits elapsed time between captures. `maxCurrentAgeMs` checks
+the latest capture against the system clock and rejects future timestamps.
+Neither checks the age of individual checkpoints. Use newStale or the
+absolute stale threshold for that. The example policy allows 24 hours
+between captures and requires the second capture to be at most five minutes old.
+
+Spending deltas compare matched runs with spending data in both snapshots,
+grouped by currency. An unavailable comparison is marked spendUnavailable.
+A negative delta can reflect an updated estimate. These are recorded balance
+changes, not verified provider charges. A currency change, backwards update
+time or decreasing session, revision or retry counter invalidates the comparison.
+
+Exit 0 indicates a successful comparison, exit 3 a policy violation and
+exit 2 invalid input or verification failure. Both diff and gate emit JSON.
+
+### SDK example
+
+```js
+import { captureMissionFleet, compareMissionFleet } from "@zyvor/sentra-agent/workflow";
+
+export function checkRollout(before, paths, trustedHash) {
+  const current = captureMissionFleet(paths, { staleAfterMs: before.staleAfterMs });
+  return compareMissionFleet(before, current, {
+    expectedHash: trustedHash,
+    maxAgeMs: 86_400_000,
+    maxCurrentAgeMs: 300_000,
+    thresholds: { missing: 0, newFailed: 0, newBlocked: 0 },
+  });
+}
+```
