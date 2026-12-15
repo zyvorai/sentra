@@ -359,3 +359,116 @@ order and section order. A reformat of the JSON file preserves the digest.
 Checksums cannot prove who approved a report, authenticate its author or
 establish that a claim follows from a quotation. Use a trusted source for
 any expected digest and review the interpretation separately.
+
+## Sign reviewed briefs and check independent signatures
+
+The Node evidence entry point supports detached Ed25519 signatures. Each
+reviewer signs the same JSON bundle after checking it against the original
+documents. Send the bundle and separate signature files to the recipient.
+The recipient controls the trusted public keys and review policy.
+
+### Create a reviewer key
+
+Run these commands from the SDK directory. Each reviewer should use their
+own private directory and a dedicated signing key. The example stores a
+plaintext 32-byte seed as 64 hexadecimal characters. Keep it out of the
+repository, logs and shared report directories. Use an access-controlled
+directory on Windows. On POSIX the CLI requires a private regular file.
+
+```sh
+umask 077
+node examples/brief-signatures.mjs keygen "$HOME/brief-editor.seed"
+node examples/brief-signatures.mjs public "$HOME/brief-editor.seed"
+```
+
+Both commands print only the public key. Key generation refuses to overwrite
+an existing file. Exchange public keys through a trusted channel and verify
+their ownership before adding them to a local policy. Never accept a policy
+just because it came with the report.
+
+### Sign the exact review
+
+Read the claims and quotes first. Check the digest against a trusted copy
+if one is available. The last argument below is optional. The CLI checks
+the complete document set, objective, titles, source hashes and quotations
+before signing. It refuses to replace an existing signature file.
+
+```sh
+node examples/brief-signatures.mjs sign reviewed.json examples/brief.json weekly-ops \
+  "$HOME/brief-editor.seed" editor.sig.json "$EXPECTED_SHA256"
+```
+
+A second reviewer uses their own seed and a separate file, such as
+`reviewer.sig.json`. Keep the context identical for all reviewers. Choose
+a distinct context per purpose or review cycle when signatures should not
+carry over. Contexts and local signer names accept 1–64 ASCII letters,
+digits, dots, underscores or hyphens, starting with a letter or digit.
+
+### Define the recipient's policy
+
+Save a local policy as `trust.json`, replacing both placeholders with
+independently verified lowercase public keys.
+
+```json
+{
+  "context": "weekly-ops",
+  "threshold": 2,
+  "signers": [
+    { "name": "editor", "publicKey": "<editor-public-key>", "required": true },
+    { "name": "reviewer", "publicKey": "<reviewer-public-key>" }
+  ]
+}
+```
+
+The threshold counts distinct trusted keys. Every required signer must
+also be present. A duplicate, untrusted, invalid or mismatched signature
+fails the entire submission even if enough other signatures pass. Names
+are local labels. Remove a retired key from the policy to stop accepting
+its signatures and update the threshold if necessary. Policies and
+submissions support up to 32 keys each.
+
+### Verify offline
+
+```sh
+node examples/brief-signatures.mjs check reviewed.json trust.json editor.sig.json reviewer.sig.json
+node examples/brief-signatures.mjs verify reviewed.json trust.json examples/brief.json editor.sig.json reviewer.sig.json
+node examples/brief-signatures.mjs render reviewed.json trust.json examples/brief.json \
+  checked.html editor.sig.json reviewer.sig.json
+```
+
+- `check` verifies the bundle checksum, context, signatures and policy.
+  It returns `sources: null` because no original documents were supplied.
+- `verify` also checks the original documents. Any source drift fails review.
+- `render` performs both checks before writing a new private HTML file.
+  The signatures cover the JSON bundle. Verify that bundle again before
+  trusting a separately delivered HTML file.
+
+Exit code 0 means the requested checks passed. Code 1 signals a failed
+policy or source check. Code 2 indicates invalid inputs, checksum errors
+or file errors. These commands never contact the runtime.
+
+### SDK integration
+
+```js
+import { signBriefEvidence, verifyBriefSignatures } from "@zyvor/sentra-agent/evidence";
+
+export function signReviewed(bundle, documents, seedHex, expectedDigest) {
+  return signBriefEvidence(bundle, documents, {
+    context: "weekly-ops", seedHex, expectedDigest,
+  });
+}
+
+export function checkDelivery(bundle, signatures, localPolicy, documents) {
+  const report = verifyBriefSignatures(bundle, signatures, localPolicy, { documents });
+  if (!report.ok || !report.sources?.ok) throw new Error("Review incomplete");
+  return report.accepted;
+}
+```
+
+The signed bytes are the UTF-8 encoding of compact JSON for the ordered
+array `["sentra-brief-signature-v1","Ed25519",context,digest,publicKey]`.
+The digest and raw Ed25519 public key are lowercase hexadecimal, as is
+the 64-byte signature. The digest covers the canonical brief payload.
+A signature demonstrates control of a key. It cannot establish the
+signer's identity without a trusted key mapping, certify a signing time
+or prove that the report's conclusions are correct.

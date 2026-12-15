@@ -106,3 +106,4 @@ export function verifyEvidence(bundle) {
 export {
   createBriefEvidence, verifyBriefEvidence, compareBriefEvidence, renderBriefEvidence,
 } from "./brief-evidence.js";
+export { briefSignerKey, signBriefEvidence, verifyBriefSignatures } from "./brief-signatures.js";

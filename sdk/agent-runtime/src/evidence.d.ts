@@ -73,3 +73,42 @@ export declare function compareBriefEvidence(before: unknown, after: unknown): {
 export declare function renderBriefEvidence(
   bundle: BriefEvidence, config: BriefDocuments, options?: { expectedDigest?: string },
 ): string;
+
+export interface BriefSignature {
+  format: "sentra-brief-signature-v1";
+  context: string;
+  digest: string;
+  publicKey: string;
+  signature: string;
+}
+
+export interface BriefTrustPolicy {
+  context: string;
+  threshold: number;
+  signers: Array<{ name: string; publicKey: string; required?: boolean }>;
+}
+
+export interface BriefSignatureCheck {
+  ok: boolean;
+  digest: string;
+  context: string;
+  threshold: number;
+  accepted: string[];
+  missing: string[];
+  rejected: Array<{
+    index: number;
+    reason: "duplicate" | "untrusted" | "wrong_context" | "wrong_brief" | "invalid_signature";
+  }>;
+  /** Null for a signature-only review without original documents. */
+  sources: BriefEvidenceCheck | null;
+}
+
+export declare function briefSignerKey(seedHex: string): string;
+export declare function signBriefEvidence(
+  bundle: BriefEvidence, documents: BriefDocuments,
+  options: { seedHex: string; context: string; expectedDigest?: string },
+): BriefSignature;
+export declare function verifyBriefSignatures(
+  bundle: unknown, records: readonly unknown[], policy: BriefTrustPolicy,
+  options?: { documents?: BriefDocuments; expectedDigest?: string },
+): BriefSignatureCheck;
