@@ -2,7 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline/promises";
 import { Fabric } from "@zyvor/sentra-agent";
-import { analyzeMission, previewMission, runMission, workflowStatus } from "@zyvor/sentra-agent/workflow";
+import { MissionBudgetError, analyzeMission, previewMission, runMission, workflowStatus } from "@zyvor/sentra-agent/workflow";
 
 const [command, file, checkpoint, ...extra] = process.argv.slice(2);
 const display = value => JSON.stringify(value, null, 2).replace(/[\p{Cf}\u007f-\u009f]/gu,
@@ -38,5 +38,5 @@ async function main() {
 
 main().catch(error => {
   console.error(display({ error: error.message }));
-  process.exitCode = 2;
+  process.exitCode = error instanceof MissionBudgetError ? 3 : 2;
 });

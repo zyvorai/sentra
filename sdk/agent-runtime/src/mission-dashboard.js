@@ -4,7 +4,7 @@ import { missionSnapshot } from "./mission-monitor.js";
 const labels = {
   planning: "Preparing plan", plan_review: "Awaiting plan approval", running: "In progress",
   delivery_review: "Awaiting delivery approval", completed: "Completed", needs_review: "Needs review",
-  declined: "Declined", interrupted: "Interrupted",
+  declined: "Declined", interrupted: "Interrupted", budget_paused: "Paused by spending policy",
 };
 
 const style = `
@@ -66,6 +66,8 @@ function card(task) {
 
 export function dashboardPage(view, mode) {
   const { phase, counts, tasks, sessions, limit, maximum, revisions } = view;
+  const spend = view.spend;
+  const money = n => (n / 1_000_000).toFixed(6);
   const attention = counts.blocked + counts.rejected + counts.failed;
   const layers = [...new Set(tasks.map(t => t.layer))].sort((a, b) => a - b);
   const metric = (label, value, detail) =>
@@ -89,6 +91,9 @@ export function dashboardPage(view, mode) {
   ${metric("Revision attempts", revisions, `<small>${view.retries} retries · Plan maximum · ${maximum ?? "Pending"} sessions</small>`)}
   ${metric("Needs attention", attention, `<small>${counts.failed} failed · ${counts.rejected} rejected · ${counts.blocked} blocked</small>`)}
   </div>
+  ${spend ? `<section class="metric"><h2>Mission spending · ${spend.currency}</h2>
+    <p>${money(spend.spentMicros)} recorded of ${money(spend.limitMicros)} · ${money(spend.reservedMicros)} reserved</p>
+    <small>${spend.reason ? spend.reason.replaceAll("_", " ") : "Estimated from session audits"}</small></section>` : ""}
   <h2>Task dependencies</h2>
   <p class="sub">Schedule · ${view.schedule}. Reviewer · ${view.reviewer}. Only tasks listed under “Reads from” share their answers.</p>
   ${layers.map(layer => `<section class="stage"><p>Stage ${layer}</p>
