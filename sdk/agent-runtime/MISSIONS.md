@@ -1,0 +1,132 @@
+# Coordinate agent tasks with independent review
+
+A mission turns an objective into reviewed text outputs. Use a planner to
+propose a task graph or supply fixed tasks for repeatable work. The operator
+chooses deployments, capabilities and limits. A separate reviewer evaluates
+every answer before dependent tasks can see it.
+
+## Try a migration readiness memo
+
+Start in sdk/agent-runtime with the SDK dependencies installed. Preview the
+fixed plan without sending requests or starting a session.
+
+```sh
+node examples/mission.mjs preview examples/mission-fixed.json
+```
+
+Risk assessment and rollback planning can run together. The memo waits for
+both reviews and receives the accepted findings. At most 12 sessions are
+needed for three tasks with one revision each. Without revisions it takes six.
+
+The three example packs use placeholder model sockets. Configure a real
+endpoint, model and host credential reference for each deployment. Preview
+the packs before following the [deployment guide](../../docs/merion/PACKS.md).
+
+```sh
+for role in planner worker reviewer; do
+  node src/cli.js pack deploy "../../examples/merion-agents/mission-$role" --dry-run
+done
+```
+
+Set FABRIC_AGENT_URL and FABRIC_AGENT_TOKEN for the deployed runtime. Choose
+a separate private checkpoint path per mission. To use model planning, run
+the following example in an interactive terminal.
+
+```sh
+node examples/mission.mjs run examples/mission.json "$HOME/readiness.json"
+node examples/mission.mjs status "$HOME/readiness.json"
+```
+
+A dynamic plan starts one potentially billable planner session immediately.
+The planner receives the objective, available capability names and task cap.
+Inspect all assignments, dependencies and shared data before typing yes.
+The second prompt displays the task outcomes before printing them to stdout.
+Progress and review prompts go to stderr. Treat both streams as sensitive.
+
+## Route tasks
+
+Each worker has a unique deployed agent name, one or more capabilities and a
+slot count (default one). To spread planning work across two deployments use
+these entries in the workers list, adjusting capability coverage for your plan.
+
+```json
+[
+  { "agent": "ops-generalist", "capabilities": ["risk", "planning", "synthesis"], "slots": 2 },
+  { "agent": "ops-specialist", "capabilities": ["planning"], "slots": 1 }
+]
+```
+
+For each task in declaration order, the SDK selects an eligible worker with
+the lowest assigned task count divided by slots. A tie goes to the first
+registered worker. Assignment is deterministic and independent of live host
+load. Higher priority starts first within a dependency layer when slots permit.
+The next layer waits for the previous layer to finish.
+
+- Each task specifies an id, capability and instruction. The planner cannot
+  override a deployment, request ID, user identity or reviewer.
+- Use needs to impose dependencies. Only collect shares answers, and only
+  from up to eight direct dependencies. The reviewer sees the same selected
+  dependencies as the worker. Every task receives the objective.
+- The worker returns a nonempty string of up to 6,000 UTF-16 code units.
+  The reviewer returns a boolean passed field and, for rejection, a feedback
+  string of up to 1,500 code units. A revision receives the previous answer
+  and feedback. A rejected answer never passes to a dependent task.
+- When revisions run out, the task is rejected, descendants are blocked,
+  and independent work continues. The final status is needs_review.
+  Invalid output or transport errors stop scheduling and release the lock
+  after active tasks settle. Revisions may repeat a worker's actions.
+  Use text-only or idempotent agents and retain runtime approval policies.
+
+## Limits and recovery
+
+The maximum number of logical sessions equals the planner count (zero or one)
+plus twice the task count times one plus the revision allowance, i.e.
+`plannerCount + 2 * tasks * (1 + maxRevisions)`. A fixed plan over budget
+fails before dispatch. A dynamic plan is checked after the planner returns.
+Each worker attempt has a corresponding review. Session counts do not cap
+tokens, elapsed time or provider charges.
+
+| Setting | Default | Range |
+| --- | ---: | ---: |
+| maxTasks | 8 | 1–32 |
+| maxRevisions | 1 | 0–3 |
+| maxSessions | 33 | 2–257 |
+| concurrency | 4 | 1–16 |
+| slots per worker | 1 | 1–16 |
+
+Global concurrency counts active tasks. Each holds its worker slot during
+review and revision. Review sessions can run concurrently up to the global
+limit. Different deployment names do not guarantee different underlying models.
+
+```sh
+node examples/mission.mjs resume examples/mission.json "$HOME/readiness.json"
+```
+
+Resume with the same runtime, configuration, authenticated principal and
+retained sessions. The checkpoint stores task IDs, deployments, session
+references and hashes, omitting raw prompts, outputs and approval decisions.
+The SDK re-reads retained results and requests both decisions again. A lost
+create response reuses the original request ID. Deduplication depends on
+runtime retention. Remote sessions continue after local cancellation.
+A session that failed remotely may require a new mission. After a process
+crash, confirm the original writer is gone before removing a stale .lock file.
+
+## Embed in Node
+
+```js
+import { runMission, workflowStatus } from "@zyvor/sentra-agent/workflow";
+
+export async function coordinate(client, config, checkpoint, review, signal) {
+  const result = await runMission(client, config, {
+    checkpoint, signal,
+    onProgress: event => console.log(event.taskId, event.event, event.sessions),
+    approve: request => review(request),
+  });
+  return { result, status: workflowStatus(checkpoint) };
+}
+```
+
+Supply a synchronous progress listener and a trusted review interface that
+returns literal true to proceed. Declining either gate withholds task output
+from the returned result. A decline does not erase runtime records.
+The example packs draft text only. They have no direct infrastructure access.

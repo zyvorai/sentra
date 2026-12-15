@@ -93,3 +93,60 @@ export declare function briefUsage(
     signal?: AbortSignal;
   },
 ): Promise<BriefUsageReport>;
+
+export interface MissionTask {
+  id: string;
+  capability: string;
+  instruction: string;
+  priority?: number;
+  needs?: string[];
+  collect?: string[];
+}
+
+export type Mission = {
+  objective: string;
+  reviewer: string;
+  workers: Array<{ agent: string; capabilities: string[]; slots?: number }>;
+  maxTasks?: number;
+  maxRevisions?: number;
+  maxSessions?: number;
+  concurrency?: number;
+  user_id?: string;
+} & ({ planner: string; tasks?: never } | { tasks: MissionTask[]; planner?: never });
+
+export interface MissionPlan {
+  maximum: number;
+  layers: string[][];
+  tasks: Array<Required<MissionTask> & { agent: string }>;
+}
+
+export type MissionOutcome =
+  | { id: string; status: "accepted"; rounds: number; value: string }
+  | { id: string; status: "rejected"; rounds: number; feedback: string }
+  | { id: string; status: "blocked"; blockedBy: string[] };
+
+export type MissionDecision =
+  | { phase: "plan"; objective: string; reviewer: string; plan: MissionPlan }
+  | { phase: "delivery"; objective: string; status: "completed" | "needs_review"; tasks: MissionOutcome[] };
+
+export type MissionProgress = { runId: string; sessions: number; taskId: string } & (
+  | { event: "starting" | "completed" | "reconnecting"; role: "planner" | "worker" | "reviewer";
+      agent: string; round: number; sessionId?: string }
+  | { event: "accepted" | "rejected" | "revising"; round: number }
+  | { event: "blocked" }
+);
+
+export declare function previewMission(config: Mission, candidate?: MissionTask[]): MissionPlan;
+export declare function runMission(client: Fabric, config: Mission, options: {
+  checkpoint: string;
+  resume?: boolean;
+  approve: (decision: MissionDecision) => boolean | Promise<boolean>;
+  onProgress?: (event: MissionProgress) => void;
+  signal?: AbortSignal;
+}): Promise<{
+  status: "completed" | "needs_review" | "declined";
+  runId: string;
+  sessions: number;
+  maximum: number;
+  tasks: MissionOutcome[];
+}>;

@@ -1,0 +1,21 @@
+{
+  "objective": "Prepare an operations memo for a planned 90-minute migration window covering 12 Linux VMs. No throughput data is available.",
+  "workers": [
+    { "agent": "mission-worker", "capabilities": ["risk", "planning", "synthesis"], "slots": 2 }
+  ],
+  "reviewer": "mission-reviewer",
+  "tasks": [
+    { "id": "risks", "capability": "risk", "instruction": "Identify missing evidence and go/no-go criteria.", "priority": 2 },
+    { "id": "rollback", "capability": "planning", "instruction": "Draft rollback triggers and a rehearsal checklist." },
+    {
+      "id": "memo",
+      "capability": "synthesis",
+      "instruction": "Summarize both reviews for the operations lead. Avoid unsupported timing estimates.",
+      "needs": ["risks", "rollback"],
+      "collect": ["risks", "rollback"]
+    }
+  ],
+  "maxSessions": 12,
+  "maxRevisions": 1,
+  "concurrency": 2
+}
