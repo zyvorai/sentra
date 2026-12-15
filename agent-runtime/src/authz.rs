@@ -203,6 +203,7 @@ pub fn user_route(method: &Method, path: &str) -> UserRoute {
     match parts.as_slice() {
         ["v1", "sessions"] if read => UserRoute::Open(Scope::Read),
         ["v1", "sessions"] if *method == Method::POST => UserRoute::Open(Scope::Run),
+        ["v1", "sessions", "verified"] if *method == Method::POST => UserRoute::Open(Scope::Run),
         // Recovering a session through the host is an operator action.
         ["v1", "sessions", _, "host-recover", ..] => UserRoute::Denied,
         // Restoring the cell to a snapshot discards everything it did since: an operator action.
@@ -499,6 +500,11 @@ mod tests {
             (
                 Method::POST,
                 "/v1/sessions".into(),
+                UserRoute::Open(Scope::Run),
+            ),
+            (
+                Method::POST,
+                "/v1/sessions/verified".into(),
                 UserRoute::Open(Scope::Run),
             ),
             (

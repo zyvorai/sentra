@@ -513,7 +513,7 @@ to its trusted lowercase 64-character SHA-256 digest. Compare the values
 with your release records before approving. Fixed plans only fetch
 deployments they use.
 
-The SDK records checked digests in the checkpoint, compares them on
+By default, the SDK records checked digests in the checkpoint, compares them on
 resume and fetches the active deployment again before each create request.
 It verifies the returned session version and start policy before consuming
 results. The runtime selects the live version when it receives the request.
@@ -530,3 +530,41 @@ own checks, exposes the report in the plan approval and throws
 MissionReadinessError with a report if the initial checks fail. Omit
 readiness to retain the original dispatch behavior without deployment
 reads. Standalone preflight remains available either way.
+
+### Require server-side deployment verification
+
+Upgrade the runtime before enabling this optional check. Add the following
+to your configuration before starting the mission.
+
+```json
+{
+  "readiness": {
+    "verifiedStart": true,
+    "requireModel": true,
+    "startPolicy": "prefer-warm"
+  }
+}
+```
+
+The planner, workers, reviewers, retries and revisions all use
+`POST /v1/sessions/verified`. Each request carries the full deployment
+digest from preflight. The runtime checks it against the record used to
+choose and provision the sandbox. An intervening promotion either leaves
+the selected record in use or produces HTTP 412 before provisioning.
+The runtime never switches the request to the newly promoted version.
+
+Use readiness.digests as well to require specific operator-approved releases.
+Without explicit digests, verifiedStart binds the run to the deployment
+observed during preflight. The standalone preflight is read-only and cannot
+establish support for the new POST route. An unsupported endpoint fails
+without retrying on the ordinary route. Resolve the deployment mismatch
+before resuming. Keep the original configuration and request IDs.
+
+Outside missions, use the same check directly.
+
+```js
+const session = await client.sessions.createVerified(
+  { agent: "mission-worker", input, request_id: requestId },
+  approvedDigest,
+);
+```

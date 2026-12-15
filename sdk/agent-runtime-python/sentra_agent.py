@@ -123,12 +123,24 @@ class Client:
         return self._request("GET", "sessions")["items"]
 
     def create_session(self, agent, input=None, *, request_id=None, ttl_seconds=None,
-                       start_policy=None, user_id=None):
+                       start_policy=None, user_id=None, expected_digest_sha256=None):
         """Reuse request_id for retries of the same task on the same agent."""
         options = dict(request_id=request_id, ttl_seconds=ttl_seconds,
                        start_policy=start_policy, user_id=user_id)
         body = {k: v for k, v in options.items() if v is not None}
-        return self._request("POST", "sessions", dict(body, agent=agent, input=input))
+        request = dict(body, agent=agent, input=input)
+        if expected_digest_sha256 is None:
+            return self._request("POST", "sessions", request)
+        digest = expected_digest_sha256
+        if (not isinstance(digest, str) or len(digest) != 64
+                or any(char not in "0123456789abcdef" for char in digest)):
+            raise ValueError("expected a lowercase SHA-256 deployment digest")
+        session = self._request("POST", "sessions/verified",
+                                {"expected_digest_sha256": digest, "request": request})
+        if (not isinstance(session, dict) or session.get("agent") != agent
+                or session.get("agent_version") != digest[:12]):
+            raise RuntimeError("unexpected verified session deployment")
+        return session
 
     def get_session(self, session_id):
         return self._request("GET", f"sessions/{UUID(str(session_id))}")

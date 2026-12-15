@@ -131,6 +131,7 @@ export interface MissionHandoffRequest extends MissionHandoff {
 }
 export type MissionStartPolicy = "prefer-warm" | "require-warm" | "cold-only";
 export interface MissionReadiness {
+  verifiedStart: boolean;
   ready: boolean;
   startPolicy: MissionStartPolicy;
   maximumSessions: number;
@@ -156,6 +157,7 @@ export declare class MissionReadinessError extends Error {
 export declare function preflightMission(client: Fabric, source: Mission, options?: { signal?: AbortSignal }): Promise<MissionReadiness>;
 export type Mission = {
   readiness?: {
+    verifiedStart?: boolean;
     startPolicy?: MissionStartPolicy;
     requireModel?: boolean;
     digests?: Record<string, string>;
