@@ -373,6 +373,7 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         )
         .route("/v1/sessions/{id}/hibernate", post(hibernate_session))
         .route("/v1/sessions/{id}/resume", post(resume_session))
+        .route("/v1/sessions/{id}/fork", post(fork_session))
         .route("/v1/sessions/{id}/events", get(stream_events))
         .route("/v1/sessions/{id}/delegate", post(delegate_session))
         .route(
@@ -1319,6 +1320,7 @@ async fn admit_session(
             capability_token: random_capability(),
             error: None,
             parent_session_id: req.parent_session_id,
+            forked_from: None,
             user_id: req.user_id.clone(),
             tainted_by: vec![],
             writes: 0,
@@ -1585,6 +1587,64 @@ async fn mount_skills(
     Ok(())
 }
 
+/// Where the guest reaches the egress broker, and the CONNECT proxy URL when there is one.
+fn egress_endpoints(
+    state: &AppState,
+    session: &SessionRecord,
+    host: &str,
+) -> (String, Option<String>) {
+    let broker = format!(
+        "http://{}:{}",
+        format_host(host),
+        state.config.egress_listen.port()
+    );
+    // Basic credentials for the CONNECT proxy: the same session id and
+    // capability the JSON broker takes, so the guest gains no new secret.
+    let proxy = state.config.proxy_listen.map(|addr| {
+        format!(
+            "http://{}:{}@{}:{}",
+            session.id,
+            session.capability_token,
+            format_host(host),
+            addr.port()
+        )
+    });
+    (broker, proxy)
+}
+
+/// Apply the strict network policy (when the agent or the host asks for one) to the session's sandbox.
+async fn confine_sandbox(
+    state: &AppState,
+    session: &SessionRecord,
+    agent: &crate::model::AgentRecord,
+    host: &str,
+) -> Result<()> {
+    if state.config.confine_all || agent.manifest.confinement == crate::model::Confinement::Strict {
+        let gateway = crate::confine::parse_gateway(host)?;
+        let mut fqdns = agent.manifest.egress_allow_hosts.clone();
+        if let Some(b) = &agent.manifest.browser {
+            fqdns.extend(b.allow_hosts.iter().cloned());
+        }
+        fqdns.sort();
+        fqdns.dedup();
+        let policy = crate::confine::strict_policy(
+            gateway,
+            state.config.egress_listen.port(),
+            state.config.proxy_listen.map(|addr| addr.port()),
+            &fqdns,
+            Some(&session.id.to_string()),
+            Some(&agent.name),
+        );
+        with_timeout(
+            HEALTH_CHECK_ATTEMPT_TIMEOUT,
+            state.fluxvm.set_network_policy(session.sandbox_id, &policy),
+        )
+        .await
+        .context("applying sandbox network confinement")?;
+    }
+    Ok(())
+}
+
 async fn provision_guest(
     state: &AppState,
     session: &SessionRecord,
@@ -1655,29 +1715,7 @@ async fn provision_guest(
     }
     // Confine before any agent code is written to or run in the guest, and fail
     // the session rather than run it unconfined.
-    if state.config.confine_all || agent.manifest.confinement == crate::model::Confinement::Strict {
-        let gateway = crate::confine::parse_gateway(&host)?;
-        let mut fqdns = agent.manifest.egress_allow_hosts.clone();
-        if let Some(b) = &agent.manifest.browser {
-            fqdns.extend(b.allow_hosts.iter().cloned());
-        }
-        fqdns.sort();
-        fqdns.dedup();
-        let policy = crate::confine::strict_policy(
-            gateway,
-            state.config.egress_listen.port(),
-            state.config.proxy_listen.map(|addr| addr.port()),
-            &fqdns,
-            Some(&session.id.to_string()),
-            Some(&agent.name),
-        );
-        with_timeout(
-            HEALTH_CHECK_ATTEMPT_TIMEOUT,
-            state.fluxvm.set_network_policy(session.sandbox_id, &policy),
-        )
-        .await
-        .context("applying sandbox network confinement")?;
-    }
+    confine_sandbox(state, session, agent, &host).await?;
     with_timeout(
         HEALTH_CHECK_ATTEMPT_TIMEOUT,
         state.fluxvm.fs_write(
@@ -1731,22 +1769,7 @@ async fn provision_guest(
     }
     mount_skills(state, session, agent).await?;
 
-    let broker = format!(
-        "http://{}:{}",
-        format_host(&host),
-        state.config.egress_listen.port()
-    );
-    // Basic credentials for the CONNECT proxy: the same session id and
-    // capability the JSON broker takes, so the guest gains no new secret.
-    let proxy = state.config.proxy_listen.map(|addr| {
-        format!(
-            "http://{}:{}@{}:{}",
-            session.id,
-            session.capability_token,
-            format_host(&host),
-            addr.port()
-        )
-    });
+    let (broker, proxy) = egress_endpoints(state, session, &host);
     let proxy_env = proxy
         .map(|url| format!("ZYVOR_EGRESS_PROXY={} ", shell_quote(&url)))
         .unwrap_or_default();
@@ -2171,6 +2194,377 @@ async fn resume_session(
         .await
         .map_err(ApiError::internal)?;
     Ok(Json(updated.into()))
+}
+
+/// Why this session cannot be forked right now, or `None`. A fork is a byte-for-byte copy of the running cell, so
+/// anything the copy cannot be given its own version of is refused rather than shared between two sessions.
+fn fork_blocker(
+    session: &SessionRecord,
+    manifest: &crate::model::AgentManifest,
+    pending_approvals: usize,
+    intercepted_credentials: bool,
+    guest_status: &str,
+) -> Option<String> {
+    use crate::model::CellBackend;
+    if session.status != SessionStatus::Running {
+        return Some("only a running session can be forked".into());
+    }
+    if matches!(
+        manifest.cell_backend,
+        Some(CellBackend::Qemu | CellBackend::Firecracker)
+    ) {
+        return Some("FluxVM forks only a cell on its flux-vm backend with the in-tree KVM engine; this agent asks for the QEMU or Firecracker engine (cell_backend)".into());
+    }
+    if !manifest.confidential.is_off() || session.confidential.is_some() {
+        return Some(
+            "a confidential cell's memory is sealed to its own VM and cannot be copied".into(),
+        );
+    }
+    if manifest.browser_port.is_some() || manifest.browser.is_some() {
+        return Some("a browser cell cannot be forked: its profile and network identity belong to one session".into());
+    }
+    if manifest.gpus.is_some() {
+        return Some("a cell with an assigned GPU cannot be forked".into());
+    }
+    if manifest.home_volume.is_some() {
+        return Some(
+            "a cell with a home volume cannot be forked: a volume attaches to one sandbox".into(),
+        );
+    }
+    if session.agent_paused_reason.is_some() {
+        return Some("the session's agent is paused; resume it before forking".into());
+    }
+    if pending_approvals > 0 {
+        return Some(format!(
+            "the session has {pending_approvals} pending approval(s); decide them first, a fork does not inherit them"
+        ));
+    }
+    if intercepted_credentials {
+        return Some("the agent holds intercepted credentials whose surrogates are bound to this session's capability; a fork cannot be given its own".into());
+    }
+    // Between the copy and the re-key the child still holds the parent's identity, so it must not be running a call.
+    if guest_status != "waiting" {
+        return Some(format!(
+            "the agent is {guest_status}, not waiting for steering; a fork is allowed only while it is idle, so the copy cannot act under the parent's identity before it is re-keyed"
+        ));
+    }
+    None
+}
+
+/// The record for a fork's child. The child keeps the parent's agent version, input, owner and expiry, and it
+/// carries over everything a fork must not escape: taint, the write and tool-call counts, and the shadow flag. It gets
+/// its own id, sandbox and capability token, no request id and no approvals, and `parent_session_id` stays empty
+/// (that is delegation). `guest_seq` is the guest event sequence at the fork: the copied worker already holds those
+/// events, so the child must not journal them again.
+fn fork_child_record(
+    parent: &SessionRecord,
+    id: Uuid,
+    sandbox_id: Uuid,
+    capability_token: String,
+    guest_seq: u64,
+    now: chrono::DateTime<Utc>,
+) -> SessionRecord {
+    SessionRecord {
+        id,
+        agent: parent.agent.clone(),
+        agent_version: parent.agent_version.clone(),
+        sandbox_id,
+        status: SessionStatus::Creating,
+        input: parent.input.clone(),
+        created_at: now,
+        updated_at: now,
+        last_event_seq: 0,
+        guest_event_cursor: guest_seq,
+        request_id: None,
+        start_policy: parent.start_policy,
+        start_mode: SessionStartMode::Cold,
+        startup_ms: None,
+        expires_at: parent.expires_at,
+        sandbox_released: false,
+        capability_token,
+        error: None,
+        parent_session_id: None,
+        forked_from: Some(crate::model::ForkedFrom {
+            session_id: parent.id,
+            seq: parent.last_event_seq,
+        }),
+        user_id: parent.user_id.clone(),
+        tainted_by: parent.tainted_by.clone(),
+        writes: parent.writes,
+        tool_calls: parent.tool_calls,
+        shadow: parent.shadow,
+        confidential: None,
+        agent_paused_reason: None,
+        browse: Default::default(),
+    }
+}
+
+/// Journal that a fork child failed and release its sandbox, so a half-made fork never lingers as a running cell.
+async fn abandon_fork_child(state: &AppState, child: &SessionRecord, message: &str) {
+    let _ = state
+        .store
+        .append_event(child.id, "session.failed", json!({"error": message}))
+        .await;
+    let _ = state
+        .store
+        .update_session(child.id, |s| {
+            s.status = SessionStatus::Failed;
+            s.error = Some(message.to_string());
+        })
+        .await;
+    if let Some(failed) = state.store.get_session(child.id).await {
+        let _ = try_release_sandbox(state, &failed).await;
+    }
+}
+
+/// `POST /v1/sessions/{id}/fork` (operator only, and only with `ZYVOR_AGENT_FORK=1`): branch a running session from
+/// its current moment. The parent keeps running. The child is a new session in a FluxVM fork of the parent's cell:
+/// same agent version and input, its own id and capability token, the parent's user (so spend goes to the same
+/// budget), and the parent's taint and counters. A session that cannot be forked is refused with 409 and a reason;
+/// it is never replaced by a fresh rerun.
+async fn fork_session(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<(StatusCode, Json<SessionView>)> {
+    if !state.config.fork_enabled {
+        return Err(ApiError::conflict(
+            "forking sessions is off; set ZYVOR_AGENT_FORK=1 on a host whose FluxVM fork has been verified",
+        ));
+    }
+    let parent_lock = state.session_lock(id);
+    let _parent_guard = parent_lock.lock().await;
+    let parent = require_session(&state, id).await?;
+    let agent = state
+        .store
+        .get_agent_version(&parent.agent, &parent.agent_version)
+        .await
+        .map_err(ApiError::internal)?;
+    if let Some(why) = state.store.halt.blocked(&agent.name).await {
+        return Err(ApiError::locked(why));
+    }
+    let pending = state
+        .store
+        .approvals_of_session(id)
+        .await
+        .iter()
+        .filter(|a| a.status == ApprovalStatus::Pending)
+        .count();
+    let intercepted = state.mitm.is_some()
+        && !crate::mitm::surrogates(
+            &state.credentials,
+            &agent.manifest.credentials,
+            &parent.capability_token,
+        )
+        .is_empty();
+    // Fork only an idle worker (see `fork_blocker`); the status call also proves the guest answers.
+    let guest_status = match state
+        .fluxvm
+        .guest_request(
+            parent.sandbox_id,
+            agent.manifest.runtime_port,
+            Method::GET,
+            "status",
+            None,
+        )
+        .await
+    {
+        Ok(value) => serde_json::from_value::<GuestStatusResponse>(value)
+            .map(|s| s.status)
+            .unwrap_or_default(),
+        Err(error) => return Err(ApiError::bad_gateway(error)),
+    };
+    if let Some(why) = fork_blocker(
+        &parent,
+        &agent.manifest,
+        pending,
+        intercepted,
+        &guest_status,
+    ) {
+        return Err(ApiError::conflict(why));
+    }
+
+    // Admission is the same agent-wide cap a new session meets; held, like `create_session_for`, until the child exists.
+    let agent_lock = state.session_create_lock(&agent.name);
+    let _agent_guard = agent_lock.lock().await;
+    if let Some(max) = agent.manifest.max_concurrent_sessions {
+        if state.store.count_non_terminal_for_agent(&agent.name).await >= max {
+            return Err(ApiError::too_many(format!(
+                "agent '{}' reached max_concurrent_sessions ({max})",
+                agent.name
+            )));
+        }
+    }
+
+    // Quiesce the guest the way hibernate does, and learn the event sequence the copy will already hold.
+    let checkpoint = state
+        .fluxvm
+        .guest_request(
+            parent.sandbox_id,
+            agent.manifest.runtime_port,
+            Method::POST,
+            "checkpoint",
+            Some(&json!({})),
+        )
+        .await
+        .map_err(ApiError::bad_gateway)?;
+    let guest_seq = checkpoint
+        .get("seq")
+        .and_then(Value::as_u64)
+        .unwrap_or(parent.guest_event_cursor);
+
+    let child_id = Uuid::new_v4();
+    let name_prefix = format!("agent-{}-fork", &child_id.simple().to_string()[..12]);
+    let sandbox = state
+        .fluxvm
+        .fork(parent.sandbox_id, &name_prefix)
+        .await
+        .map_err(|error| match error {
+            crate::fluxvm::ForkError::Refused(why) => ApiError::conflict(why),
+            crate::fluxvm::ForkError::Failed(error) => ApiError::bad_gateway(format!("{error:#}")),
+        })?;
+
+    let _child_guard = state.session_lock(child_id).lock_owned().await;
+    let child = fork_child_record(
+        &parent,
+        child_id,
+        sandbox.id,
+        random_capability(),
+        guest_seq,
+        Utc::now(),
+    );
+    if let Err(error) = state.store.save_session(child.clone()).await {
+        let _ = state.fluxvm.delete(sandbox.id).await;
+        return Err(ApiError::internal(error));
+    }
+    if let Err(error) = state
+        .store
+        .append_event(
+            child_id,
+            "session.forked",
+            json!({
+                "forked_from": parent.id,
+                "forked_at_seq": parent.last_event_seq,
+                "sandbox_id": sandbox.id,
+                "agent_version": child.agent_version,
+                "tainted_by": child.tainted_by,
+                "writes": child.writes,
+                "tool_calls": child.tool_calls,
+            }),
+        )
+        .await
+    {
+        let message = format!("persisting session.forked: {error:#}");
+        abandon_fork_child(&state, &child, &message).await;
+        return Err(ApiError::internal(error));
+    }
+
+    // The copy wakes up as the parent: same session id, capability and broker in its worker. Give it its own before
+    // anything else, or fail and release it. A worker that has no `/rekey` (an older image) makes the fork impossible.
+    let rekey = async {
+        wait_for_guest_agent_ready(&state, sandbox.id).await?;
+        let host = match state.config.egress_advertise_host.as_deref() {
+            Some(v) => v.to_string(),
+            None => {
+                with_timeout(
+                    HEALTH_CHECK_ATTEMPT_TIMEOUT,
+                    state.fluxvm.default_gateway(sandbox.id),
+                )
+                .await?
+            }
+        };
+        confine_sandbox(&state, &child, &agent, &host).await?;
+        let (broker, proxy) = egress_endpoints(&state, &child, &host);
+        with_timeout(
+            HEALTH_CHECK_ATTEMPT_TIMEOUT,
+            state.fluxvm.guest_request(
+                sandbox.id,
+                agent.manifest.runtime_port,
+                Method::POST,
+                "rekey",
+                Some(&json!({
+                    "session_id": child.id,
+                    "capability": child.capability_token,
+                    "broker": broker,
+                    "proxy": proxy,
+                })),
+            ),
+        )
+        .await?;
+        Ok::<_, anyhow::Error>(())
+    }
+    .await;
+    if let Err(error) = rekey {
+        let message = format!("re-keying the forked cell: {error:#}");
+        abandon_fork_child(&state, &child, &message).await;
+        let api = if message.contains("404") {
+            ApiError::conflict("this cell's worker cannot be re-keyed (no /rekey); redeploy the agent on a current runtime image to make it forkable")
+        } else {
+            ApiError::bad_gateway(message)
+        };
+        let _ = state
+            .store
+            .audit
+            .append(
+                Some(id),
+                AuditPhase::Failed,
+                "session.fork",
+                None,
+                json!({"child_session_id": child_id, "error": api.message}),
+            )
+            .await;
+        return Err(api);
+    }
+
+    // The loop breaker's running count is the parent's: the fork continues it rather than starting over.
+    {
+        let mut all = state.repeats.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(track) = all.get(&id).cloned() {
+            all.insert(child_id, track);
+        }
+    }
+    let updated = state
+        .store
+        .update_session(child_id, |s| s.status = SessionStatus::Running)
+        .await
+        .map_err(ApiError::internal)?;
+    if let Err(error) = state
+        .store
+        .append_event(
+            child_id,
+            "session.running",
+            json!({"start_mode": updated.start_mode, "forked_from": parent.id}),
+        )
+        .await
+    {
+        tracing::warn!(session = %child_id, %error, "failed to journal session.running for a fork");
+    }
+    // The parent's side: observability only, the child already exists and owns its sandbox.
+    if let Err(error) = state
+        .store
+        .append_event(
+            id,
+            "session.fork_created",
+            json!({"child_session_id": child_id, "child_sandbox_id": sandbox.id}),
+        )
+        .await
+    {
+        tracing::warn!(session = %id, %error, "failed to journal session.fork_created");
+    }
+    if let Err(error) = state
+        .store
+        .audit
+        .append(
+            Some(id),
+            AuditPhase::Performed,
+            "session.fork",
+            None,
+            json!({"child_session_id": child_id, "child_sandbox_id": sandbox.id}),
+        )
+        .await
+    {
+        tracing::error!(%error, "failed to write audit entry");
+    }
+    Ok((StatusCode::CREATED, Json(updated.into())))
 }
 
 async fn delete_session(
@@ -5938,6 +6332,7 @@ mod tests {
             capability_token: "cap".into(),
             error: None,
             parent_session_id: None,
+            forked_from: None,
             user_id: None,
             tainted_by: vec![],
             writes: 0,
@@ -6269,6 +6664,413 @@ mod tests {
             .update_session(session.id, |s| s.agent_version = deployed.version.clone())
             .await
             .unwrap()
+    }
+
+    fn manifest_with(extra: Value) -> crate::model::AgentManifest {
+        let mut m = json!({"template": "t"});
+        m.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        serde_json::from_value(m).unwrap()
+    }
+
+    fn sample_parent() -> SessionRecord {
+        let now = Utc::now();
+        SessionRecord {
+            id: Uuid::new_v4(),
+            agent: "a".into(),
+            agent_version: "v7".into(),
+            sandbox_id: Uuid::new_v4(),
+            status: SessionStatus::Running,
+            input: json!({"goal": "triage"}),
+            created_at: now,
+            updated_at: now,
+            last_event_seq: 12,
+            guest_event_cursor: 9,
+            request_id: Some("req-1".into()),
+            start_policy: SessionStartPolicy::PreferWarm,
+            start_mode: SessionStartMode::Warm,
+            startup_ms: Some(400),
+            expires_at: Some(now + chrono::Duration::hours(1)),
+            sandbox_released: false,
+            capability_token: "parent-cap".into(),
+            error: None,
+            parent_session_id: Some(Uuid::new_v4()),
+            forked_from: None,
+            user_id: Some("alice".into()),
+            tainted_by: vec!["evil.example".into()],
+            writes: 3,
+            tool_calls: 5,
+            shadow: true,
+            confidential: None,
+            agent_paused_reason: None,
+            browse: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_fork_child_keeps_taint_counters_and_owner_but_not_identity() {
+        let parent = sample_parent();
+        let (id, sandbox) = (Uuid::new_v4(), Uuid::new_v4());
+        let child = fork_child_record(&parent, id, sandbox, "child-cap".into(), 41, Utc::now());
+        // Nothing a fork must not escape is reset.
+        assert_eq!(child.tainted_by, parent.tainted_by);
+        assert_eq!((child.writes, child.tool_calls), (3, 5));
+        assert!(child.shadow, "a shadow run's fork stays unable to write");
+        assert_eq!(child.user_id.as_deref(), Some("alice"));
+        assert_eq!(
+            child.expires_at, parent.expires_at,
+            "a fork does not extend the run's life"
+        );
+        assert_eq!(child.input, parent.input);
+        assert_eq!(child.agent_version, "v7");
+        // It is its own session.
+        assert_eq!((child.id, child.sandbox_id), (id, sandbox));
+        assert_eq!(child.capability_token, "child-cap");
+        assert_eq!(child.request_id, None);
+        assert_eq!(
+            child.parent_session_id, None,
+            "delegation is a different lineage"
+        );
+        assert_eq!(
+            child.forked_from,
+            Some(crate::model::ForkedFrom {
+                session_id: parent.id,
+                seq: 12
+            })
+        );
+        assert_eq!(
+            (child.status, child.last_event_seq, child.guest_event_cursor),
+            (SessionStatus::Creating, 0, 41)
+        );
+        assert!(!child.sandbox_released);
+    }
+
+    #[test]
+    fn forked_from_is_optional_on_disk_and_absent_from_the_view_when_unset() {
+        let mut v = serde_json::to_value(sample_parent()).unwrap();
+        v.as_object_mut().unwrap().remove("forked_from");
+        let back: SessionRecord = serde_json::from_value(v).unwrap();
+        assert_eq!(back.forked_from, None);
+        let view = serde_json::to_value(SessionView::from(back)).unwrap();
+        assert!(view.get("forked_from").is_none());
+    }
+
+    #[test]
+    fn a_session_is_forkable_only_when_the_copy_can_be_given_its_own_identity() {
+        let plain = manifest_with(json!({}));
+        let ok = fork_blocker;
+        let parent = sample_parent();
+        assert_eq!(ok(&parent, &plain, 0, false, "waiting"), None);
+
+        let say = |why: Option<String>, needle: &str| {
+            let why = why.unwrap_or_else(|| panic!("expected a refusal mentioning {needle}"));
+            assert!(why.contains(needle), "{why}");
+        };
+        let mut hibernated = parent.clone();
+        hibernated.status = SessionStatus::Hibernated;
+        say(
+            ok(&hibernated, &plain, 0, false, "waiting"),
+            "running session",
+        );
+        say(ok(&parent, &plain, 2, false, "waiting"), "pending approval");
+        say(
+            ok(&parent, &plain, 0, true, "waiting"),
+            "intercepted credentials",
+        );
+        say(ok(&parent, &plain, 0, false, "running"), "idle");
+        let mut paused = parent.clone();
+        paused.agent_paused_reason = Some(crate::model::AgentPausedReason::Loop);
+        say(ok(&paused, &plain, 0, false, "waiting"), "paused");
+        for (extra, needle) in [
+            (json!({"cell_backend": "firecracker"}), "flux-vm backend"),
+            (json!({"cell_backend": "qemu"}), "flux-vm backend"),
+            (json!({"gpus": 1, "cell_backend": "template"}), "GPU"),
+            (
+                json!({"home_volume": {"guest_path": "/home/agent"}}),
+                "home volume",
+            ),
+            (json!({"browser_port": 9222}), "browser"),
+        ] {
+            say(
+                ok(&parent, &manifest_with(extra), 0, false, "waiting"),
+                needle,
+            );
+        }
+        // `cell_backend: template` (and unset) is left for FluxVM to judge.
+        assert_eq!(
+            ok(
+                &parent,
+                &manifest_with(json!({"cell_backend": "template"})),
+                0,
+                false,
+                "waiting"
+            ),
+            None
+        );
+    }
+
+    #[derive(Clone)]
+    struct ForkFlux {
+        calls: Arc<std::sync::Mutex<Vec<String>>>,
+        rekeyed: Arc<std::sync::Mutex<Option<Value>>>,
+        guest_status: &'static str,
+        fork_reply: (StatusCode, Value),
+        rekey_status: StatusCode,
+        child: Uuid,
+    }
+
+    impl ForkFlux {
+        fn new(fork_reply: (StatusCode, Value), child: Uuid) -> Self {
+            Self {
+                calls: Default::default(),
+                rekeyed: Default::default(),
+                guest_status: "waiting",
+                fork_reply,
+                rekey_status: StatusCode::OK,
+                child,
+            }
+        }
+        fn called(&self, name: &str) -> bool {
+            self.calls.lock().unwrap().iter().any(|c| c == name)
+        }
+    }
+
+    async fn start_fork_flux(fake: ForkFlux) -> String {
+        use axum::{extract::Path, routing::delete, Router};
+        let f = fake.clone();
+        let status = move || {
+            let f = f.clone();
+            async move { Json(json!({"status": f.guest_status})) }
+        };
+        let f = fake.clone();
+        let checkpoint = move || {
+            let f = f.clone();
+            async move {
+                f.calls.lock().unwrap().push("checkpoint".into());
+                Json(json!({"ok": true, "state": "waiting", "seq": 7}))
+            }
+        };
+        let f = fake.clone();
+        let rekey = move |Json(body): Json<Value>| {
+            let f = f.clone();
+            async move {
+                f.calls.lock().unwrap().push("rekey".into());
+                *f.rekeyed.lock().unwrap() = Some(body);
+                (f.rekey_status, Json(json!({"ok": true})))
+            }
+        };
+        let f = fake.clone();
+        let fork = move |Json(body): Json<Value>| {
+            let f = f.clone();
+            async move {
+                f.calls
+                    .lock()
+                    .unwrap()
+                    .push(format!("fork:{}", body["identity"].as_str().unwrap_or("")));
+                (f.fork_reply.0, Json(f.fork_reply.1.clone()))
+            }
+        };
+        let f = fake.clone();
+        let del = move |Path(id): Path<Uuid>| {
+            let f = f.clone();
+            async move {
+                if id == f.child {
+                    f.calls.lock().unwrap().push("delete".into());
+                }
+                StatusCode::OK
+            }
+        };
+        let app = Router::new()
+            .route("/v1/sandboxes/{id}/http/{port}/status", get(status))
+            .route(
+                "/v1/sandboxes/{id}/http/{port}/checkpoint",
+                post(checkpoint),
+            )
+            .route("/v1/sandboxes/{id}/http/{port}/rekey", post(rekey))
+            .route("/v1/vms/{id}/fork", post(fork))
+            .route(
+                "/v1/vms/{id}/agent/ping",
+                post(|| async { Json(json!({})) }),
+            )
+            .route("/v1/vms/{id}", delete(del));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        url
+    }
+
+    /// A state that forks against `fake`, and a running tainted parent session on a pinned agent version.
+    async fn fork_fixture(fake: &ForkFlux, enabled: bool) -> (Arc<AppState>, SessionRecord) {
+        let url = start_fork_flux(fake.clone()).await;
+        let mut state = crate::goals::tests::test_state_with_fluxvm(&url).await;
+        {
+            let config = &mut Arc::get_mut(&mut state).unwrap().config;
+            config.fork_enabled = enabled;
+            config.egress_advertise_host = Some("10.0.0.1".into());
+        }
+        let parent = session_with_manifest(&state, json!({"max_concurrent_sessions": 5})).await;
+        let parent = state
+            .store
+            .update_session(parent.id, |s| {
+                s.capability_token = "parent-secret-capability".into();
+                s.user_id = Some("alice".into());
+                s.tainted_by = vec!["evil.example".into()];
+                s.writes = 3;
+                s.tool_calls = 5;
+            })
+            .await
+            .unwrap();
+        (state, parent)
+    }
+
+    #[tokio::test]
+    async fn forking_is_off_unless_the_host_turns_it_on() {
+        let fake = ForkFlux::new((StatusCode::CREATED, json!({})), Uuid::new_v4());
+        let (state, parent) = fork_fixture(&fake, false).await;
+        let err = fork_session(State(state.clone()), Path(parent.id))
+            .await
+            .unwrap_err();
+        assert_eq!(err.status, StatusCode::CONFLICT);
+        assert!(err.message.contains("ZYVOR_AGENT_FORK"), "{}", err.message);
+        assert!(
+            fake.calls.lock().unwrap().is_empty(),
+            "FluxVM was not asked"
+        );
+        assert_eq!(state.store.list_sessions().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_fork_is_a_new_rekeyed_session_that_keeps_the_parents_taint_and_counters() {
+        let child_sandbox = Uuid::new_v4();
+        let fake = ForkFlux::new(
+            (
+                StatusCode::CREATED,
+                json!({"items": [{"id": child_sandbox}], "elapsed_ms": 3}),
+            ),
+            child_sandbox,
+        );
+        let (state, parent) = fork_fixture(&fake, true).await;
+        let (status, Json(view)) = fork_session(State(state.clone()), Path(parent.id))
+            .await
+            .unwrap();
+        assert_eq!(status, StatusCode::CREATED);
+        assert_ne!(view.id, parent.id);
+        assert_eq!(view.sandbox_id, child_sandbox);
+        assert_eq!(view.status, SessionStatus::Running);
+        assert_eq!(view.user_id.as_deref(), Some("alice"));
+        assert_eq!(view.tainted_by, vec!["evil.example".to_string()]);
+        assert_eq!(view.parent_session_id, None);
+        assert_eq!(view.forked_from.map(|f| f.session_id), Some(parent.id));
+
+        let child = state.store.get_session(view.id).await.unwrap();
+        assert_eq!((child.writes, child.tool_calls), (3, 5));
+        assert_eq!(
+            child.guest_event_cursor, 7,
+            "the checkpoint's sequence, so copied events are not journaled again"
+        );
+        assert_ne!(child.capability_token, parent.capability_token);
+        // The guest is told its own identity, and nothing of the parent's.
+        let sent = fake.rekeyed.lock().unwrap().clone().unwrap();
+        assert_eq!(sent["session_id"], json!(child.id));
+        assert_eq!(sent["capability"], json!(child.capability_token));
+        assert_eq!(
+            sent["broker"],
+            json!(format!(
+                "http://10.0.0.1:{}",
+                state.config.egress_listen.port()
+            ))
+        );
+        assert!(!sent.to_string().contains(&parent.capability_token));
+        assert!(fake.called("fork:unique") && fake.called("checkpoint") && !fake.called("delete"));
+        // Both sides journal it.
+        let kinds = |id| {
+            let state = state.clone();
+            async move {
+                state
+                    .store
+                    .events_after(id, 0)
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .map(|e| e.kind)
+                    .collect::<Vec<_>>()
+            }
+        };
+        assert!(kinds(child.id)
+            .await
+            .contains(&"session.forked".to_string()));
+        assert!(kinds(parent.id)
+            .await
+            .contains(&"session.fork_created".to_string()));
+        // The parent is untouched and still running.
+        let parent_after = state.store.get_session(parent.id).await.unwrap();
+        assert_eq!(parent_after.status, SessionStatus::Running);
+        assert_eq!(parent_after.sandbox_id, parent.sandbox_id);
+    }
+
+    #[tokio::test]
+    async fn a_cell_fluxvm_cannot_fork_is_a_409_with_no_child_and_no_rerun() {
+        let fake = ForkFlux::new(
+            (
+                StatusCode::BAD_REQUEST,
+                json!({"error": "fork supports the flux-vm backend only (backend=Firecracker)"}),
+            ),
+            Uuid::new_v4(),
+        );
+        let (state, parent) = fork_fixture(&fake, true).await;
+        let err = fork_session(State(state.clone()), Path(parent.id))
+            .await
+            .unwrap_err();
+        assert_eq!(err.status, StatusCode::CONFLICT);
+        assert!(err.message.contains("flux-vm template"), "{}", err.message);
+        assert_eq!(
+            state.store.list_sessions().await.len(),
+            1,
+            "no child session was made"
+        );
+        assert!(!fake.called("rekey"));
+    }
+
+    #[tokio::test]
+    async fn a_busy_worker_is_refused_before_fluxvm_is_asked() {
+        let mut fake = ForkFlux::new((StatusCode::CREATED, json!({})), Uuid::new_v4());
+        fake.guest_status = "running";
+        let (state, parent) = fork_fixture(&fake, true).await;
+        let err = fork_session(State(state.clone()), Path(parent.id))
+            .await
+            .unwrap_err();
+        assert_eq!(err.status, StatusCode::CONFLICT);
+        assert!(!fake.called("checkpoint") && !fake.called("fork:unique"));
+    }
+
+    #[tokio::test]
+    async fn a_child_whose_worker_cannot_be_rekeyed_is_released_not_left_running() {
+        let child_sandbox = Uuid::new_v4();
+        let mut fake = ForkFlux::new(
+            (
+                StatusCode::CREATED,
+                json!({"items": [{"id": child_sandbox}]}),
+            ),
+            child_sandbox,
+        );
+        fake.rekey_status = StatusCode::NOT_FOUND;
+        let (state, parent) = fork_fixture(&fake, true).await;
+        let err = fork_session(State(state.clone()), Path(parent.id))
+            .await
+            .unwrap_err();
+        assert_eq!(err.status, StatusCode::CONFLICT);
+        assert!(err.message.contains("/rekey"), "{}", err.message);
+        assert!(fake.called("delete"), "the copy's VM is deleted");
+        let child = state
+            .store
+            .list_sessions()
+            .await
+            .into_iter()
+            .find(|s| s.id != parent.id)
+            .expect("the failed child is kept as a record");
+        assert_eq!(child.status, SessionStatus::Failed);
+        assert!(child.sandbox_released);
     }
 
     #[tokio::test]

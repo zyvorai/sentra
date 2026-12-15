@@ -134,3 +134,31 @@ test("worker without memory in the run request gives an empty list", async (t) =
   const events = await poll(`http://127.0.0.1:${port}/events?after=0`, (v) => v.items.some((e) => e.kind === "session.result"));
   assert.deepEqual(events.items.find((e) => e.kind === "session.result").data, { n: 0 });
 });
+
+test("worker /rekey gives a forked cell its own identity on every later broker call", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "zyvor-agent-worker-"));
+  const bundle = join(dir, "bundle.mjs");
+  await writeFile(bundle, `export default async (ctx) => { try { await ctx.fetch("http://example.invalid/"); } catch {} return { id: ctx.sessionId }; };\n`);
+  const seen = [];
+  const { createServer } = await import("node:http");
+  const brokerServer = createServer((req, res) => {
+    seen.push({ session: req.headers["x-zyvor-session-id"], capability: req.headers["x-zyvor-egress-capability"] });
+    res.writeHead(502, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "stub" }));
+  });
+  await new Promise((r) => brokerServer.listen(0, "127.0.0.1", r));
+  const brokerUrl = `http://127.0.0.1:${brokerServer.address().port}`;
+  const port = await freePort();
+  const child = spawn(process.execPath, [workerPath], {
+    env: { ...process.env, ZYVOR_SESSION_ID: "parent", ZYVOR_EGRESS_CAPABILITY: "parent-cap", ZYVOR_EGRESS_BROKER: brokerUrl, ZYVOR_AGENT_PORT: String(port), ZYVOR_AGENT_BUNDLE: bundle },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  t.after(async () => { child.kill("SIGTERM"); brokerServer.close(); await rm(dir, { recursive: true, force: true }); });
+  await poll(`http://127.0.0.1:${port}/health`, (v) => v.ok === true);
+  const post = (path, body) => fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  assert.equal((await post("/rekey", { session_id: "child" })).status, 400, "an incomplete identity is refused");
+  assert.equal((await post("/rekey", { session_id: "child", capability: "child-cap", broker: brokerUrl })).status, 200);
+  await post("/run", { input: {} });
+  await poll(`http://127.0.0.1:${port}/status`, (v) => v.status === "completed");
+  assert.deepEqual(seen, [{ session: "child", capability: "child-cap" }]);
+});

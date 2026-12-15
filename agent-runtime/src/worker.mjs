@@ -5,9 +5,10 @@ import http from "node:http";
 import { Buffer } from "node:buffer";
 
 const nativeFetch = globalThis.fetch.bind(globalThis);
-const sessionId = process.env.ZYVOR_SESSION_ID;
-const capability = process.env.ZYVOR_EGRESS_CAPABILITY;
-const broker = process.env.ZYVOR_EGRESS_BROKER;
+// `let`: a fork of this VM is re-keyed with its own session identity (`POST /rekey`).
+let sessionId = process.env.ZYVOR_SESSION_ID;
+let capability = process.env.ZYVOR_EGRESS_CAPABILITY;
+let broker = process.env.ZYVOR_EGRESS_BROKER;
 const port = Number(process.env.ZYVOR_AGENT_PORT || "8080");
 const bundlePath = process.env.ZYVOR_AGENT_BUNDLE || "/opt/zyvor/agent/bundle.mjs";
 
@@ -243,6 +244,24 @@ const server = http.createServer({ requireHostHeader: false }, async (req, res) 
     if (req.method === "POST" && url.pathname === "/checkpoint") {
       emit("session.checkpoint", { state, pending_steering: steering.length });
       return json(res, 200, { ok: true, state, seq });
+    }
+    if (req.method === "POST" && url.pathname === "/rekey") {
+      // A forked VM wakes up holding its parent's identity. The host calls this on the child before anything runs, so
+      // every later broker call carries the child's own session id and capability.
+      const body = await bodyJson(req);
+      for (const key of ["session_id", "capability", "broker"]) {
+        if (typeof body[key] !== "string" || !body[key]) return json(res, 400, { error: `${key} is required` });
+      }
+      sessionId = body.session_id;
+      capability = body.capability;
+      broker = body.broker;
+      process.env.ZYVOR_SESSION_ID = sessionId;
+      process.env.ZYVOR_EGRESS_CAPABILITY = capability;
+      process.env.ZYVOR_EGRESS_BROKER = broker;
+      // Processes the agent starts later inherit these; a proxy URL still holding the parent's credentials must go.
+      if (typeof body.proxy === "string" && body.proxy) process.env.ZYVOR_EGRESS_PROXY = body.proxy;
+      else delete process.env.ZYVOR_EGRESS_PROXY;
+      return json(res, 200, { ok: true });
     }
     if (req.method === "POST" && url.pathname === "/cancel") {
       cancelled = true;

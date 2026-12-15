@@ -21,7 +21,12 @@ use base64::Engine;
 use reqwest::Url;
 use serde_json::{json, Value};
 use sha2::Digest;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    net::IpAddr,
+    sync::Arc,
+    time::Duration,
+};
 
 /// The router the sandbox can reach: the JSON egress broker and nothing else.
 /// Approvals, the journal and every other operator route live only on the
@@ -137,6 +142,7 @@ async fn proxy_with_chain(
     if let Some(secs) = socket.cache_secs {
         let ttl = std::time::Duration::from_secs(secs);
         let session = authenticate_session(state, headers).await?;
+        require_session_source(state, &session, peer).await?;
         if session.agent_paused_reason.is_none() && state.store.halt.blocked(&agent).await.is_none()
         {
             if let Some(key) =
@@ -711,6 +717,97 @@ async fn watch_loop(
     }
 }
 
+const SOURCE_TTL: Duration = Duration::from_secs(60);
+
+fn source_cache(
+) -> &'static std::sync::Mutex<HashMap<uuid::Uuid, (std::time::Instant, Option<IpAddr>)>> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<HashMap<uuid::Uuid, (std::time::Instant, Option<IpAddr>)>>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// Whether a request from `peer` may use a capability issued for a sandbox FluxVM put at `expected`. No peer address,
+/// a loopback peer (a process on the host, never a guest) and a sandbox with no known address are not refused here:
+/// the capability check already ran, and this only closes the gap a forked VM opens by waking up with its parent's.
+pub(crate) fn source_allowed(expected: Option<IpAddr>, peer: Option<std::net::SocketAddr>) -> bool {
+    match (expected, peer) {
+        (Some(expected), Some(peer)) if !peer.ip().is_loopback() => peer.ip() == expected,
+        _ => true,
+    }
+}
+
+/// A capability only works from the sandbox it was issued for. A VM forked from a session's sandbox resumes holding that
+/// session's capability, and may use it in the moments before the host re-keys it; its address is different, so the
+/// request is refused and audited instead of being charged to the parent. Off unless `egress_bind_source`.
+async fn require_session_source(
+    state: &AppState,
+    session: &SessionRecord,
+    peer: Option<std::net::SocketAddr>,
+) -> Result<(), (StatusCode, String)> {
+    if !state.config.egress_bind_source {
+        return Ok(());
+    }
+    let cached = source_cache()
+        .lock()
+        .unwrap()
+        .get(&session.sandbox_id)
+        .filter(|(at, _)| at.elapsed() < SOURCE_TTL)
+        .map(|(_, ip)| *ip);
+    let expected = match cached {
+        Some(ip) => ip,
+        None => {
+            let record = state
+                .fluxvm
+                .get_sandbox(session.sandbox_id)
+                .await
+                .map_err(|error| {
+                    tracing::warn!(%error, "cannot check the sandbox's address");
+                    (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "cannot verify which sandbox this capability is used from".to_string(),
+                    )
+                })?;
+            let ip = if record.simulated {
+                None
+            } else {
+                record
+                    .guest_ip
+                    .as_deref()
+                    .and_then(|ip| ip.parse::<IpAddr>().ok())
+            };
+            let mut cache = source_cache().lock().unwrap();
+            if cache.len() > 1024 {
+                cache.clear();
+            }
+            cache.insert(session.sandbox_id, (std::time::Instant::now(), ip));
+            ip
+        }
+    };
+    if source_allowed(expected, peer) {
+        return Ok(());
+    }
+    let seen = peer.map(|p| p.ip().to_string()).unwrap_or_default();
+    if let Err(error) = state
+        .store
+        .audit
+        .append(
+            Some(session.id),
+            AuditPhase::Denied,
+            "egress.source_mismatch",
+            None,
+            json!({ "seen": seen, "expected": expected.map(|ip| ip.to_string()) }),
+        )
+        .await
+    {
+        tracing::error!(%error, "failed to write source-mismatch audit entry");
+    }
+    Err((
+        StatusCode::FORBIDDEN,
+        "this egress capability was used from a sandbox it was not issued for".into(),
+    ))
+}
+
 async fn proxy_attempt(
     state: &AppState,
     headers: &HeaderMap,
@@ -719,6 +816,7 @@ async fn proxy_attempt(
     chain_credential: Option<&str>,
 ) -> Result<Value, (StatusCode, String)> {
     let session = authenticate_session(state, headers).await?;
+    require_session_source(state, &session, peer).await?;
     // Decided before the request is taken apart; only a shadow run needs the answer.
     let shadow_model_call = session.shadow
         && (chain_credential.is_some() || socket_call(state, headers, &request).await.is_some());
@@ -1804,6 +1902,21 @@ async fn hold_for_approval(
 #[cfg(test)]
 pub(crate) mod ask_tests {
     use super::*;
+
+    #[test]
+    fn a_capability_only_works_from_the_sandbox_it_was_issued_for() {
+        let sandbox: Option<IpAddr> = Some("169.254.0.35".parse().unwrap());
+        let from = |ip: &str| Some(std::net::SocketAddr::new(ip.parse().unwrap(), 40000));
+        // The sandbox's own address passes; a forked VM's different address is refused.
+        assert!(source_allowed(sandbox, from("169.254.0.35")));
+        assert!(!source_allowed(sandbox, from("169.254.0.51")));
+        assert!(!source_allowed(sandbox, from("10.42.0.7")));
+        // Host processes (loopback), an unattributable connection and a sandbox with no known address are not this check's business.
+        assert!(source_allowed(sandbox, from("127.0.0.1")));
+        assert!(source_allowed(sandbox, from("::1")));
+        assert!(source_allowed(sandbox, None));
+        assert!(source_allowed(None, from("169.254.0.51")));
+    }
     use crate::{
         audit::AuditPhase,
         config::Config,
@@ -1851,6 +1964,8 @@ pub(crate) mod ask_tests {
             mitm_ca_dir: None,
             extra_ca_files: vec![],
             confine_all: false,
+            fork_enabled: false,
+            egress_bind_source: false,
             security_profile: None,
             recover_key_a: None,
             recover_key_b: None,
@@ -1897,6 +2012,7 @@ pub(crate) mod ask_tests {
             capability_token: "cap".into(),
             error: None,
             parent_session_id: None,
+            forked_from: None,
             user_id: None,
             tainted_by: vec![],
             writes: 0,

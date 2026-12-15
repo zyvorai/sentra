@@ -370,6 +370,7 @@ mod tests {
             capability_token: "cap".into(),
             error: None,
             parent_session_id: None,
+            forked_from: None,
             user_id: None,
             tainted_by: vec![],
             writes: 0,

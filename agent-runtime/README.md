@@ -381,6 +381,7 @@ Configuration:
 | `ZYVOR_AGENT_POLICY_REQUIRE_SIGNATURE` | auto | ignored when Merion mode is on; otherwise `1`/`0` |
 | `ZYVOR_AGENT_SECURITY_PROFILE` | unset / `measured` in Merion mode | passed to FluxVM on sandbox create |
 | `ZYVOR_AGENT_CONFINE` | unset | `1` forces `confinement: strict` for every agent |
+| `ZYVOR_AGENT_FORK` | unset | `1` turns on `POST /v1/sessions/{id}/fork` (operator only): branch an idle running session into a FluxVM fork with its own id and capability, carrying the parent's taint and counters. Unverified on a live host; the cell must be on FluxVM's flux-vm backend and its worker must support `/rekey` |
 | `ZYVOR_AGENT_SKILL_SCOPES_FILE` | unset | JSON policy: which skill scopes each agent `skill_scope` may mount (see Skills) |
 | `ZYVOR_AGENT_ALLOW_NO_AUTH` | unset | explicit opt-out to start without `ZYVOR_AGENT_API_TOKEN` |
 | `ZYVOR_AGENT_CREDENTIALS_FILE` | unset | descriptor JSON above |
