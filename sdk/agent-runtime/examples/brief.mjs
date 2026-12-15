@@ -4,21 +4,28 @@ import { createInterface } from "node:readline/promises";
 import { Fabric } from "@zyvor/sentra-agent";
 import { runBrief } from "@zyvor/sentra-agent/team";
 
-import { briefStatus, inspectBriefWorkers, runCheckpointedBrief } from "@zyvor/sentra-agent/workflow";
+import { briefStatus, briefUsage, inspectBriefWorkers, runCheckpointedBrief } from "@zyvor/sentra-agent/workflow";
 
 const [file, mode, checkpoint, ...extra] = process.argv.slice(2);
 if (file === "--status" && mode && !checkpoint) {
   console.log(display(briefStatus(mode)));
   process.exit(0);
 }
-if (!file || (mode !== undefined && (!["--checkpoint", "--resume", "--inspect", "--retry"].includes(mode) ||
+if (mode === "--usage") {
+  if (!checkpoint || extra.length > 2) throw new Error("Expected <input.json> --usage <path> [price-file.json [budget]]");
+} else if (!file || (mode !== undefined && (!["--checkpoint", "--resume", "--inspect", "--retry"].includes(mode) ||
     !checkpoint || (mode === "--retry" ? !extra.length : extra.length)))) {
   throw new Error("Expected <input.json> [--checkpoint|--resume|--inspect <path> | --retry <path> <worker-session-id> ...]");
 }
 const { objective, sources } = JSON.parse(await readFile(file, "utf8"));
 const client = new Fabric({ baseUrl: process.env.FABRIC_AGENT_URL, token: process.env.FABRIC_AGENT_TOKEN });
 const config = { objective, sources, user_id: process.env.FABRIC_USER_ID };
-if (mode === "--inspect") {
+if (mode === "--usage") {
+  const priceFile = extra.length ? JSON.parse(await readFile(extra[0], "utf8")) : {};
+  const budget = extra.length === 2 ? Number(extra[1]) : undefined;
+  if (extra.length === 2 && !extra[1].trim()) throw new Error("Budget must be a number");
+  console.log(display(await briefUsage(client, config, { checkpoint, priceFile, budget })));
+} else if (mode === "--inspect") {
   console.log(display(await inspectBriefWorkers(client, config, { checkpoint })));
 } else {
   await run();
