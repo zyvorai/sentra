@@ -922,7 +922,7 @@ fn double_option<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option
 }
 
 /// Whose memory this request is about, and (for the operator) a journal entry that it was accessed.
-async fn subject(
+pub(crate) async fn subject(
     state: &AppState,
     principal: &Principal,
     q: &UserQuery,

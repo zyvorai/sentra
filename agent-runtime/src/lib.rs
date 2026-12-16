@@ -42,6 +42,7 @@ pub mod demos;
 pub mod devices;
 pub mod egress;
 pub mod eval_judge;
+pub mod knowledge;
 pub mod second_opinion;
 pub mod ephemeral;
 pub mod projects;

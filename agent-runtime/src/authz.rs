@@ -238,6 +238,13 @@ pub fn user_route(method: &Method, path: &str) -> UserRoute {
             UserRoute::Open(Scope::Run)
         }
         ["v1", "memory", "settings"] if *method == Method::PUT => UserRoute::Open(Scope::Run),
+        // A user's own linked notes (the handlers scope them to the caller): read, search, walk the graph, write and delete.
+        ["v1", "knowledge", "notes" | "note" | "graph" | "search"] if read => {
+            UserRoute::Open(Scope::Read)
+        }
+        ["v1", "knowledge", "note"] if matches!(*method, Method::PUT | Method::DELETE) => {
+            UserRoute::Open(Scope::Run)
+        }
         // The history of those changes: read it, undo one, or clear it.
         ["v1", "memory", "history"] if read => UserRoute::Open(Scope::Read),
         ["v1", "memory", "history"] if *method == Method::DELETE => UserRoute::Open(Scope::Run),
@@ -711,6 +718,39 @@ mod tests {
                 "/v1/memory/settings".into(),
                 UserRoute::Open(Scope::Run),
             ),
+            (
+                Method::GET,
+                "/v1/knowledge/notes".into(),
+                UserRoute::Open(Scope::Read),
+            ),
+            (
+                Method::GET,
+                "/v1/knowledge/note".into(),
+                UserRoute::Open(Scope::Read),
+            ),
+            (
+                Method::GET,
+                "/v1/knowledge/graph".into(),
+                UserRoute::Open(Scope::Read),
+            ),
+            (
+                Method::GET,
+                "/v1/knowledge/search".into(),
+                UserRoute::Open(Scope::Read),
+            ),
+            (
+                Method::PUT,
+                "/v1/knowledge/note".into(),
+                UserRoute::Open(Scope::Run),
+            ),
+            (
+                Method::DELETE,
+                "/v1/knowledge/note".into(),
+                UserRoute::Open(Scope::Run),
+            ),
+            (Method::POST, "/v1/knowledge/note".into(), UserRoute::Denied),
+            (Method::PUT, "/v1/knowledge/graph".into(), UserRoute::Denied),
+            (Method::GET, "/v1/knowledge/other".into(), UserRoute::Denied),
             (
                 Method::GET,
                 "/v1/memory/history".into(),

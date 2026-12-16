@@ -501,6 +501,15 @@ pub fn public_router(state: Arc<AppState>) -> Router {
             "/v1/memory/history/{seq}/undo",
             post(crate::memory::undo_change),
         )
+        .route("/v1/knowledge/notes", get(crate::knowledge::list_notes))
+        .route(
+            "/v1/knowledge/note",
+            get(crate::knowledge::get_note)
+                .put(crate::knowledge::put_note)
+                .delete(crate::knowledge::delete_note),
+        )
+        .route("/v1/knowledge/graph", get(crate::knowledge::get_graph))
+        .route("/v1/knowledge/search", get(crate::knowledge::search_notes))
         .route("/v1/memory/{id}/accept", post(crate::memory::accept_memory))
         .route("/v1/memory/{id}/reject", post(crate::memory::reject_memory))
         .route("/v1/suggestions", get(crate::suggestions::list))

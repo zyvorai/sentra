@@ -169,6 +169,19 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
             ..rule(format!("/v1/threads/{id}/messages"), Access::Read)
         }),
         // Memory: the runtime keys it by user, so another person's entry is unreachable once `user_id` is stamped.
+        // Linked notes: per user like memory. Read, search and walk the graph, or write and delete a note.
+        (["knowledge", leaf @ ("notes" | "graph" | "search")], "GET") => Some(Rule {
+            per_user: true,
+            ..rule(format!("/v1/knowledge/{leaf}"), Access::Read)
+        }),
+        (["knowledge", "note"], "GET") => Some(Rule {
+            per_user: true,
+            ..rule("/v1/knowledge/note".into(), Access::Read)
+        }),
+        (["knowledge", "note"], "PUT" | "DELETE") => Some(Rule {
+            per_user: true,
+            ..rule("/v1/knowledge/note".into(), Access::Write)
+        }),
         (["memory"], "GET") => Some(Rule {
             per_user: true,
             ..rule("/v1/memory".into(), Access::Read)
@@ -838,6 +851,25 @@ mod tests {
         }
         assert!(classify(&Method::GET, "projects/not-a-uuid").is_none());
         assert!(classify(&Method::PATCH, &format!("projects/{ID}")).is_none());
+    }
+
+    #[test]
+    fn knowledge_routes_are_per_user_and_only_the_listed_ones_exist() {
+        for (m, p, access) in [
+            (Method::GET, "knowledge/notes", Access::Read),
+            (Method::GET, "knowledge/note", Access::Read),
+            (Method::GET, "knowledge/graph", Access::Read),
+            (Method::GET, "knowledge/search", Access::Read),
+            (Method::PUT, "knowledge/note", Access::Write),
+            (Method::DELETE, "knowledge/note", Access::Write),
+        ] {
+            let r = classify(&m, p).unwrap_or_else(|| panic!("{m} {p}"));
+            assert_eq!((r.access, r.per_user), (access, true), "{m} {p}");
+            assert_eq!(r.upstream, format!("/v1/{p}"));
+        }
+        assert!(classify(&Method::POST, "knowledge/note").is_none());
+        assert!(classify(&Method::GET, "knowledge/other").is_none());
+        assert!(classify(&Method::PUT, "knowledge/graph").is_none());
     }
 
     #[test]
