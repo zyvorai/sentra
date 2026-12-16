@@ -43,6 +43,7 @@ pub mod devices;
 pub mod egress;
 pub mod eval_judge;
 pub mod second_opinion;
+pub mod ephemeral;
 pub mod evals;
 pub mod evidence;
 pub mod export_tokens;

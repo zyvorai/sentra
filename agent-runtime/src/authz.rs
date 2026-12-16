@@ -563,6 +563,11 @@ mod tests {
             ),
             (Method::POST, "/v1/approvals".into(), UserRoute::Denied),
             (
+                Method::POST,
+                format!("/v1/sessions/{aid}/ephemeral"),
+                UserRoute::Denied,
+            ),
+            (
                 Method::GET,
                 "/v1/suggestions".into(),
                 UserRoute::Open(Scope::Read),
