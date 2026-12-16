@@ -111,6 +111,14 @@ pub type Files = BTreeMap<String, Vec<u8>>;
 /// Read the archive: the top folder must be `repo-commit`, and only files under `path` are kept. Size and count are
 /// capped by what the archive says and by what it actually yields.
 pub fn unpack(archive: &[u8], r: &TemplateRef) -> Result<Files, String> {
+    unpack_modes(archive, r).map(|(files, _)| files)
+}
+
+/// [`unpack`], and which of the files the archive marks executable.
+pub fn unpack_modes(
+    archive: &[u8],
+    r: &TemplateRef,
+) -> Result<(Files, std::collections::BTreeSet<String>), String> {
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive))
         .map_err(|_| "the download is not a zip archive")?;
     if zip.len() > MAX_ENTRIES {
@@ -123,6 +131,7 @@ pub fn unpack(archive: &[u8], r: &TemplateRef) -> Result<Files, String> {
         format!("{}/", r.path)
     };
     let (mut files, mut total) = (Files::new(), 0u64);
+    let mut executable = std::collections::BTreeSet::new();
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|_| "the archive is damaged")?;
         // `enclosed_name` is None for an absolute path or one that climbs out with `..`.
@@ -175,12 +184,15 @@ pub fn unpack(archive: &[u8], r: &TemplateRef) -> Result<Files, String> {
                 MAX_TOTAL / 1024 / 1024
             ));
         }
+        if entry.unix_mode().is_some_and(|m| m & 0o111 != 0) {
+            executable.insert(rel.to_string());
+        }
         files.insert(rel.to_string(), data);
     }
     if files.is_empty() {
         return Err("nothing was found at that path in the archive".into());
     }
-    Ok(files)
+    Ok((files, executable))
 }
 
 #[derive(Debug)]
@@ -281,7 +293,7 @@ pub fn resolve(files: &Files, overrides: &Map<String, Value>) -> Result<Resolved
     })
 }
 
-async fn download(base: &str, r: &TemplateRef) -> Result<Vec<u8>, ApiError> {
+pub(crate) async fn download(base: &str, r: &TemplateRef) -> Result<Vec<u8>, ApiError> {
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(30))

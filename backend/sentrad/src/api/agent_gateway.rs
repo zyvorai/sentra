@@ -271,6 +271,22 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         // The org view (departments, reporting lines, allowed calls) is read-only and as visible as the agent list.
         (["org"], "GET") => Some(rule("/v1/org".into(), Access::Read)),
         // A system deploys several agents and their schedules at once, so it is as admin-only as one deploy.
+        // Skill sets and imported libraries: anyone signed in can read; changing a set or importing runs admin only,
+        // because skills can carry scripts that run in agent sandboxes.
+        (["skill-sets"], "GET") => Some(rule("/v1/skill-sets".into(), Access::Read)),
+        (["skill-sets", name], "GET") if is_agent_name(name) => {
+            Some(rule(format!("/v1/skill-sets/{name}"), Access::Read))
+        }
+        (["skill-sets", name], "PUT" | "DELETE") if is_agent_name(name) => {
+            Some(rule(format!("/v1/skill-sets/{name}"), Access::Admin))
+        }
+        (["skill-sets", name, "drift"], "GET") if is_agent_name(name) => {
+            Some(rule(format!("/v1/skill-sets/{name}/drift"), Access::Read))
+        }
+        (["skill-libraries"], "GET") => Some(rule("/v1/skill-libraries".into(), Access::Read)),
+        (["skill-libraries", "import"], "POST") => {
+            Some(rule("/v1/skill-libraries/import".into(), Access::Admin))
+        }
         // A template from a repository grants whatever its manifest asks for once confirmed: admin only.
         (["templates", "deploy"], "POST") => {
             Some(rule("/v1/templates/deploy".into(), Access::Admin))
@@ -516,6 +532,33 @@ mod tests {
             assert!(classify(&method, "templates/deploy").is_none(), "{method}");
         }
         assert!(classify(&Method::POST, "templates/x").is_none());
+    }
+
+    #[test]
+    fn skill_sets_read_for_everyone_and_changes_and_imports_for_admins() {
+        let read = |p: &str| classify(&Method::GET, p).unwrap();
+        for (p, up) in [
+            ("skill-sets", "/v1/skill-sets"),
+            ("skill-sets/core", "/v1/skill-sets/core"),
+            ("skill-sets/core/drift", "/v1/skill-sets/core/drift"),
+            ("skill-libraries", "/v1/skill-libraries"),
+        ] {
+            let r = read(p);
+            assert_eq!((r.access, r.upstream.as_str()), (Access::Read, up), "{p}");
+        }
+        for m in [Method::PUT, Method::DELETE] {
+            assert_eq!(
+                classify(&m, "skill-sets/core").unwrap().access,
+                Access::Admin
+            );
+        }
+        let import = classify(&Method::POST, "skill-libraries/import").unwrap();
+        assert_eq!(import.access, Access::Admin);
+        assert_eq!(import.upstream, "/v1/skill-libraries/import");
+        assert!(classify(&Method::POST, "skill-sets/core").is_none());
+        assert!(classify(&Method::PUT, "skill-sets/core/drift").is_none());
+        assert!(classify(&Method::GET, "skill-sets/a%2Fb").is_none());
+        assert!(classify(&Method::GET, "skill-libraries/import").is_none());
     }
 
     #[test]

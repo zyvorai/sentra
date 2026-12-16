@@ -2059,6 +2059,7 @@ pub(crate) mod ask_tests {
             role: None,
             reports_to: None,
             may_call: None,
+            skill_sets: vec![],
             identity_hosts: vec![],
             guardrails: None,
             idle_hibernate_seconds: None,
