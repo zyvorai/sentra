@@ -268,6 +268,8 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         (["agents", name, "pause"], "POST" | "DELETE") if is_agent_name(name) => {
             Some(rule(format!("/v1/agents/{name}/pause"), Access::Admin))
         }
+        // The org view (departments, reporting lines, allowed calls) is read-only and as visible as the agent list.
+        (["org"], "GET") => Some(rule("/v1/org".into(), Access::Read)),
         // Evals start real sessions that spend model budget, so every route is admin only.
         (["evals"], "GET" | "POST") => Some(rule("/v1/evals".into(), Access::Admin)),
         (["evals", id], "DELETE") if is_uuid(id) => {
@@ -475,6 +477,17 @@ mod tests {
         assert!(get("agents/../warm-pool").is_none());
         assert!(get("agents//warm-pool").is_none());
         assert!(get("agents/a/warm-pool/reconcile").is_none());
+    }
+
+    #[test]
+    fn the_org_view_is_read_only_and_maps_to_the_runtime() {
+        let view = get("org").unwrap();
+        assert_eq!(view.access, Access::Read);
+        assert_eq!(view.upstream, "/v1/org");
+        for method in [Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
+            assert!(classify(&method, "org").is_none(), "{method}");
+        }
+        assert!(get("org/x").is_none());
     }
 
     #[test]

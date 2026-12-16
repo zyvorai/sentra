@@ -27,6 +27,12 @@ export interface AgentManifest {
   max_concurrent_sessions?: number
   /** Who answers for this agent (a person or team). */
   owner?: string
+  /** Where this agent sits in the org (shown by `GET /v1/org`). */
+  department?: string
+  role?: string
+  reports_to?: string
+  /** The agents this one may call over A2A. Absent: no limit. An empty list: none. */
+  may_call?: string[]
   /** Circuit breaker on brokered requests per session. */
   sequence?: { max_writes?: number; max_tool_calls?: number; max_repeats?: number }
   /** Checks on what responses carry back to the agent. */
@@ -72,6 +78,26 @@ export interface SessionView {
 
 export async function listAgents(): Promise<{ items: AgentRecord[] }> {
   return apiGet('/api/agents')
+}
+
+export interface OrgAgent {
+  name: string
+  version: string
+  role: string | null
+  reports_to: string | null
+  owner: string | null
+  may_call: string[] | null
+}
+
+export interface OrgView {
+  departments: { name: string; agents: OrgAgent[] }[]
+  unassigned: OrgAgent[]
+  edges: { from: string; to: string }[]
+  problems: { agent: string; problem: string }[]
+}
+
+export async function getOrg(): Promise<OrgView> {
+  return apiGet('/api/org')
 }
 
 export async function getAgent(name: string): Promise<AgentRecord> {

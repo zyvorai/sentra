@@ -118,6 +118,20 @@ pub struct AgentManifest {
     /// registry and on governance, and written to the audit log when a session starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+    /// The department this agent belongs to, for the org view (`GET /v1/org`). Plain text, at most 80 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub department: Option<String>,
+    /// What this agent's seat is, such as `triage` or `reviewer`. Plain text, at most 80 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    /// The agent this one reports to (a deployed agent's name). It is recorded and shown, and it decides nothing by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reports_to: Option<String>,
+    /// The agents this one may call over A2A. Absent means no limit, as before; an empty list means none. Enforced on the
+    /// receiving side from the caller's signed identity (see `org.rs`), so the broker sends that identity on calls to this
+    /// runtime's own A2A address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub may_call: Option<Vec<String>>,
     /// Hosts that get this agent's signed identity token (`X-Sentra-Agent-Identity`, audience = the host) on every
     /// brokered request. The request still has to pass the egress policy; this only says who is calling.
     /// Needs `ZYVOR_AGENT_RECORDING_KEY`. See `identity.rs`.
@@ -316,6 +330,7 @@ impl AgentManifest {
                 return Err("owner must be 1 to 120 characters of plain text".into());
             }
         }
+        crate::org::validate_shape(self)?;
         if self.identity_hosts.len() > 20 {
             return Err("identity_hosts may list at most 20 hosts".into());
         }
@@ -1555,6 +1570,10 @@ mod home_volume_tests {
             ttl_seconds: None,
             max_concurrent_sessions: Some(1),
             owner: None,
+            department: None,
+            role: None,
+            reports_to: None,
+            may_call: None,
             identity_hosts: vec![],
             guardrails: None,
             idle_hibernate_seconds: None,

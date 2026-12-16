@@ -1048,11 +1048,16 @@ async fn proxy_attempt(
         upstream = upstream.header(header_name, header_value);
     }
 
-    if agent
-        .manifest
-        .identity_hosts
-        .iter()
-        .any(|h| h.eq_ignore_ascii_case(host))
+    // An agent limited by `may_call` always sends its identity to this runtime's own A2A address: the receiving side
+    // makes the check (`org::check_caller`), so the agent cannot get around it by leaving the identity off.
+    let own_a2a = agent.manifest.may_call.is_some()
+        && crate::org::a2a_host(state).is_some_and(|h| h.eq_ignore_ascii_case(host));
+    if own_a2a
+        || agent
+            .manifest
+            .identity_hosts
+            .iter()
+            .any(|h| h.eq_ignore_ascii_case(host))
     {
         // Fail closed: a host that expects an identity never gets an anonymous call from this agent.
         let Some(seed) = state.config.recording_key else {
@@ -2049,6 +2054,10 @@ pub(crate) mod ask_tests {
             ttl_seconds: None,
             max_concurrent_sessions: None,
             owner: None,
+            department: None,
+            role: None,
+            reports_to: None,
+            may_call: None,
             identity_hosts: vec![],
             guardrails: None,
             idle_hibernate_seconds: None,
