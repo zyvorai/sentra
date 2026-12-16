@@ -1395,6 +1395,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         )
         .route("/approvals/{id}", post(api::agent_runtime::decide_approval))
         .route(
+            "/approvals/{id}/second-opinion",
+            get(api::agent_runtime::approval_second_opinion),
+        )
+        .route(
             "/approvals/{id}/retry-apply",
             post(api::agent_runtime::retry_apply),
         )

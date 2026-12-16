@@ -505,6 +505,26 @@ export async function decideApproval(
   return apiPost(`/api/approvals/${encodeURIComponent(id)}`, body)
 }
 
+/** A second model's view of an approval. Advice for the person deciding: it never approves, denies or delays anything. */
+export interface SecondOpinion {
+  approval_id: string
+  model: string
+  score: number
+  verdict: 'looks_routine' | 'unsure' | 'concern'
+  reason: string
+  at: string
+}
+
+/** The second opinion on an approval, or null when none was asked for (the feature is off, or it has not answered yet). */
+export async function getSecondOpinion(id: string): Promise<SecondOpinion | null> {
+  try {
+    const res = await apiFetch(`/api/approvals/${encodeURIComponent(id)}/second-opinion`)
+    return res.ok ? ((await res.json()) as SecondOpinion) : null
+  } catch {
+    return null
+  }
+}
+
 export interface SpeculateResult {
   approval: { id: string } | null
   changeset: { id: string; state: string; command: string; exit_code?: number | null }
