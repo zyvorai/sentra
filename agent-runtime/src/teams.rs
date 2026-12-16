@@ -122,16 +122,61 @@ impl TeamStore {
     }
 }
 
-/// Placeholder for future team run orchestration.
-/// For now this just records that a team was asked to work on a goal.
+/// Launch one sealed session per team member for a shared goal.
+/// Each session receives the project rules plus a role-specific instruction.
+/// Returns the list of created session IDs.
 pub async fn start_team_run(
-    _team: &Team,
-    _project: &Project,
-    _goal: &str,
-) -> anyhow::Result<Uuid> {
-    // TODO: create coordinated sessions for each member, share project context,
-    // and drive handoffs. Returns a synthetic run id for now.
-    Ok(Uuid::new_v4())
+    state: &Arc<AppState>,
+    team: &Team,
+    project: &Project,
+    goal: &str,
+) -> anyhow::Result<Vec<Uuid>> {
+    use crate::model::{CreateSessionRequest, SessionStartPolicy};
+    use serde_json::json;
+
+    let mut session_ids = Vec::new();
+    for member in &team.members {
+        let role_prompt = match &member.role {
+            TeamRole::Planner => format!("You are the Planner. Break the goal into steps and produce a plan. Goal: {goal}"),
+            TeamRole::Coder => format!("You are the Coder. Implement the plan for this goal. Goal: {goal}"),
+            TeamRole::Reviewer => format!("You are the Reviewer. Review the changes for this goal. Goal: {goal}"),
+            TeamRole::Tester => format!("You are the Tester. Write and run tests for this goal. Goal: {goal}"),
+            TeamRole::Custom(name) => format!("You are the {name}. Work on this goal: {goal}"),
+        };
+
+        let mut input = json!({
+            "goal": goal,
+            "role": format!("{:?}", member.role),
+            "role_prompt": role_prompt,
+            "team_id": team.id,
+            "project_id": project.id,
+        });
+        if let Some(rules) = &project.rules {
+            if let Some(obj) = input.as_object_mut() {
+                obj.insert("project_rules".to_string(), json!(rules));
+            }
+        }
+
+        let req = CreateSessionRequest {
+            agent: member.agent_name.clone(),
+            input,
+            ttl_seconds: None,
+            request_id: Some(format!("team-{}-{}", team.id, member.agent_name)),
+            start_policy: SessionStartPolicy::default(),
+            parent_session_id: None,
+            user_id: None,
+            project_id: Some(project.id),
+        };
+
+        match crate::app::create_session_for(state.clone(), req, None, false).await {
+            Ok((_, view)) => session_ids.push(view.0.id),
+            Err(e) => {
+                tracing::warn!("failed to start session for role {:?}: {:?}", member.role, e);
+                // Continue with other members; caller can inspect the partial result.
+            }
+        }
+    }
+    Ok(session_ids)
 }
 
 
@@ -184,4 +229,33 @@ pub async fn get_team(
         .await
         .ok_or_else(|| ApiError::not_found("team not found"))?;
     Ok(Json(team))
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct StartTeamRunRequest {
+    pub goal: String,
+}
+
+pub async fn start_team_run_route(
+    State(state): State<Arc<AppState>>,
+    Extension(_principal): Extension<Principal>,
+    Path(id): Path<Uuid>,
+    Json(req): Json<StartTeamRunRequest>,
+) -> ApiResult<Json<Vec<Uuid>>> {
+    let team = state
+        .store
+        .teams
+        .get(id)
+        .await
+        .ok_or_else(|| ApiError::not_found("team not found"))?;
+    let project = state
+        .store
+        .projects
+        .get(team.project_id)
+        .await
+        .ok_or_else(|| ApiError::not_found("project not found"))?;
+    let sessions = start_team_run(&state, &team, &project, &req.goal)
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    Ok(Json(sessions))
 }
