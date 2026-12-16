@@ -709,6 +709,13 @@ export function mockBody(path) {
     { id: 'g2', title: 'Triage last night\'s error logs', description: '', agent: 'log-triage', status: 'active', autorun: true, updated_at: ago(3600), plan: [{ title: 'Group errors by service', status: 'done' }, { title: 'Rank by frequency', status: 'pending' }] },
     { id: 'g3', title: 'Clean the vendor CSV', description: '', agent: 'csv-clean', status: 'open', autorun: false, updated_at: ago(7200), plan: [] },
   ] }
+  if (p === '/org') return { departments: [{ name: 'support', agents: [
+      { name: 'triage', version: 'a1', role: 'First line', reports_to: 'support-lead', owner: 'ana', may_call: ['writer', 'ghost'] },
+      { name: 'writer', version: 'b2', role: 'Drafts replies', reports_to: 'support-lead', owner: 'ana', may_call: null },
+      { name: 'support-lead', version: 'c3', role: 'Lead', reports_to: null, owner: 'sus', may_call: null }] }],
+    unassigned: [{ name: 'loner', version: 'd4', role: null, reports_to: null, owner: null, may_call: null }],
+    edges: [{ from: 'triage', to: 'writer' }, { from: 'triage', to: 'ghost' }],
+    problems: [{ agent: 'triage', problem: 'may call ghost, which is not deployed' }] }
   if (p === '/agent/knowledge/notes') return { items: [
     { title: 'Fiscal year', tags: ['finance'], updated_at: ago(600), links_out: 1, links_in: 1 },
     { title: 'Month-end close', tags: ['finance', 'ops'], updated_at: ago(3600), links_out: 2, links_in: 0 },

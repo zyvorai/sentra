@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Org chart page** (`/app/org`, under Agents). Departments, the reporting lines as a nested tree, and who each agent may call, with problems (a boss or callee that is not deployed, a reporting loop) shown in words next to the agent. Read-only; reporting lines grant no access.
 - **Notes page** (`/app/notes`, under Agents). Your own linked notes: list with tag filter and search, a note view with its links and backlinks, create, edit and delete, and a Connections tab listing every link, notes that link to nothing yet, and notes with no links at all. Notes are private to you.
 - **Memory history on the Memory page.** Every change to your memory is listed newest first, edits as before and after, each with an undo where one is possible. Removals are shown as final with no text. You can clear the history; memory itself is kept.
 - **Second opinion on the Approvals page.** When the review model has given a second opinion on an approval, its card shows the verdict (Looks routine, Unsure or Concern, as a word as well as a colour), the model that gave it and its one-line reason, labelled as advice only. Nothing shows when the feature is off. `GET /api/approvals/{id}/second-opinion` follows the same ownership rule as deciding the approval.
