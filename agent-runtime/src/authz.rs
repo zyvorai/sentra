@@ -212,6 +212,8 @@ pub fn user_route(method: &Method, path: &str) -> UserRoute {
         ["v1", "sessions", _, "save-as-eval"] => UserRoute::Denied,
         // A fork copies the cell's memory, secrets and open connections into a second running cell: an operator action.
         ["v1", "sessions", _, "fork"] => UserRoute::Denied,
+        // An ephemeral agent is a new agent with its own budget, carved from the session's: an operator action.
+        ["v1", "sessions", _, "ephemeral"] => UserRoute::Denied,
         ["v1", "sessions", sid, ..] => match id(sid) {
             Some(sid) if read => UserRoute::Session(sid, Scope::Read),
             Some(sid) if write => UserRoute::Session(sid, Scope::Run),
@@ -565,6 +567,16 @@ mod tests {
             (
                 Method::POST,
                 format!("/v1/sessions/{aid}/ephemeral"),
+                UserRoute::Denied,
+            ),
+            (
+                Method::POST,
+                format!("/v1/approvals/{aid}/second-opinion"),
+                UserRoute::Denied,
+            ),
+            (
+                Method::GET,
+                "/v1/approvals/not-an-id/second-opinion".into(),
                 UserRoute::Denied,
             ),
             (
