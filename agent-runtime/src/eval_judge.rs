@@ -357,7 +357,7 @@ mod tests {
             .unwrap();
         let sent = seen.lock().unwrap().clone();
         assert_eq!(sent["max_tokens"], MAX_OUTPUT_TOKENS);
-        assert!(MAX_OUTPUT_TOKENS >= 1000);
+        const _: () = assert!(MAX_OUTPUT_TOKENS >= 1000);
     }
 
     #[tokio::test]

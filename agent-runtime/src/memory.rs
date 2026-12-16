@@ -1799,8 +1799,7 @@ mod tests {
             .await
             .unwrap()
             .into_iter()
-            .rev()
-            .next()
+            .next_back()
             .unwrap();
         assert_eq!(settings.op, "settings");
         s.undo("ana", settings.seq).await.unwrap();
