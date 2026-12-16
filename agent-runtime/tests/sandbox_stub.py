@@ -195,6 +195,24 @@ class Handler(BaseHTTPRequestHandler):
             self._delete(vm.group(1))
             self._send(200, {"ok": True})
             return
+        # The runtime deletes a hibernate snapshot through FluxVM when its session ends (`POST /v1/snapshots/delete`).
+        if method == "POST" and path == "/v1/snapshots/delete":
+            body = self._read_json()
+            target = str(body.get("path", ""))
+            removed = False
+            if target.endswith(".snapshot"):
+                stem = target[: -len(".snapshot")]
+                for suffix in (".snapshot", ".mem", ".vmstate", ".rootfs", ".disks"):
+                    try:
+                        os.remove(stem + suffix)
+                        removed = True
+                    except OSError:
+                        pass
+            if removed:
+                self._send(200, {"ok": True})
+            else:
+                self._send(404, {"error": "snapshot not found"})
+            return
         if method == "POST" and (
             path.endswith("/pause") or path.endswith("/resume") or path.endswith("/snapshot")
         ):
@@ -237,6 +255,10 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and re.fullmatch(r"/v1/vms/([^/]+)/network/drop-reasons", path):
             self._send(200, {"drops": []})
             return
+        # Read any body first: an unread one would be parsed as the next request on a keep-alive connection.
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        if length:
+            self.rfile.read(length)
         self._send(404, {"error": "not found"})
 
     def _demo_command(self, sandbox_id: str, command: str) -> dict | None:
