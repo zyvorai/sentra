@@ -31,3 +31,20 @@ than a phone signature, so chat must never become the way around the phone.
 ## Not verified
 
 A real Slack app (interactivity URL, signing secret), a real Teams workflow webhook, and a click through the console link.
+
+## Telegram and WhatsApp
+
+Both follow the Slack rules: a message with Allow and Deny buttons only when the channel's webhook secret and user map are set and the
+approval does not need a phone signature; otherwise text and a link. A click goes through `decide_approval` as the linked owner of the
+session, so a required signature is enforced there. Neither chat can start or steer an agent, and messages that are not one of our
+buttons are acknowledged and ignored.
+
+| | Telegram | WhatsApp (Cloud API) |
+|---|---|---|
+| Send | `ZYVOR_AGENT_TELEGRAM_BOT_TOKEN`, `ZYVOR_AGENT_TELEGRAM_CHAT_ID` (`ZYVOR_AGENT_TELEGRAM_API` for a mirror) | `ZYVOR_AGENT_WHATSAPP_TOKEN`, `_PHONE_ID`, `_TO` (`ZYVOR_AGENT_WHATSAPP_API` for a mirror) |
+| Webhook | `POST /v1/chatops/telegram/webhook`, secret token from `setWebhook` in `ZYVOR_AGENT_TELEGRAM_WEBHOOK_SECRET` | `POST /v1/chatops/whatsapp/webhook`, Meta's `X-Hub-Signature-256` HMAC with `ZYVOR_AGENT_WHATSAPP_APP_SECRET`; `GET` handshake with `ZYVOR_AGENT_WHATSAPP_VERIFY_TOKEN` |
+| Users | `ZYVOR_AGENT_TELEGRAM_USERS` (JSON, Telegram user id to Merion user) | `ZYVOR_AGENT_WHATSAPP_USERS` (JSON, number in digits to Merion user) |
+
+A Telegram click from a chat other than the configured one is ignored. A failed send is journaled without the URL (Telegram's holds the
+bot token). WhatsApp delivers a button message only within 24 hours of the person's last message to the business number.
+Unit-tested with signed and forged requests; never run against the real Telegram or WhatsApp services.

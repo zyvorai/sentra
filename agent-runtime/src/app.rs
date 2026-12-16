@@ -702,6 +702,14 @@ pub fn public_router(state: Arc<AppState>) -> Router {
             post(crate::chatops::slack_interact),
         )
         .route(
+            "/v1/chatops/telegram/webhook",
+            post(crate::chatops::telegram_webhook),
+        )
+        .route(
+            "/v1/chatops/whatsapp/webhook",
+            get(crate::chatops::whatsapp_verify).post(crate::chatops::whatsapp_webhook),
+        )
+        .route(
             "/v1/triggers/{id}/hook",
             post(crate::triggers::trigger_hook).layer(axum::extract::DefaultBodyLimit::max(
                 crate::demos::MAX_BATCH_BYTES,
@@ -5934,7 +5942,7 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -6379,7 +6387,7 @@ mod tests {
         assert!(grant_refusal("k", &descriptor(json!({})), &[]).is_some());
     }
 
-    async fn running_session(state: &AppState, status: SessionStatus) -> SessionRecord {
+    pub(crate) async fn running_session(state: &AppState, status: SessionStatus) -> SessionRecord {
         let now = Utc::now();
         let record = SessionRecord {
             id: Uuid::new_v4(),
