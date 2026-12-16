@@ -89,6 +89,7 @@ pub mod suggestions;
 #[cfg(test)]
 mod tenancy_tests;
 pub mod systems;
+pub mod templates;
 pub mod threads;
 
 /// Test values that are keys, secrets or salts. CodeQL's `rust/hard-coded-cryptographic-value` flags a source literal that reaches a

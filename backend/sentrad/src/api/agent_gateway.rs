@@ -271,6 +271,10 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         // The org view (departments, reporting lines, allowed calls) is read-only and as visible as the agent list.
         (["org"], "GET") => Some(rule("/v1/org".into(), Access::Read)),
         // A system deploys several agents and their schedules at once, so it is as admin-only as one deploy.
+        // A template from a repository grants whatever its manifest asks for once confirmed: admin only.
+        (["templates", "deploy"], "POST") => {
+            Some(rule("/v1/templates/deploy".into(), Access::Admin))
+        }
         (["systems", "deploy"], "POST") => Some(rule("/v1/systems/deploy".into(), Access::Admin)),
         // Evals start real sessions that spend model budget, so every route is admin only.
         (["evals"], "GET" | "POST") => Some(rule("/v1/evals".into(), Access::Admin)),
@@ -501,6 +505,17 @@ mod tests {
             assert!(classify(&method, "systems/deploy").is_none(), "{method}");
         }
         assert!(classify(&Method::POST, "systems").is_none());
+    }
+
+    #[test]
+    fn a_template_deploy_is_admin_only_and_post_only() {
+        let rule = classify(&Method::POST, "templates/deploy").unwrap();
+        assert_eq!(rule.access, Access::Admin);
+        assert_eq!(rule.upstream, "/v1/templates/deploy");
+        for method in [Method::GET, Method::PUT, Method::PATCH, Method::DELETE] {
+            assert!(classify(&method, "templates/deploy").is_none(), "{method}");
+        }
+        assert!(classify(&Method::POST, "templates/x").is_none());
     }
 
     #[test]

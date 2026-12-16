@@ -984,6 +984,7 @@ pub(crate) mod tests {
             sentinel: None,
             judge: None,
             a2a_url: None,
+            template_fetch: None,
             guard: None,
             approval_webhook: None,
             proxy_listen: None,

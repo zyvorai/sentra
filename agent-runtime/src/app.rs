@@ -296,6 +296,10 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         .route("/v1/agents", get(list_agents).post(deploy_agent))
         .route("/v1/org", get(crate::org::org))
         .route("/v1/systems/deploy", post(crate::systems::deploy_system))
+        .route(
+            "/v1/templates/deploy",
+            post(crate::templates::deploy_template),
+        )
         .route("/v1/agents/{name}", get(get_agent).delete(retire_agent))
         .route("/v1/agents/{name}/versions", get(list_agent_versions))
         .route("/v1/agents/{name}/promote", post(promote_agent))

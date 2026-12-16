@@ -119,6 +119,41 @@ export async function deploySystem(body: {
   return apiPost('/api/systems/deploy', body)
 }
 
+export interface TemplatePreview {
+  repo: string
+  commit: string
+  path: string
+  name: string
+  /** Repeat this as `confirm` to deploy exactly what the preview showed. */
+  digest: string
+  grants: {
+    runtime: string
+    credentials: string[]
+    egress_allow_hosts: string[]
+    identity_hosts: string[]
+    allow_private_networks?: boolean
+    may_call: string[] | null
+  }
+  manifest: AgentManifest
+  bundle_bytes: number
+  files: string[]
+}
+
+/**
+ * An agent from a template in a public GitHub repository, pinned to a full 40-character commit. Without `confirm`
+ * it only previews; deploying means passing the preview's `digest` back as `confirm`.
+ */
+export async function deployTemplate(body: {
+  name: string
+  repo: string
+  commit: string
+  path?: string
+  overrides?: Partial<Pick<AgentManifest, 'owner' | 'department' | 'role' | 'reports_to' | 'may_call'>>
+  confirm?: string
+}): Promise<{ preview: true; template: TemplatePreview } | { template: TemplatePreview; agent: AgentRecord }> {
+  return apiPost('/api/templates/deploy', body)
+}
+
 export async function getAgent(name: string): Promise<AgentRecord> {
   return apiGet(`/api/agents/${encodeURIComponent(name)}`)
 }
