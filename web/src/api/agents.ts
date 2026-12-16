@@ -41,8 +41,8 @@ export interface AgentManifest {
   warm_pool_size?: number
   /** Per-user home disk — sessions must pass user_id (multi-tenant Merion). */
   home_volume?: { per_user?: boolean; name?: string; guest_path?: string }
-  /** node runs worker.mjs. claude, codex, and gemini run that CLI inside the template. */
-  runtime?: 'node' | 'claude' | 'codex' | 'gemini'
+  /** node runs worker.mjs. claude, codex, gemini, and opencode run that CLI inside the template. */
+  runtime?: 'node' | 'claude' | 'codex' | 'gemini' | 'opencode'
 }
 
 export interface AgentRecord {

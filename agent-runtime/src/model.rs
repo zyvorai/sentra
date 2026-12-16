@@ -149,7 +149,7 @@ pub struct AgentManifest {
     #[serde(default)]
     pub warm_pool_size: usize,
     /// Guest program for this immutable version. `node` runs the JavaScript
-    /// worker. `claude`, `codex`, and `gemini` run that CLI from the FluxVM
+    /// worker. `claude`, `codex`, `gemini`, and `opencode` run that CLI from the FluxVM
     /// template via the harness adapter. The choice cannot change without a
     /// new version.
     #[serde(default)]
@@ -780,6 +780,7 @@ pub enum AgentRuntimeKind {
     Claude,
     Codex,
     Gemini,
+    Opencode,
 }
 
 impl AgentRuntimeKind {
@@ -789,6 +790,7 @@ impl AgentRuntimeKind {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::Gemini => "gemini",
+            Self::Opencode => "opencode",
         }
     }
 
@@ -1941,5 +1943,28 @@ mod home_volume_tests {
         let mut with = manifest(None);
         with.gpus = Some(1);
         assert_eq!(serde_json::to_value(&with).unwrap()["gpus"], 1);
+    }
+}
+
+#[cfg(test)]
+mod runtime_kind_tests {
+    use super::AgentRuntimeKind;
+
+    #[test]
+    fn every_harness_runtime_round_trips_by_its_name() {
+        for (kind, name) in [
+            (AgentRuntimeKind::Claude, "claude"),
+            (AgentRuntimeKind::Codex, "codex"),
+            (AgentRuntimeKind::Gemini, "gemini"),
+            (AgentRuntimeKind::Opencode, "opencode"),
+        ] {
+            assert_eq!(kind.as_str(), name);
+            assert!(kind.is_harness());
+            let parsed: AgentRuntimeKind = serde_json::from_str(&format!("\"{name}\"")).unwrap();
+            assert_eq!(parsed, kind);
+            assert_eq!(serde_json::to_string(&kind).unwrap(), format!("\"{name}\""));
+        }
+        assert!(!AgentRuntimeKind::Node.is_harness());
+        assert!(serde_json::from_str::<AgentRuntimeKind>("\"opencode2\"").is_err());
     }
 }

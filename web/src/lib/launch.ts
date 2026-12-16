@@ -3,7 +3,7 @@
 
 import type { AgentRecord } from '../api/agents'
 
-export const CODING_RUNTIMES = ['claude', 'codex', 'gemini'] as const
+export const CODING_RUNTIMES = ['claude', 'codex', 'gemini', 'opencode'] as const
 
 export type Delivery = 'pull_request' | 'changeset'
 

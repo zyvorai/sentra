@@ -33,7 +33,7 @@ Options (deploy):
   --model-name <id>         default model on that socket
   --model-credential <id>   existing --credential grant for the socket
   --model-chain <name>      operator-defined fallback chain
-  --runtime <kind>          node (default), claude, codex, or gemini
+  --runtime <kind>          node (default), claude, codex, gemini, or opencode
   --runtime-port <port>     guest worker port (default 8080)
   --ttl <seconds>           default session TTL
   --max-concurrency <n>     cap non-terminal sessions for this agent
@@ -130,8 +130,8 @@ const flags = parseFlags(args.slice(2));
 if (command === "deploy") {
   if (!flags.name || !flags.template) usage(1);
   const runtime = flags.runtime || "node";
-  if (!["node", "claude", "codex", "gemini"].includes(runtime)) {
-    console.error("runtime must be node, claude, codex, or gemini");
+  if (!["node", "claude", "codex", "gemini", "opencode"].includes(runtime)) {
+    console.error("runtime must be node, claude, codex, gemini, or opencode");
     process.exit(1);
   }
   let manifest;

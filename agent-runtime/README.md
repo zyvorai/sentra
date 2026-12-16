@@ -26,7 +26,7 @@ Deploy JavaScript/TypeScript agents like serverless functions while giving every
 - runtime-owned TTL expiry so warm sessions receive their full requested lifetime
 - `start_mode` + `startup_ms` observability for warm/cold launch measurement
 - per-session operation serialization for steer/hibernate/resume/cancel/delete/expiry
-- a coding-agent harness for `claude`, `codex`, or `gemini`, with operator approvals
+- a coding-agent harness for `claude`, `codex`, `gemini`, or `opencode`, with operator approvals
 - agent-to-agent delegation that keeps the child's own allowlist and grants
 - cron schedules, HMAC webhooks, and bounded loops
 - an MCP endpoint for listing agents, listing executions, and chatting
@@ -67,7 +67,7 @@ Provider secret values are never serialized into agent deployments, session reco
 ## Host requirements
 
 1. A working FluxVM server reachable from the Agent Runtime.
-2. A FluxVM sandbox template containing Node.js 20+. A `claude`, `codex`, or `gemini` agent also needs that CLI on `PATH` in the same template. The harness adapter is still Node; it does not put provider keys in the guest.
+2. A FluxVM sandbox template containing Node.js 20+. A `claude`, `codex`, `gemini`, or `opencode` agent also needs that CLI on `PATH` in the same template. The harness adapter is still Node; it does not put provider keys in the guest.
 3. The template should use `tap` + `netns` networking. The worker derives the host-side gateway from its default route so it can reach the egress broker. If that is not appropriate, set `ZYVOR_AGENT_EGRESS_ADVERTISE_HOST` explicitly.
 4. The FluxVM guest agent must be present. FluxVM sandbox creation enables it by default.
 
@@ -87,14 +87,14 @@ first before assuming a real session will complete end to end.
 
 ## Coding-agent harness
 
-Set `manifest.runtime` to `claude`, `codex`, or `gemini` to run that CLI inside the session instead of a JavaScript bundle. The choice is part of the immutable version. Deploy an existing `CLAUDE.md` or `AGENTS.md` without rewriting it:
+Set `manifest.runtime` to `claude`, `codex`, `gemini`, or `opencode` to run that CLI inside the session instead of a JavaScript bundle. The choice is part of the immutable version. Deploy an existing `CLAUDE.md` or `AGENTS.md` without rewriting it:
 
 ```bash
 fabric-agent deploy ./CLAUDE.md --name reviewer --template node22-agent \
   --runtime claude --credential anthropic --allow-host api.anthropic.com
 ```
 
-The template must contain Node.js and the selected CLI. The adapter writes the instruction file into the sandbox and points `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, and `GEMINI_API_BASE_URL` at a loopback shim. The shim calls the host egress broker, which injects the granted credential. Placeholder client keys in the guest are not provider secrets. If the broker call fails, the shim responds `502` with `upstream request failed` and writes the exception to the guest process log. It does not put the exception message or stack in the HTTP body.
+The template must contain Node.js and the selected CLI. The adapter writes the instruction file into the sandbox and points `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, and `GEMINI_API_BASE_URL` at a loopback shim. `opencode` reads its endpoints from a file instead, so the adapter writes an `opencode.json` into the workspace with each provider's `baseURL` set to the shim (and, with a model socket, a custom OpenAI-compatible provider and that model) and with permissions set to allow, since nobody answers a prompt in the sandbox. The OpenCode config schema changes between releases: the adapter follows the current `opencode.ai` docs, and a template whose `opencode` is older may need its own `opencode.json` in the bundle's `files` (the adapter does not overwrite one). The shim calls the host egress broker, which injects the granted credential. Placeholder client keys in the guest are not provider secrets. If the broker call fails, the shim responds `502` with `upstream request failed` and writes the exception to the guest process log. It does not put the exception message or stack in the HTTP body.
 
 A JSON bundle is also accepted: `{"instructions":"...","files":{"CLAUDE.md":"...","src/main.py":"..."}}`.
 

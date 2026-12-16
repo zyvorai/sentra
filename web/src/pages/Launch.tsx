@@ -84,7 +84,7 @@ export default function Launch() {
       {loaded && agents.length === 0 && !loadError ? (
         <div className="glass-panel p-6">
           <p className="sn-empty">
-            No coding agents are deployed. Deploy an agent whose runtime is claude, codex or gemini from the{' '}
+            No coding agents are deployed. Deploy an agent whose runtime is claude, codex, gemini or opencode from the{' '}
             <Link to="/app/agents" className="auth-link">
               Registry
             </Link>

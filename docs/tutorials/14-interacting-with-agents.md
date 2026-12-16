@@ -103,7 +103,7 @@ then stops. The other bounds are `max_duration_secs`, `max_cost`, and
 `max_no_progress`. A loop must set at least one. Step 4 uses
 `max_runs`.
 
-**Human gate.** A `claude`, `codex`, or `gemini` harness prints
+**Human gate.** A `claude`, `codex`, `gemini`, or `opencode` harness prints
 `ZYVOR_APPROVAL <question>` and waits. The operator POSTs
 `/v1/approvals/{id}` with `approved` or `denied`. The console has no
 approval button. Step 5 shows the call.
@@ -309,7 +309,7 @@ curl -s -X POST "$AGENT_URL/v1/loops" \
 These two are also only on `$AGENT_URL`. The console has no approval
 button and no delegate button.
 
-A `claude`, `codex`, or `gemini` agent is a markdown instruction file
+A `claude`, `codex`, `gemini`, or `opencode` agent is a markdown instruction file
 plus that CLI in the FluxVM template. Deploy it with `--runtime claude`.
 Keys stay on the host. When the CLI prints a line
 `ZYVOR_APPROVAL ship it?`, the runtime opens an approval and the
