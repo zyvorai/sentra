@@ -67,6 +67,8 @@ pub struct Store {
     pub threads: crate::threads::ThreadStore,
     /// Opt-in personal memory, per user.
     pub memory: crate::memory::MemoryStore,
+    /// Projects: named groups of agents with an owner and a shared budget.
+    pub projects: crate::projects::ProjectStore,
     /// Opt-in suggestions agents make to a person, per user.
     pub suggestions: crate::suggestions::SuggestionStore,
     /// Receipts for approved actions, and the answers to repeated keyed requests.
@@ -91,6 +93,7 @@ impl Store {
         let skills = SkillStore::open(root.join("skills")).await?;
         let threads = crate::threads::ThreadStore::open(root.join("threads")).await?;
         let memory = crate::memory::MemoryStore::open(root.join("memory")).await?;
+        let projects = crate::projects::ProjectStore::open(root.join("projects")).await?;
         let suggestions =
             crate::suggestions::SuggestionStore::open(root.join("suggestions")).await?;
         let receipts = crate::receipts::ReceiptStore::open(root.join("receipts")).await?;
@@ -110,6 +113,7 @@ impl Store {
             skills,
             threads,
             memory,
+            projects,
             suggestions,
             receipts,
             connections,
@@ -354,6 +358,34 @@ impl Store {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(removed)
+    }
+
+    /// Delete the files of retired ephemeral agents (`eph-*` directories with no live pointer) untouched for `older_than`.
+    /// Returns how many were removed.
+    pub async fn purge_retired_ephemeral(&self, older_than: std::time::Duration) -> Result<usize> {
+        let live = self.agents.read().await;
+        let mut removed = 0;
+        let mut rd = fs::read_dir(self.root.join("agents")).await?;
+        while let Some(entry) = rd.next_entry().await? {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !crate::ephemeral::is_ephemeral(&name)
+                || live.contains_key(&name)
+                || validate_name(&name).is_err()
+            {
+                continue;
+            }
+            let age = entry
+                .metadata()
+                .await
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.elapsed().ok())
+                .unwrap_or_default();
+            if age >= older_than && fs::remove_dir_all(entry.path()).await.is_ok() {
+                removed += 1;
             }
         }
         Ok(removed)

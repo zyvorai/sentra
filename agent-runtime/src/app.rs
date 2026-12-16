@@ -382,6 +382,17 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         .route("/v1/sessions/{id}/fork", post(fork_session))
         .route("/v1/sessions/{id}/events", get(stream_events))
         .route("/v1/sessions/{id}/delegate", post(delegate_session))
+        .route("/v1/sessions/{id}/ephemeral", post(crate::ephemeral::spawn))
+        .route(
+            "/v1/projects",
+            get(crate::projects::list_projects).post(crate::projects::create_project),
+        )
+        .route(
+            "/v1/projects/{id}",
+            get(crate::projects::get_project)
+                .put(crate::projects::replace_project)
+                .delete(crate::projects::delete_project),
+        )
         .route(
             "/v1/schedules",
             get(crate::schedules::list_schedules).post(crate::schedules::create_schedule),
@@ -599,6 +610,10 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         .route("/v1/approvals", get(list_approvals).post(create_approval))
         .route("/v1/approvals/{id}", post(decide_approval))
         .route("/v1/approvals/{id}/retry-apply", post(retry_apply))
+        .route(
+            "/v1/approvals/{id}/second-opinion",
+            get(crate::second_opinion::get_opinion).post(crate::second_opinion::ask_opinion),
+        )
         .route("/v1/sessions/{id}/speculate", post(speculate_session))
         .route(
             "/v1/sessions/{id}/changesets/{cs}/restore",
@@ -833,6 +848,12 @@ pub(crate) async fn validate_deploy(
     state: &Arc<AppState>,
     req: &mut DeployAgentRequest,
 ) -> ApiResult<()> {
+    if crate::ephemeral::is_ephemeral(&req.name) {
+        return Err(ApiError::bad_request(format!(
+            "the name prefix '{}' is reserved for ephemeral agents",
+            crate::ephemeral::PREFIX
+        )));
+    }
     if req.manifest.template.trim().is_empty() {
         return Err(ApiError::bad_request("manifest.template is required"));
     }
@@ -3166,6 +3187,7 @@ pub(crate) async fn audit_approval_planned(state: &AppState, record: &ApprovalRe
         tracing::error!(%error, approval_id = %record.id, "failed to write audit entry");
     }
     crate::notify::approval_requested(state, record);
+    crate::second_opinion::requested(state, record.id);
 }
 
 async fn delegate_session(

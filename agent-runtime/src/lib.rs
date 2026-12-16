@@ -42,6 +42,9 @@ pub mod demos;
 pub mod devices;
 pub mod egress;
 pub mod eval_judge;
+pub mod second_opinion;
+pub mod ephemeral;
+pub mod projects;
 pub mod evals;
 pub mod evidence;
 pub mod export_tokens;
@@ -168,6 +171,8 @@ pub struct AppState {
     pub screenshot_last: Mutex<HashMap<Uuid, std::time::Instant>>,
     /// Loop breaker: the last brokered request per session and how often it got the same answer.
     pub repeats: Mutex<HashMap<Uuid, egress::RepeatTrack>>,
+    /// Second opinions on approvals (`second_opinion`), in memory only.
+    pub second_opinions: Arc<Mutex<HashMap<Uuid, second_opinion::Opinion>>>,
 }
 
 impl AppState {
@@ -216,6 +221,7 @@ impl AppState {
             vault_unwrap_required: unwrap_tokens::unwrap_required_from_env(),
             vault_unlocked_until: Mutex::new(None),
             model_cache: Mutex::new(HashMap::new()),
+            second_opinions: Arc::default(),
             session_create_locks: Mutex::new(HashMap::new()),
             warm_pool_reconcile_lock: tokio::sync::Mutex::new(()),
             session_locks: Mutex::new(HashMap::new()),

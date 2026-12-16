@@ -208,6 +208,15 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
             ..rule("/v1/schedules".into(), Access::Read)
         }),
         (["schedules"], "POST") => Some(rule("/v1/schedules".into(), Access::Admin)),
+        // Projects group agents under one owner and a shared budget; anyone signed in may read them, changing one is an admin action.
+        (["projects"], "GET") => Some(rule("/v1/projects".into(), Access::Read)),
+        (["projects"], "POST") => Some(rule("/v1/projects".into(), Access::Admin)),
+        (["projects", id], "GET") if is_uuid(id) => {
+            Some(rule(format!("/v1/projects/{id}"), Access::Read))
+        }
+        (["projects", id], "PUT" | "DELETE") if is_uuid(id) => {
+            Some(rule(format!("/v1/projects/{id}"), Access::Admin))
+        }
         (["schedules", id], "DELETE") if is_uuid(id) => {
             Some(rule(format!("/v1/schedules/{id}"), Access::Admin))
         }
@@ -812,6 +821,23 @@ mod tests {
             upstream_query(&claims(Role::User, "Alice", None), &h, q)["user_id"],
             "alice"
         );
+    }
+
+    #[test]
+    fn projects_are_readable_and_only_an_admin_changes_them() {
+        for (m, p, access) in [
+            (Method::GET, "projects".to_string(), Access::Read),
+            (Method::POST, "projects".to_string(), Access::Admin),
+            (Method::GET, format!("projects/{ID}"), Access::Read),
+            (Method::PUT, format!("projects/{ID}"), Access::Admin),
+            (Method::DELETE, format!("projects/{ID}"), Access::Admin),
+        ] {
+            let r = classify(&m, &p).unwrap_or_else(|| panic!("{m} {p}"));
+            assert_eq!(r.access, access, "{m} {p}");
+            assert!(!r.per_user);
+        }
+        assert!(classify(&Method::GET, "projects/not-a-uuid").is_none());
+        assert!(classify(&Method::PATCH, &format!("projects/{ID}")).is_none());
     }
 
     #[test]
