@@ -144,6 +144,21 @@ impl SkillStore {
         self.root.join(name)
     }
 
+    /// Check a skill the way `publish` would and say which version it would get, storing nothing.
+    pub fn prepare(&self, req: &PublishSkillRequest) -> Result<(String, String)> {
+        validate_name_component(&req.name, "skill name", 80)?;
+        if let Some(scope) = &req.scope {
+            validate_name_component(scope, "skill scope", MAX_SCOPE_CHARS)?;
+        }
+        if let Some(description) = &req.description {
+            if description.chars().count() > MAX_DESCRIPTION_CHARS {
+                bail!("description may not exceed {MAX_DESCRIPTION_CHARS} characters");
+            }
+        }
+        let decoded = validate_files(&req.files)?;
+        Ok(content_version(req, &decoded))
+    }
+
     /// Validate and store a skill version; publishing identical content again
     /// is a no-op that returns the existing version.
     pub async fn publish(&self, req: PublishSkillRequest) -> Result<SkillRecord> {
@@ -158,25 +173,7 @@ impl SkillStore {
         }
         let decoded = validate_files(&req.files)?;
 
-        let mut hasher = Sha256::new();
-        for part in [req.name.as_str(), req.scope.as_deref().unwrap_or("")] {
-            hasher.update(part.as_bytes());
-            hasher.update([0x1f]);
-        }
-        let sorted: BTreeMap<&str, (&[u8], bool)> = req
-            .files
-            .iter()
-            .zip(&decoded)
-            .map(|(f, bytes)| (f.path.as_str(), (bytes.as_slice(), f.executable)))
-            .collect();
-        for (path, (bytes, executable)) in &sorted {
-            hasher.update(path.as_bytes());
-            hasher.update([0, u8::from(*executable)]);
-            hasher.update((bytes.len() as u64).to_be_bytes());
-            hasher.update(bytes);
-        }
-        let digest = hex::encode(hasher.finalize());
-        let version = digest[..12].to_string();
+        let (digest, version) = content_version(&req, &decoded);
 
         let dir = self.dir(&req.name);
         let path = dir.join(format!("{version}.json"));
@@ -324,6 +321,125 @@ impl SkillStore {
     }
 }
 
+/// A named list of skills an agent can take whole (`skill_sets` in its manifest). Entries are `name` or `name@version`;
+/// a bare name means the current version at the moment an agent is deployed, which is then pinned.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SkillSet {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    pub skills: Vec<String>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl SkillStore {
+    fn meta_dir(&self, kind: &str) -> PathBuf {
+        // Dot-directories cannot clash with a skill: a skill name may not start with '.'.
+        self.root.join(format!(".{kind}"))
+    }
+
+    pub async fn put_set(
+        &self,
+        name: &str,
+        description: Option<String>,
+        skills: Vec<String>,
+    ) -> Result<SkillSet> {
+        validate_name_component(name, "skill set name", 80)?;
+        if skills.is_empty() || skills.len() > MAX_AGENT_SKILLS {
+            bail!("a skill set lists 1 to {MAX_AGENT_SKILLS} skills");
+        }
+        if description
+            .as_ref()
+            .is_some_and(|d| d.chars().count() > MAX_DESCRIPTION_CHARS)
+        {
+            bail!("description may not exceed {MAX_DESCRIPTION_CHARS} characters");
+        }
+        let mut seen = HashSet::new();
+        for reference in &skills {
+            let (skill, version) = split_ref(reference);
+            if !seen.insert(skill.to_string()) {
+                bail!("skill '{skill}' is listed more than once");
+            }
+            self.get(skill, version).await?;
+        }
+        let set = SkillSet {
+            name: name.to_string(),
+            description,
+            skills,
+            updated_at: Utc::now(),
+        };
+        fs::create_dir_all(self.meta_dir("sets")).await?;
+        crate::store::atomic_write(
+            &self.meta_dir("sets").join(format!("{name}.json")),
+            &serde_json::to_vec(&set)?,
+        )
+        .await?;
+        Ok(set)
+    }
+
+    pub async fn get_set(&self, name: &str) -> Result<Option<SkillSet>> {
+        validate_name_component(name, "skill set name", 80)?;
+        match fs::read(self.meta_dir("sets").join(format!("{name}.json"))).await {
+            Ok(raw) => Ok(Some(
+                serde_json::from_slice(&raw).context("decoding skill set")?,
+            )),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub async fn list_sets(&self) -> Result<Vec<SkillSet>> {
+        let mut out = Vec::new();
+        let Ok(mut rd) = fs::read_dir(self.meta_dir("sets")).await else {
+            return Ok(out);
+        };
+        while let Some(entry) = rd.next_entry().await? {
+            if let Ok(raw) = fs::read(entry.path()).await {
+                if let Ok(set) = serde_json::from_slice::<SkillSet>(&raw) {
+                    out.push(set);
+                }
+            }
+        }
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(out)
+    }
+
+    pub async fn delete_set(&self, name: &str) -> Result<bool> {
+        validate_name_component(name, "skill set name", 80)?;
+        match fs::remove_file(self.meta_dir("sets").join(format!("{name}.json"))).await {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Remember where an imported library came from (JSON, one file per import).
+    pub async fn put_library(&self, id: &str, record: &serde_json::Value) -> Result<()> {
+        fs::create_dir_all(self.meta_dir("libraries")).await?;
+        crate::store::atomic_write(
+            &self.meta_dir("libraries").join(format!("{id}.json")),
+            &serde_json::to_vec(record)?,
+        )
+        .await
+    }
+
+    pub async fn list_libraries(&self) -> Result<Vec<serde_json::Value>> {
+        let mut out = Vec::new();
+        let Ok(mut rd) = fs::read_dir(self.meta_dir("libraries")).await else {
+            return Ok(out);
+        };
+        while let Some(entry) = rd.next_entry().await? {
+            if let Ok(raw) = fs::read(entry.path()).await {
+                if let Ok(v) = serde_json::from_slice(&raw) {
+                    out.push(v);
+                }
+            }
+        }
+        out.sort_by(|a, b| b["imported_at"].as_str().cmp(&a["imported_at"].as_str()));
+        Ok(out)
+    }
+}
+
 /// The files to write into a sandbox for `bundle`, as (guest path, bytes, mode).
 pub fn mount_plan(bundle: &SkillBundle) -> Result<Vec<(String, Vec<u8>, u32)>> {
     let root = if bundle.record.scope.is_some() {
@@ -367,6 +483,31 @@ pub fn index_json(bundles: &[&SkillBundle]) -> Vec<u8> {
         })
         .collect();
     serde_json::to_vec_pretty(&serde_json::json!({"skills": items})).unwrap_or_default()
+}
+
+/// The digest and 12-character version a skill's content gets. Both `publish` and an import preview use it, so a
+/// preview can say exactly which version a publish would create.
+fn content_version(req: &PublishSkillRequest, decoded: &[Vec<u8>]) -> (String, String) {
+    let mut hasher = Sha256::new();
+    for part in [req.name.as_str(), req.scope.as_deref().unwrap_or("")] {
+        hasher.update(part.as_bytes());
+        hasher.update([0x1f]);
+    }
+    let sorted: BTreeMap<&str, (&[u8], bool)> = req
+        .files
+        .iter()
+        .zip(decoded)
+        .map(|(f, bytes)| (f.path.as_str(), (bytes.as_slice(), f.executable)))
+        .collect();
+    for (path, (bytes, executable)) in &sorted {
+        hasher.update(path.as_bytes());
+        hasher.update([0, u8::from(*executable)]);
+        hasher.update((bytes.len() as u64).to_be_bytes());
+        hasher.update(bytes);
+    }
+    let digest = hex::encode(hasher.finalize());
+    let version = digest[..12].to_string();
+    (digest, version)
 }
 
 fn validate_name_component(value: &str, what: &str, max: usize) -> Result<()> {

@@ -664,6 +664,25 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         .route("/v1/agents/{name}/pack", get(pack_agent))
         .route("/v1/skills", get(list_skills).post(publish_skill))
         .route("/v1/skills/{name}", get(get_skill).delete(delete_skill))
+        .route("/v1/skill-sets", get(crate::skill_library::list_sets))
+        .route(
+            "/v1/skill-sets/{name}",
+            get(crate::skill_library::get_set)
+                .put(crate::skill_library::put_set)
+                .delete(crate::skill_library::delete_set),
+        )
+        .route(
+            "/v1/skill-sets/{name}/drift",
+            get(crate::skill_library::drift),
+        )
+        .route(
+            "/v1/skill-libraries",
+            get(crate::skill_library::list_libraries),
+        )
+        .route(
+            "/v1/skill-libraries/import",
+            post(crate::skill_library::import_library),
+        )
         .route("/mcp", post(crate::mcp::handle))
         .route_layer(middleware::from_fn_with_state(state.clone(), api_auth));
 
@@ -863,11 +882,18 @@ pub(crate) async fn validate_deploy(
     }
     // Pin skills to exact versions now, so republishing a skill later never
     // changes what this immutable agent version mounts.
+    let wanted = crate::skill_library::expand_sets(
+        &state.store.skills,
+        &req.manifest.skill_sets,
+        &req.manifest.skills,
+    )
+    .await
+    .map_err(ApiError::bad_request)?;
     req.manifest.skills = state
         .store
         .skills
         .pin(
-            &req.manifest.skills,
+            &wanted,
             req.manifest.skill_scope.as_deref(),
             &state.skill_scopes,
         )

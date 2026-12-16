@@ -82,6 +82,7 @@ pub mod schedules;
 pub mod scoreboard;
 pub mod sentinel;
 pub mod shadow;
+pub mod skill_library;
 pub mod skills;
 pub mod snapshots;
 pub mod store;

@@ -132,6 +132,9 @@ pub struct AgentManifest {
     /// runtime's own A2A address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub may_call: Option<Vec<String>>,
+    /// Skill sets whose skills are added to `skills` and pinned at deploy (see `skill_library.rs`). Absent: none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skill_sets: Vec<String>,
     /// Hosts that get this agent's signed identity token (`X-Sentra-Agent-Identity`, audience = the host) on every
     /// brokered request. The request still has to pass the egress policy; this only says who is calling.
     /// Needs `ZYVOR_AGENT_RECORDING_KEY`. See `identity.rs`.
@@ -1576,6 +1579,7 @@ mod home_volume_tests {
             role: None,
             reports_to: None,
             may_call: None,
+            skill_sets: vec![],
             identity_hosts: vec![],
             guardrails: None,
             idle_hibernate_seconds: None,
