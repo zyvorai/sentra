@@ -15,6 +15,8 @@ import { useAuth } from '../contexts/AuthContext'
 import RunFeedback from './RunFeedback'
 import { startFacts } from '../lib/sessionStart'
 import RerunPanel from './RerunPanel'
+import EphemeralPanel from './EphemeralPanel'
+import { canSpawn } from '../lib/ephemeral'
 
 const KIND_LABEL: Record<TraceStep['kind'], string> = {
   model: 'Model',
@@ -165,6 +167,8 @@ export default function RunDetail() {
               </p>
             ) : null}
           </section>
+
+          {canSpawn(user?.role === 'admin', session.status, session.agent, live) ? <EphemeralPanel key={session.id} session={session} /> : null}
 
           {!live ? <RerunPanel key={session.id} session={session} /> : null}
 

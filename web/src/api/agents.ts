@@ -525,6 +525,17 @@ export async function getSecondOpinion(id: string): Promise<SecondOpinion | null
   }
 }
 
+/** Start a throwaway child agent for one task. Its requests come out of this run's own budget. Administrators only. */
+export async function spawnEphemeral(
+  id: string,
+  body: {
+    input: unknown; max_tool_calls: number; ttl_seconds: number; max_writes?: number
+    egress_allow_hosts?: string[]; credentials?: string[]; skills?: string[]
+  },
+): Promise<{ session: SessionView; agent: string; base: string }> {
+  return apiPost(`/api/sessions/${encodeURIComponent(id)}/ephemeral`, body)
+}
+
 export interface SpeculateResult {
   approval: { id: string } | null
   changeset: { id: string; state: string; command: string; exit_code?: number | null }
