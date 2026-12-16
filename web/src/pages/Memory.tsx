@@ -10,6 +10,7 @@ import { splitMemory } from '../lib/triggers'
 import {
   applyPins, defaults, duplicateIndex, expiry, limits, matches, previewContext, selectEntries, type Criteria,
 } from '../lib/memoryReview'
+import MemoryHistory from './MemoryHistory'
 import { MemoryEditor, MemoryFilters, Metadata, Preview } from './MemoryTools'
 import '../styles/memoryReview.css'
 
@@ -171,6 +172,7 @@ export default function Memory() {
             </li>)}
           </ul>}
       </section>
+      <MemoryHistory onChanged={load} />
     </>}
   </div>
 }

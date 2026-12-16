@@ -12,3 +12,6 @@
 .mr-preview ol { list-style: decimal; padding-inline-start: 1.6rem; }
 .mr-preview p, .mr-preview li { margin-top: .7rem; }
 .mr-page .mr-actions { margin: 1rem 0; }
+.mr-change { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+.mr-change > .mr-copy { flex: 1 1 18rem; min-width: 0; display: grid; gap: .2rem; }
+.mr-detail { color: var(--zf-secondary); }

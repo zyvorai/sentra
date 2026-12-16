@@ -709,6 +709,11 @@ export function mockBody(path) {
     { id: 'g2', title: 'Triage last night\'s error logs', description: '', agent: 'log-triage', status: 'active', autorun: true, updated_at: ago(3600), plan: [{ title: 'Group errors by service', status: 'done' }, { title: 'Rank by frequency', status: 'pending' }] },
     { id: 'g3', title: 'Clean the vendor CSV', description: '', agent: 'csv-clean', status: 'open', autorun: false, updated_at: ago(7200), plan: [] },
   ] }
+  if (p === '/agent/memory/history') return { items: [
+    { seq: 3, at: ago(600), op: 'edit', item_id: 'm3', before: { id: 'm3', text: 'Fiscal year starts in March' }, after: { id: 'm3', text: 'Fiscal year starts in April' }, redacted: false },
+    { seq: 2, at: ago(3000), op: 'delete', item_id: 'm9', before: null, after: null, redacted: true },
+    { seq: 1, at: ago(86400), op: 'add', item_id: 'm2', before: null, after: { id: 'm2', text: 'Finance reports go to the #finance channel' }, redacted: false },
+  ] }
   if (p === '/agent/memory') return { enabled: true, items: [{ id: 'm1', text: 'Prefers invoice totals in EUR with two decimals', status: 'proposed', created_at: ago(1800) }, { id: 'm2', text: 'Finance reports go to the #finance channel', status: 'accepted', created_at: ago(86400 * 2) }, { id: 'm3', text: 'Fiscal year starts in April', status: 'accepted', created_at: ago(86400 * 6) }] }
   if (/^\/agent\/tool-servers\/[^/]+\/pins$/.test(p)) return { server: 'x', pin_tools: false, tools: [
     { tool: 'read_file', status: 'approved', blocked: false, findings: [], approved: 'a1', seen: 'a1' },
