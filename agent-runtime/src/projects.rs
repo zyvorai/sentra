@@ -325,3 +325,52 @@ pub async fn delete_project(
         Err(ApiError::not_found("project not found"))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn project_crud_roundtrip() {
+        let dir = tempdir().unwrap();
+        let store = ProjectStore::open(dir.path()).await.unwrap();
+
+        let req = CreateProjectRequest {
+            name: "demo".into(),
+            description: Some("test project".into()),
+            rules: Some("be careful".into()),
+            preferred_model: Some("claude".into()),
+            budget_micros: Some(1_000_000),
+            allowed_skills: vec!["git".into()],
+            branch_strategy: Some("feature/*".into()),
+        };
+
+        let created = store.create("user1".into(), req).await.unwrap();
+        assert_eq!(created.name, "demo");
+        assert_eq!(created.owner, "user1");
+
+        let fetched = store.get(created.id).await.unwrap();
+        assert_eq!(fetched.rules.as_deref(), Some("be careful"));
+
+        let list = store.list().await;
+        assert_eq!(list.len(), 1);
+
+        let update = UpdateProjectRequest {
+            name: Some("demo-updated".into()),
+            description: None,
+            status: Some(ProjectStatus::Archived),
+            rules: None,
+            preferred_model: None,
+            budget_micros: None,
+            allowed_skills: None,
+            branch_strategy: None,
+        };
+        let updated = store.update(created.id, update).await.unwrap().unwrap();
+        assert_eq!(updated.name, "demo-updated");
+        assert_eq!(updated.status, ProjectStatus::Archived);
+
+        assert!(store.delete(created.id).await.unwrap());
+        assert!(store.get(created.id).await.is_none());
+    }
+}
