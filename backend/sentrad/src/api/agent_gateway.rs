@@ -181,6 +181,19 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
             per_user: true,
             ..rule("/v1/memory/settings".into(), Access::Write)
         }),
+        // The history of those changes: read it, undo one, or clear it. All of it is the caller's own.
+        (["memory", "history"], "GET") => Some(Rule {
+            per_user: true,
+            ..rule("/v1/memory/history".into(), Access::Read)
+        }),
+        (["memory", "history"], "DELETE") => Some(Rule {
+            per_user: true,
+            ..rule("/v1/memory/history".into(), Access::Write)
+        }),
+        (["memory", "history", seq, "undo"], "POST") if seq.parse::<u64>().is_ok() => Some(Rule {
+            per_user: true,
+            ..rule(format!("/v1/memory/history/{seq}/undo"), Access::Write)
+        }),
         (["memory", id], "PATCH" | "DELETE") if is_uuid(id) => Some(Rule {
             per_user: true,
             ..rule(format!("/v1/memory/{id}"), Access::Write)
@@ -771,6 +784,34 @@ mod tests {
             Owned::Thread
         );
         assert_eq!(get("goals").unwrap().owned, Owned::No);
+    }
+
+    #[test]
+    fn memory_history_is_per_user_and_undo_takes_only_a_number() {
+        let h = get("memory/history").unwrap();
+        assert_eq!(
+            (h.access, h.per_user, h.upstream.as_str()),
+            (Access::Read, true, "/v1/memory/history")
+        );
+        let clear = classify(&Method::DELETE, "memory/history").unwrap();
+        assert_eq!((clear.access, clear.per_user), (Access::Write, true));
+        let undo = classify(&Method::POST, "memory/history/12/undo").unwrap();
+        assert_eq!((undo.access, undo.per_user), (Access::Write, true));
+        assert_eq!(undo.upstream, "/v1/memory/history/12/undo");
+        for bad in [
+            "memory/history/x/undo",
+            "memory/history/-1/undo",
+            "memory/history/1/redo",
+            "memory/history/1",
+        ] {
+            assert!(classify(&Method::POST, bad).is_none(), "{bad}");
+        }
+        assert!(classify(&Method::POST, "memory/history").is_none());
+        let q = HashMap::from([("user_id".to_string(), "bob".to_string())]);
+        assert_eq!(
+            upstream_query(&claims(Role::User, "Alice", None), &h, q)["user_id"],
+            "alice"
+        );
     }
 
     #[test]

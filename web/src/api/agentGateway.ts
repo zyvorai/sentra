@@ -209,6 +209,24 @@ export const acceptMemory = (id: string) => apiPost<MemoryView>(agentPath('memor
 export const rejectMemory = (id: string) => apiPost<MemoryView>(agentPath('memory', id, 'reject'))
 export const deleteMemoryEntry = (id: string) => apiDelete(agentPath('memory', id))
 
+/** One change to the caller's memory. An edited entry carries its text before and after; a removed one carries none. */
+export interface MemoryChange {
+  seq: number
+  at: string
+  op: string
+  item_id?: string | null
+  before?: MemoryEntry | null
+  after?: MemoryEntry | null
+  enabled?: boolean | null
+  /** The entry was removed, so this change holds no text. */
+  redacted: boolean
+}
+export const getMemoryHistory = () => apiGet<{ items: MemoryChange[] }>(agentPath('memory', 'history'))
+/** Undoes one change; fails with 409 if the entry changed since, or if the change was a removal (those are final). */
+export const undoMemoryChange = (seq: number) =>
+  apiPost<{ undone: string; memory: MemoryView }>(agentPath('memory', 'history', String(seq), 'undo'))
+export const clearMemoryHistory = () => apiDelete(agentPath('memory', 'history'))
+
 // Schedules (changing them needs an admin)
 export const listSchedules = () => apiGet<{ items: Schedule[] }>(agentPath('schedules'))
 export const createSchedule = (body: { agent: string; cron: string; bounds?: ScheduleBounds; input?: unknown; user_id?: string }) =>
