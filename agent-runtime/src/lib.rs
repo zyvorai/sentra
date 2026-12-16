@@ -51,6 +51,7 @@ pub mod goal_plan;
 pub mod goal_worker;
 pub mod goals;
 pub mod projects;
+pub mod teams;
 pub mod guard;
 pub mod guardrails;
 pub mod halt;
