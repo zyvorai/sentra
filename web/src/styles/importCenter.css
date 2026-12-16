@@ -1,0 +1,13 @@
+.ic { color: var(--zf-ink); overflow-wrap: anywhere; }
+.ic h2 { font-size: 1.1rem; font-weight: 650; }
+.ic h3 { font-weight: 600; }
+.ic h4 { font-weight: 600; font-size: .95rem; margin-top: .4rem; }
+.ic p, .ic small { color: var(--zf-secondary); font-size: .92rem; line-height: 1.5; }
+.ic-box { display: flex; flex-direction: column; gap: .8rem; border-radius: 16px; padding: 1.2rem; min-width: 0; max-width: 46rem; }
+.ic-box label { font-size: .9rem; }
+.ic-box .sn-input { display: block; width: 100%; margin-top: .35rem; min-width: 0; }
+.ic-review { display: flex; flex-direction: column; gap: .5rem; border-top: 1px solid var(--zf-hairline); padding-top: .8rem; }
+.ic-review li { padding: .2rem 0; }
+.ic summary { cursor: pointer; }
+.ic-actions { display: flex; gap: .6rem; flex-wrap: wrap; }
+.ic [role=alert] { color: var(--zf-danger-text); }

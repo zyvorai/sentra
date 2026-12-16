@@ -33,6 +33,7 @@ const Governance = lazy(() => import('./pages/Governance'))
 const Projects = lazy(() => import('./pages/Projects'))
 const Notes = lazy(() => import('./pages/Notes'))
 const OrgChart = lazy(() => import('./pages/OrgChart'))
+const ImportCenter = lazy(() => import('./pages/ImportCenter'))
 const AgentInsights = lazy(() => import("./pages/AgentInsights"))
 const AgentStartup = lazy(() => import("./pages/AgentStartup"))
 const SessionLifecycle = lazy(() => import("./pages/SessionLifecycle"))
@@ -204,6 +205,7 @@ function ConsoleRoutes() {
             <Route path="projects" element={<Projects />} />
             <Route path="notes" element={<Notes />} />
             <Route path="org" element={<OrgChart />} />
+            <Route path="import" element={<ImportCenter />} />
             <Route path="usage" element={<Usage />} />
             <Route path="model-access" element={<ModelAccess />} />
             <Route path="vms" element={<VMList />} />
