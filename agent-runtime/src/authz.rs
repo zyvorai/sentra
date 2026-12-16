@@ -564,6 +564,18 @@ mod tests {
                 UserRoute::Approval(aid, Scope::Approve),
             ),
             (Method::POST, "/v1/approvals".into(), UserRoute::Denied),
+            (Method::GET, "/v1/projects".into(), UserRoute::Denied),
+            (Method::POST, "/v1/projects".into(), UserRoute::Denied),
+            (
+                Method::PUT,
+                format!("/v1/projects/{aid}"),
+                UserRoute::Denied,
+            ),
+            (
+                Method::DELETE,
+                format!("/v1/projects/{aid}"),
+                UserRoute::Denied,
+            ),
             (
                 Method::POST,
                 format!("/v1/sessions/{aid}/ephemeral"),

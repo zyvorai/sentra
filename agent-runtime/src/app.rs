@@ -384,6 +384,16 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         .route("/v1/sessions/{id}/delegate", post(delegate_session))
         .route("/v1/sessions/{id}/ephemeral", post(crate::ephemeral::spawn))
         .route(
+            "/v1/projects",
+            get(crate::projects::list_projects).post(crate::projects::create_project),
+        )
+        .route(
+            "/v1/projects/{id}",
+            get(crate::projects::get_project)
+                .put(crate::projects::replace_project)
+                .delete(crate::projects::delete_project),
+        )
+        .route(
             "/v1/schedules",
             get(crate::schedules::list_schedules).post(crate::schedules::create_schedule),
         )

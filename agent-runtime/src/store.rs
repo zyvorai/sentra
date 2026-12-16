@@ -67,6 +67,8 @@ pub struct Store {
     pub threads: crate::threads::ThreadStore,
     /// Opt-in personal memory, per user.
     pub memory: crate::memory::MemoryStore,
+    /// Projects: named groups of agents with an owner and a shared budget.
+    pub projects: crate::projects::ProjectStore,
     /// Opt-in suggestions agents make to a person, per user.
     pub suggestions: crate::suggestions::SuggestionStore,
     /// Receipts for approved actions, and the answers to repeated keyed requests.
@@ -91,6 +93,7 @@ impl Store {
         let skills = SkillStore::open(root.join("skills")).await?;
         let threads = crate::threads::ThreadStore::open(root.join("threads")).await?;
         let memory = crate::memory::MemoryStore::open(root.join("memory")).await?;
+        let projects = crate::projects::ProjectStore::open(root.join("projects")).await?;
         let suggestions =
             crate::suggestions::SuggestionStore::open(root.join("suggestions")).await?;
         let receipts = crate::receipts::ReceiptStore::open(root.join("receipts")).await?;
@@ -110,6 +113,7 @@ impl Store {
             skills,
             threads,
             memory,
+            projects,
             suggestions,
             receipts,
             connections,

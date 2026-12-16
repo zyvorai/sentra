@@ -207,6 +207,22 @@ pub(crate) async fn spawn(
             )));
         }
     }
+    // Pay for the child from the parent's project first, so spawning children cannot get round a shared budget.
+    let parent_agent = parent.agent.clone();
+    if let Err(r) = state
+        .store
+        .projects
+        .charge(&parent_agent, req.max_tool_calls as u64, chrono::Utc::now())
+        .await
+    {
+        return Err(ApiError::too_many(format!(
+            "project '{}' has {} of its {} requests left, not the {} asked for",
+            r.project,
+            r.limit.saturating_sub(r.used),
+            r.limit,
+            req.max_tool_calls
+        )));
+    }
     // Carve the calls out of the parent's own budget, atomically, before anything is created.
     let parent_cap = match state
         .store
@@ -229,20 +245,33 @@ pub(crate) async fn spawn(
             .await
             .map_err(ApiError::internal)?;
         if !taken {
+            state
+                .store
+                .projects
+                .refund(&parent_agent, req.max_tool_calls as u64)
+                .await;
             return Err(ApiError::too_many(format!(
                 "the parent's tool-call budget ({cap}) does not have {} left to give",
                 req.max_tool_calls
             )));
         }
     }
-    let refund = |state: Arc<AppState>| async move {
-        if parent_cap.is_some() {
-            let _ = state
+    let refund = |state: Arc<AppState>| {
+        let parent_agent = parent_agent.clone();
+        async move {
+            state
                 .store
-                .update_session(parent_id, |s| {
-                    s.tool_calls = s.tool_calls.saturating_sub(req.max_tool_calls)
-                })
+                .projects
+                .refund(&parent_agent, req.max_tool_calls as u64)
                 .await;
+            if parent_cap.is_some() {
+                let _ = state
+                    .store
+                    .update_session(parent_id, |s| {
+                        s.tool_calls = s.tool_calls.saturating_sub(req.max_tool_calls)
+                    })
+                    .await;
+            }
         }
     };
     let name = format!("{PREFIX}{}", &Uuid::new_v4().simple().to_string()[..12]);
@@ -612,6 +641,54 @@ mod tests {
         assert!(
             crate::app::validate_deploy(&state, &mut req).await.is_ok(),
             "only the exact prefix is reserved"
+        );
+    }
+
+    #[tokio::test]
+    async fn spawning_children_is_paid_for_from_the_parents_project() {
+        let state = crate::goals::tests::test_state().await;
+        let a = deployed(&state, "boss-p", json!({})).await;
+        let parent = parent_of(&state, &a).await;
+        let spec: crate::projects::ProjectSpec = serde_json::from_value(
+            json!({"name": "P", "owner": "ana", "agents": ["boss-p"], "budget": {"max_tool_calls": 25}}),
+        )
+        .unwrap();
+        state
+            .store
+            .projects
+            .create(spec, chrono::Utc::now())
+            .await
+            .unwrap();
+        // 30 asked, 25 in the project: refused up front, nothing taken.
+        let err = spawn(
+            State(state.clone()),
+            Path(parent.id),
+            Json(req(json!({"max_tool_calls": 30}))),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            ApiError::message(&err).contains("25 of its 25"),
+            "{}",
+            ApiError::message(&err)
+        );
+        // 20 fits, then the spawn fails (no FluxVM here) and the 20 are given back.
+        assert!(spawn(
+            State(state.clone()),
+            Path(parent.id),
+            Json(req(json!({"max_tool_calls": 20})))
+        )
+        .await
+        .is_err());
+        assert_eq!(
+            state
+                .store
+                .projects
+                .project_of("boss-p")
+                .await
+                .unwrap()
+                .used_tool_calls,
+            0
         );
     }
 }
