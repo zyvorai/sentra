@@ -8,11 +8,21 @@
 //! the team coordinates handoffs and shares the project context.
 
 use crate::projects::Project;
+use crate::{
+    app::{ApiError, ApiResult},
+    authz::Principal,
+    AppState,
+};
+use std::sync::Arc;
+use axum::{
+    extract::{Extension, Path, State},
+    http::StatusCode,
+    Json,
+};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
@@ -122,4 +132,56 @@ pub async fn start_team_run(
     // TODO: create coordinated sessions for each member, share project context,
     // and drive handoffs. Returns a synthetic run id for now.
     Ok(Uuid::new_v4())
+}
+
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateTeamRequest {
+    pub name: String,
+    pub project_id: Uuid,
+    pub members: Vec<TeamMember>,
+}
+
+pub async fn list_teams(
+    State(state): State<Arc<AppState>>,
+    Extension(_principal): Extension<Principal>,
+    Path(project_id): Path<Uuid>,
+) -> ApiResult<Json<Vec<Team>>> {
+    let teams = state.store.teams.list_for_project(project_id).await;
+    Ok(Json(teams))
+}
+
+pub async fn create_team(
+    State(state): State<Arc<AppState>>,
+    Extension(_principal): Extension<Principal>,
+    Json(req): Json<CreateTeamRequest>,
+) -> ApiResult<(StatusCode, Json<Team>)> {
+    if req.name.trim().is_empty() {
+        return Err(ApiError::bad_request("name required"));
+    }
+    // Ensure project exists
+    if state.store.projects.get(req.project_id).await.is_none() {
+        return Err(ApiError::not_found("project not found"));
+    }
+    let team = state
+        .store
+        .teams
+        .create(req.name, req.project_id, req.members)
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    Ok((StatusCode::CREATED, Json(team)))
+}
+
+pub async fn get_team(
+    State(state): State<Arc<AppState>>,
+    Extension(_principal): Extension<Principal>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Team>> {
+    let team = state
+        .store
+        .teams
+        .get(id)
+        .await
+        .ok_or_else(|| ApiError::not_found("team not found"))?;
+    Ok(Json(team))
 }
