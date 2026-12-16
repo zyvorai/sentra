@@ -1,0 +1,16 @@
+.nt { color: var(--zf-ink); overflow-wrap: anywhere; }
+.nt h2 { font-size: 1.1rem; font-weight: 650; }
+.nt h3 { font-weight: 600; font-size: .95rem; margin-top: .4rem; }
+.nt p, .nt small { color: var(--zf-secondary); font-size: .92rem; line-height: 1.5; }
+.nt-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; flex-wrap: wrap; }
+.nt-actions, .nt-search { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+.nt-search .sn-input { flex: 1 1 12rem; width: auto; min-width: 0; }
+.nt-grid { display: grid; gap: 1rem; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; }
+.nt-box, .nt-form { display: flex; flex-direction: column; gap: .7rem; border-radius: 16px; padding: 1.2rem; min-width: 0; }
+.nt-list li, .nt-links li { display: flex; flex-direction: column; gap: .15rem; padding: .35rem 0; }
+.nt-links li { flex-direction: row; flex-wrap: wrap; gap: .35rem; }
+.nt-body { white-space: pre-wrap; color: var(--zf-ink); }
+.nt-form .sn-input, .nt-box label .sn-input { display: block; width: 100%; margin-top: .35rem; min-width: 0; }
+.nt textarea.sn-input { height: auto; resize: vertical; }
+.nt [role=alert] { color: var(--zf-danger-text); }
+@media (max-width: 800px) { .nt-grid { grid-template-columns: minmax(0, 1fr); } }

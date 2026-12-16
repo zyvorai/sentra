@@ -709,6 +709,12 @@ export function mockBody(path) {
     { id: 'g2', title: 'Triage last night\'s error logs', description: '', agent: 'log-triage', status: 'active', autorun: true, updated_at: ago(3600), plan: [{ title: 'Group errors by service', status: 'done' }, { title: 'Rank by frequency', status: 'pending' }] },
     { id: 'g3', title: 'Clean the vendor CSV', description: '', agent: 'csv-clean', status: 'open', autorun: false, updated_at: ago(7200), plan: [] },
   ] }
+  if (p === '/agent/knowledge/notes') return { items: [
+    { title: 'Fiscal year', tags: ['finance'], updated_at: ago(600), links_out: 1, links_in: 1 },
+    { title: 'Month-end close', tags: ['finance', 'ops'], updated_at: ago(3600), links_out: 2, links_in: 0 },
+  ] }
+  if (p === '/agent/knowledge/graph') return { nodes: [{ title: 'Fiscal year', exists: true }, { title: 'Month-end close', exists: true }, { title: 'Audit calendar', exists: false }],
+    edges: [{ from: 'Month-end close', to: 'Fiscal year' }, { from: 'Month-end close', to: 'Audit calendar' }, { from: 'Fiscal year', to: 'Audit calendar' }], truncated: false, orphans: [] }
   if (p === '/agent/memory/history') return { items: [
     { seq: 3, at: ago(600), op: 'edit', item_id: 'm3', before: { id: 'm3', text: 'Fiscal year starts in March' }, after: { id: 'm3', text: 'Fiscal year starts in April' }, redacted: false },
     { seq: 2, at: ago(3000), op: 'delete', item_id: 'm9', before: null, after: null, redacted: true },
