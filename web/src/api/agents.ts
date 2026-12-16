@@ -100,6 +100,25 @@ export async function getOrg(): Promise<OrgView> {
   return apiGet('/api/org')
 }
 
+export interface SystemDeployResult {
+  name: string
+  agents: { name: string; version: string }[]
+  schedules: { id: string; agent: string; cron: string; created: boolean }[]
+  org: OrgView
+}
+
+/** Deploys agents, their schedules and a permissions preset together; `dryRun` only checks and returns the plan. */
+export async function deploySystem(body: {
+  name: string
+  permissions?: 'manual' | 'full-mesh' | 'hierarchy' | 'isolated'
+  department?: string
+  agents: { name: string; bundle_base64: string; manifest: AgentManifest }[]
+  schedules?: { agent: string; cron: string; input?: unknown }[]
+  dry_run?: boolean
+}): Promise<SystemDeployResult | { dry_run: true; plan: unknown }> {
+  return apiPost('/api/systems/deploy', body)
+}
+
 export async function getAgent(name: string): Promise<AgentRecord> {
   return apiGet(`/api/agents/${encodeURIComponent(name)}`)
 }
