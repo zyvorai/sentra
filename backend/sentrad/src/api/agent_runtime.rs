@@ -1094,6 +1094,32 @@ pub async fn session_speculate(
     .await
 }
 
+/// `POST /sessions/{id}/ephemeral`: start a throwaway child agent for one task, with a budget carved out of this session's agent.
+/// Administrators only: the runtime derives a new agent, which no ordinary user may do.
+pub async fn session_ephemeral(
+    RequireAdmin(_claims): RequireAdmin,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    if uuid::Uuid::parse_str(&id).is_err() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "session id must be a UUID" })),
+        )
+            .into_response();
+    }
+    proxy(
+        &state,
+        Method::POST,
+        &format!("/v1/sessions/{id}/ephemeral"),
+        None,
+        Some(body),
+        None,
+    )
+    .await
+}
+
 /// The Merion auto-approve policy for one user's agent (admin only; the runtime also refuses non-operator writes).
 /// `GET` reads it, `PUT` sets it (the body is the policy), `DELETE` removes it.
 pub async fn changeset_policy(

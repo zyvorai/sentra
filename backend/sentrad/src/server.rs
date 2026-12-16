@@ -1359,6 +1359,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             post(api::agent_runtime::session_host_recover),
         )
         .route(
+            "/sessions/{id}/ephemeral",
+            post(api::agent_runtime::session_ephemeral),
+        )
+        .route(
             "/sessions/{id}/speculate",
             post(api::agent_runtime::session_speculate),
         )

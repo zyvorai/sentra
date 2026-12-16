@@ -1,0 +1,11 @@
+.eph { display: flex; flex-direction: column; gap: .8rem; border-radius: 16px; padding: 1.2rem; min-width: 0; overflow-wrap: anywhere; }
+.eph p, .eph li { color: var(--zf-secondary); font-size: .92rem; line-height: 1.5; }
+.eph h3 { font-weight: 600; font-size: .95rem; }
+.eph form { display: flex; flex-direction: column; gap: .8rem; }
+.eph label, .eph legend { font-size: .9rem; }
+.eph .sn-input { display: block; width: 100%; margin-top: .35rem; min-width: 0; }
+.eph textarea.sn-input { height: auto; resize: vertical; font-family: ui-monospace, monospace; }
+.eph-row { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); align-items: end; }
+.eph-pick { border: 0; padding: 0; display: grid; gap: .4rem; min-width: 0; }
+.eph-check { display: flex; align-items: center; gap: .5rem; }
+.eph [role=alert] { color: var(--zf-danger-text); }
