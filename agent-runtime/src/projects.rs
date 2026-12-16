@@ -199,7 +199,7 @@ impl ProjectStore {
 
     pub async fn list(&self) -> Vec<Project> {
         let mut v = self.items.lock().await.clone();
-        v.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        v.sort_by_key(|p| p.name.to_lowercase());
         v
     }
 
