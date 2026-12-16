@@ -188,6 +188,46 @@ export const threadMessages = (id: string, page?: { after: number; limit: number
 }
 export const deleteThread = (id: string) => apiDelete(agentPath('threads', id))
 
+// Knowledge graph: the caller's own notes, linked with [[Title]]
+export interface KnowledgeNote {
+  title: string
+  body: string
+  tags: string[]
+  created_at: string
+  updated_at: string
+}
+export interface KnowledgeSummary {
+  title: string
+  tags: string[]
+  updated_at: string
+  links_out: number
+  links_in: number
+}
+export interface KnowledgeGraph {
+  nodes: { title: string; exists: boolean }[]
+  edges: { from: string; to: string }[]
+  truncated: boolean
+  /** Whole-graph answers only: notes with no links in or out. */
+  orphans?: string[]
+}
+export const listKnowledge = () => apiGet<{ items: KnowledgeSummary[] }>(agentPath('knowledge', 'notes'))
+export const getKnowledgeNote = (title: string) =>
+  apiGet<{ note: KnowledgeNote; links: { title: string; exists: boolean }[]; backlinks: string[] }>(
+    agentPath('knowledge', 'note') + '?title=' + encodeURIComponent(title),
+  )
+export const putKnowledgeNote = (title: string, body: string, tags: string[] = []) =>
+  apiPut<KnowledgeNote>(agentPath('knowledge', 'note'), { title, body, tags })
+export const deleteKnowledgeNote = (title: string) =>
+  apiDelete(agentPath('knowledge', 'note') + '?title=' + encodeURIComponent(title))
+export const knowledgeGraph = (title?: string, depth = 1) =>
+  apiGet<KnowledgeGraph>(
+    agentPath('knowledge', 'graph') + (title ? '?title=' + encodeURIComponent(title) + '&depth=' + depth : ''),
+  )
+export const searchKnowledge = (q: string) =>
+  apiGet<{ items: { title: string; tags: string[]; snippet: string }[] }>(
+    agentPath('knowledge', 'search') + '?q=' + encodeURIComponent(q),
+  )
+
 // Memory
 export const getMemory = () => apiGet<MemoryView>(agentPath('memory'))
 export interface MemoryPatch {
