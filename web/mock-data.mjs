@@ -658,6 +658,12 @@ export function mockBody(path) {
   if (p === '/site-recovery/executions') return SR_EXECUTIONS
   if (p === '/site-recovery/dashboard') return SR_DASHBOARD
   if (p === '/artifacts') return { items: ARTIFACTS }
+  if (p === '/agent/projects') return { items: [
+    { id: 'b0000000-0000-4000-8000-000000000001', name: 'Support', description: 'Triage and replies for the support inbox', owner: 'sus', agents: [AGENTS[0].name], steward: AGENTS[0].name,
+      budget: { max_tool_calls: 500, resets: 'daily' }, used_tool_calls: 420, remaining_tool_calls: 80, window_start: ago(40000), created_at: ago(900000), updated_at: ago(40000) },
+    { id: 'b0000000-0000-4000-8000-000000000002', name: 'Research', description: '', owner: 'ana', agents: [], steward: null,
+      budget: null, used_tool_calls: 0, remaining_tool_calls: null, window_start: ago(900000), created_at: ago(900000), updated_at: ago(900000) },
+  ] }
   if (p === '/approvals') return { items: APPROVALS }
   if (p === '/approvals/' + APPROVALS[0].id + '/second-opinion') return { approval_id: APPROVALS[0].id, model: 'review-model', score: 0.3, verdict: 'concern', reason: 'the script writes outside the working folder', at: ago(2900) }
   if (p === '/audit/agent-actions') return AUDIT
