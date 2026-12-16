@@ -2198,6 +2198,8 @@ async fn resume_session(
 
 /// Why this session cannot be forked right now, or `None`. A fork is a byte-for-byte copy of the running cell, so
 /// anything the copy cannot be given its own version of is refused rather than shared between two sessions.
+const FORK_NOT_RUNNING: &str = "only a running session can be forked";
+
 fn fork_blocker(
     session: &SessionRecord,
     manifest: &crate::model::AgentManifest,
@@ -2207,7 +2209,7 @@ fn fork_blocker(
 ) -> Option<String> {
     use crate::model::CellBackend;
     if session.status != SessionStatus::Running {
-        return Some("only a running session can be forked".into());
+        return Some(FORK_NOT_RUNNING.into());
     }
     if matches!(
         manifest.cell_backend,
@@ -2334,6 +2336,11 @@ async fn fork_session(
     let parent_lock = state.session_lock(id);
     let _parent_guard = parent_lock.lock().await;
     let parent = require_session(&state, id).await?;
+    // A session that is not running has no live guest to ask (a failed or finished one has released its sandbox),
+    // so refuse it before the status call, which would otherwise surface as a 502.
+    if parent.status != SessionStatus::Running {
+        return Err(ApiError::conflict(FORK_NOT_RUNNING));
+    }
     let agent = state
         .store
         .get_agent_version(&parent.agent, &parent.agent_version)
@@ -6841,7 +6848,10 @@ mod tests {
         let f = fake.clone();
         let status = move || {
             let f = f.clone();
-            async move { Json(json!({"status": f.guest_status})) }
+            async move {
+                f.calls.lock().unwrap().push("status".into());
+                Json(json!({"status": f.guest_status}))
+            }
         };
         let f = fake.clone();
         let checkpoint = move || {
@@ -7030,6 +7040,36 @@ mod tests {
             "no child session was made"
         );
         assert!(!fake.called("rekey"));
+    }
+
+    #[tokio::test]
+    async fn a_session_that_is_not_running_is_a_409_before_the_guest_is_asked() {
+        for status in [
+            SessionStatus::Failed,
+            SessionStatus::Completed,
+            SessionStatus::Hibernated,
+        ] {
+            let fake = ForkFlux::new((StatusCode::CREATED, json!({})), Uuid::new_v4());
+            let (state, parent) = fork_fixture(&fake, true).await;
+            state
+                .store
+                .update_session(parent.id, |s| {
+                    s.status = status;
+                    s.sandbox_released = true;
+                })
+                .await
+                .unwrap();
+            let err = fork_session(State(state.clone()), Path(parent.id))
+                .await
+                .unwrap_err();
+            assert_eq!(err.status, StatusCode::CONFLICT, "{status:?}");
+            assert!(err.message.contains("running session"), "{}", err.message);
+            assert!(
+                fake.calls.lock().unwrap().is_empty(),
+                "{status:?}: the guest was not asked"
+            );
+            assert_eq!(state.store.list_sessions().await.len(), 1);
+        }
     }
 
     #[tokio::test]
