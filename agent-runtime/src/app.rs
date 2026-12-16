@@ -1426,6 +1426,7 @@ async fn admit_session(
             writes: 0,
             tool_calls: 0,
             shadow,
+            waiting: false,
             confidential: confidential.clone(),
             agent_paused_reason: None,
             browse: {
@@ -2395,6 +2396,7 @@ fn fork_child_record(
         writes: parent.writes,
         tool_calls: parent.tool_calls,
         shadow: parent.shadow,
+        waiting: false,
         confidential: None,
         agent_paused_reason: None,
         browse: Default::default(),
@@ -2776,6 +2778,18 @@ pub async fn sync_loop(state: Arc<AppState>) {
     }
 }
 
+/// Keep `SessionRecord::waiting` in step with the guest: it pauses on `session.waiting` and goes back to work on
+/// `session.running`; a finished session is never waiting.
+fn note_waiting(session: &mut SessionRecord, kind: &str) {
+    match kind {
+        "session.waiting" => session.waiting = true,
+        "session.running" | "session.result" | "session.failed" | "session.cancelled" => {
+            session.waiting = false
+        }
+        _ => {}
+    }
+}
+
 async fn sync_session(state: &Arc<AppState>, session: SessionRecord) -> Result<()> {
     let agent = state
         .store
@@ -2857,7 +2871,10 @@ async fn sync_session(state: &Arc<AppState>, session: SessionRecord) -> Result<(
         }
         state
             .store
-            .update_session(session.id, |s| s.guest_event_cursor = cursor)
+            .update_session(session.id, |s| {
+                s.guest_event_cursor = cursor;
+                note_waiting(s, &event.kind);
+            })
             .await?;
     }
     if !state
@@ -6446,6 +6463,7 @@ pub(crate) mod tests {
             writes: 0,
             tool_calls: 0,
             shadow: false,
+            waiting: false,
             confidential: None,
             agent_paused_reason: None,
             browse: Default::default(),
@@ -6782,6 +6800,33 @@ pub(crate) mod tests {
         serde_json::from_value(m).unwrap()
     }
 
+    #[test]
+    fn a_session_is_waiting_between_a_pause_and_the_next_run() {
+        let mut s = sample_parent();
+        assert!(!s.waiting);
+        note_waiting(&mut s, "session.log");
+        assert!(!s.waiting, "an ordinary event changes nothing");
+        assert!(serde_json::to_value(SessionView::from(s.clone()))
+            .unwrap()
+            .get("waiting")
+            .is_none());
+        note_waiting(&mut s, "session.waiting");
+        assert!(s.waiting);
+        assert_eq!(
+            serde_json::to_value(SessionView::from(s.clone())).unwrap()["waiting"],
+            true
+        );
+        note_waiting(&mut s, "session.log");
+        assert!(s.waiting, "a log line does not end the pause");
+        note_waiting(&mut s, "session.running");
+        assert!(!s.waiting);
+        for end in ["session.result", "session.failed", "session.cancelled"] {
+            note_waiting(&mut s, "session.waiting");
+            note_waiting(&mut s, end);
+            assert!(!s.waiting, "{end} ends the pause");
+        }
+    }
+
     fn sample_parent() -> SessionRecord {
         let now = Utc::now();
         SessionRecord {
@@ -6810,6 +6855,7 @@ pub(crate) mod tests {
             writes: 3,
             tool_calls: 5,
             shadow: true,
+            waiting: false,
             confidential: None,
             agent_paused_reason: None,
             browse: Default::default(),

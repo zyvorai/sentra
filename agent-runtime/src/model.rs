@@ -961,6 +961,11 @@ pub struct SessionRecord {
     /// A shadow run (see `shadow`): the broker refuses writes, so replaying a past input cannot repeat its side effects.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shadow: bool,
+    /// The agent has paused for a person (a pending approval or a wait for steering) and is not working. `status` stays
+    /// `running`, since the session keeps its sandbox and its deadline; this says it is idle. Set and cleared from the
+    /// guest's `session.waiting` / `session.running` events.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waiting: bool,
     /// How the sandbox was launched, when the agent asked for `confidential`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confidential: Option<ConfidentialStatus>,
@@ -1019,6 +1024,9 @@ pub struct SessionView {
     pub confidential: Option<ConfidentialStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_paused_reason: Option<AgentPausedReason>,
+    /// Paused for a person while `status` is still `running` (see `SessionRecord::waiting`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waiting: bool,
 }
 
 impl From<SessionRecord> for SessionView {
@@ -1046,6 +1054,7 @@ impl From<SessionRecord> for SessionView {
             tainted_by: v.tainted_by,
             confidential: v.confidential,
             agent_paused_reason: v.agent_paused_reason,
+            waiting: v.waiting,
         }
     }
 }

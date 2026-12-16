@@ -16,6 +16,7 @@ import PageLoadBanner from '../components/PageLoadBanner'
 import { usePageLoader } from '../hooks/usePageLoader'
 import { useToastContext } from '../contexts/ToastContext'
 import { toastFailure } from '../utils/toastError'
+import { displayStatus } from '../lib/runStatus'
 
 export default function Sessions() {
   const toast = useToastContext()
@@ -80,7 +81,7 @@ export default function Sessions() {
       <div>
         <PageHeader
           title={`Session ${detail.id}`}
-          description={`${detail.agent} · ${detail.status}`}
+          description={`${detail.agent} · ${displayStatus(detail)}`}
           onRefresh={() => void load()}
           refreshing={loading}
           actions={
@@ -91,7 +92,7 @@ export default function Sessions() {
         />
         <PageLoadBanner title="Could not load session" headline={loadError} onRetry={() => void load()} />
         <Card className="p-4 space-y-3 text-sm">
-          <div>Status: <strong>{detail.status}</strong></div>
+          <div>Status: <strong>{displayStatus(detail)}</strong></div>
           <div>Sandbox: <code className="font-mono text-xs">{detail.sandbox_id}</code></div>
           <div>Updated: {detail.updated_at}</div>
           {detail.error && <div className="text-red-700">Error: {detail.error}</div>}
@@ -159,7 +160,7 @@ export default function Sessions() {
                     </Link>
                   </td>
                   <td className="px-4 py-3">{s.agent}</td>
-                  <td className="px-4 py-3">{s.status}</td>
+                  <td className="px-4 py-3">{displayStatus(s)}</td>
                   <td className="px-4 py-3 text-[var(--zf-muted)]">{s.updated_at}</td>
                   <td className="px-4 py-3 text-right">
                     <button type="button" className="zf-btn zf-btn-danger zf-btn-sm" onClick={() => void remove(s.id)} aria-label={`Delete ${s.id}`} title={`Delete ${s.id}`}>

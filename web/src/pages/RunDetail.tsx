@@ -17,6 +17,7 @@ import { startFacts } from '../lib/sessionStart'
 import RerunPanel from './RerunPanel'
 import EphemeralPanel from './EphemeralPanel'
 import { canSpawn } from '../lib/ephemeral'
+import { displayStatus } from '../lib/runStatus'
 
 const KIND_LABEL: Record<TraceStep['kind'], string> = {
   model: 'Model',
@@ -83,7 +84,7 @@ export default function RunDetail() {
             <div>
               <h1 className="sn-page-title">{session.agent}</h1>
               <p className="sn-page-sub">
-                {session.status}
+                {displayStatus(session)}
                 {live ? ' · updating live' : ''} · {formatDuration(runDurationMs(session))}
                 {session.user_id ? ` · ${session.user_id}` : ''}
               </p>

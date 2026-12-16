@@ -937,6 +937,7 @@ async fn run_demo_inner(
         writes: 0,
         tool_calls: 0,
         shadow: false,
+        waiting: false,
         confidential: sandbox.confidential.clone(),
         agent_paused_reason: None,
         browse: Default::default(),

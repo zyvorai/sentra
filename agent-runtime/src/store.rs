@@ -1979,6 +1979,7 @@ mod tests {
                 writes: 0,
                 tool_calls: 0,
                 shadow: false,
+                waiting: false,
                 confidential: None,
                 agent_paused_reason: None,
                 browse: Default::default(),
