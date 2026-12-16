@@ -7,7 +7,7 @@ import {
   HeartPulse, Container, GitBranch, Zap, RefreshCw, Activity, ArrowRightLeft, CheckCircle, Clock,
   FileText, Power, Calendar, TrendingUp, Camera, Save, PackageCheck, Archive, Package, Bell, Terminal,
   BarChart3, AlertTriangle, Bug, HelpCircle, Radio, Lock, Key, Users, Settings, Globe, DollarSign,
-  Upload, Download, Disc, Workflow, FileUp, Map, Inbox, Boxes, Wrench, MoreHorizontal, Code, Bot, FlaskConical,
+  Upload, Download, Disc, Workflow, FileUp, Map, Inbox, Boxes, Wrench, MoreHorizontal, Code, Bot, FlaskConical, BookOpen,
 } from 'lucide-react'
 
 export interface NavItem {
@@ -238,6 +238,7 @@ const AGENT_GROUPS: NavGroup[] = [
       { label: 'Conversations', path: '/app/threads', icon: MessageSquare },
       { label: 'Memory', path: '/app/memory', icon: Database },
       { label: 'Knowledge', path: '/app/knowledge', icon: FileText },
+      { label: 'Notes', path: '/app/notes', icon: BookOpen },
       { label: 'Evals', path: '/app/evals', icon: FlaskConical },
     ],
   },
