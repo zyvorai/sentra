@@ -78,6 +78,14 @@ pub fn issue(
     format!("{signing_input}.{}", B64.encode(sig.to_bytes()))
 }
 
+/// The agent a token says it is from, read WITHOUT checking anything. Use it only to pick which public key to
+/// pass to [`verify`], which is what makes the claim true.
+pub fn claimed_agent(token: &str) -> Option<String> {
+    let claims = token.split('.').nth(1)?;
+    let claims: Value = serde_json::from_slice(&B64.decode(claims).ok()?).ok()?;
+    claims["agent"].as_str().map(str::to_string)
+}
+
 /// Check a token against an agent's public key: signature, issuer, audience and expiry. Returns the claims.
 pub fn verify(
     token: &str,

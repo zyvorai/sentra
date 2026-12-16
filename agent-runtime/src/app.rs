@@ -294,6 +294,7 @@ pub(crate) type ApiResult<T> = Result<T, ApiError>;
 pub fn public_router(state: Arc<AppState>) -> Router {
     let protected = Router::new()
         .route("/v1/agents", get(list_agents).post(deploy_agent))
+        .route("/v1/org", get(crate::org::org))
         .route("/v1/agents/{name}", get(get_agent).delete(retire_agent))
         .route("/v1/agents/{name}/versions", get(list_agent_versions))
         .route("/v1/agents/{name}/promote", post(promote_agent))
@@ -817,6 +818,9 @@ async fn deploy_agent(
         return Err(ApiError::bad_request(message));
     }
     if let Err(message) = req.manifest.validate_egress_policy() {
+        return Err(ApiError::bad_request(message));
+    }
+    if let Err(message) = crate::org::validate_links(&req.name, &req.manifest) {
         return Err(ApiError::bad_request(message));
     }
     if let Err(message) = req.manifest.validate_model_socket() {
@@ -7348,10 +7352,172 @@ mod tests {
         let Json(v) = crate::a2a::rpc(
             State(state.clone()),
             Path(agent.to_string()),
+            axum::http::HeaderMap::new(),
             axum::body::Bytes::from(body.to_string()),
         )
         .await;
         v
+    }
+
+    async fn a2a_from(state: &Arc<AppState>, agent: &str, token: Option<&str>) -> Value {
+        let mut headers = axum::http::HeaderMap::new();
+        if let Some(t) = token {
+            headers.insert(crate::egress::IDENTITY_HEADER, t.parse().unwrap());
+        }
+        let Json(v) = crate::a2a::rpc(
+            State(state.clone()),
+            Path(agent.to_string()),
+            headers,
+            axum::body::Bytes::from(
+                json!({"jsonrpc": "2.0", "id": 1, "method": "tasks/get", "params": {"id": Uuid::new_v4()}})
+                    .to_string(),
+            ),
+        )
+        .await;
+        v
+    }
+
+    async fn deploy_named(state: &Arc<AppState>, name: &str, extra: Value) {
+        let mut m = json!({"template": "t"});
+        m.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        state
+            .store
+            .deploy_agent(crate::model::DeployAgentRequest {
+                name: name.into(),
+                bundle_base64: base64::Engine::encode(
+                    &base64::engine::general_purpose::STANDARD,
+                    "export default 1",
+                ),
+                manifest: serde_json::from_value(m).unwrap(),
+            })
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_agent_with_may_call_reaches_only_the_agents_it_lists_and_a_forged_identity_reaches_nothing(
+    ) {
+        let mut state = crate::goals::tests::test_state().await;
+        {
+            let s = Arc::get_mut(&mut state).unwrap();
+            s.config.a2a_url = Some("https://sentra.example".into());
+            s.config.recording_key = Some([7u8; 32]);
+        }
+        deploy_named(&state, "boss", json!({"may_call": ["worker"]})).await;
+        deploy_named(&state, "free", json!({})).await;
+        deploy_named(&state, "worker", json!({})).await;
+        deploy_named(&state, "secret", json!({})).await;
+        let token = |agent: &str, aud: &str, key: [u8; 32]| {
+            crate::identity::issue(
+                &key,
+                agent,
+                "v1",
+                aud,
+                60,
+                Utc::now().timestamp(),
+                Uuid::new_v4(),
+            )
+        };
+        let msg = |v: &Value| {
+            v["error"]["message"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string()
+        };
+        let own = [7u8; 32];
+        // Listed: it gets past the check (the task id is unknown, which is a different error).
+        let ok = a2a_from(
+            &state,
+            "worker",
+            Some(&token("boss", "sentra.example", own)),
+        )
+        .await;
+        assert_eq!(ok["error"]["code"], -32001, "{ok}");
+        // Not listed.
+        let no = a2a_from(
+            &state,
+            "secret",
+            Some(&token("boss", "sentra.example", own)),
+        )
+        .await;
+        assert_eq!(msg(&no), "agent boss may not call agent secret");
+        // No may_call: no limit.
+        let free = a2a_from(
+            &state,
+            "secret",
+            Some(&token("free", "sentra.example", own)),
+        )
+        .await;
+        assert_eq!(free["error"]["code"], -32001, "{free}");
+        // No identity at all is an operator or outside client: not limited here.
+        assert_eq!(
+            a2a_from(&state, "secret", None).await["error"]["code"],
+            -32001
+        );
+        // Forged: signed by a different key, or for a different audience, or garbage.
+        for bad in [
+            token("boss", "sentra.example", [9u8; 32]),
+            token("boss", "elsewhere.example", own),
+            "not.a.token".to_string(),
+        ] {
+            let r = a2a_from(&state, "worker", Some(&bad)).await;
+            assert!(
+                msg(&r).starts_with("the caller's identity is not valid"),
+                "{r}"
+            );
+        }
+        // A caller that is no longer deployed.
+        let gone = a2a_from(
+            &state,
+            "worker",
+            Some(&token("ghost", "sentra.example", own)),
+        )
+        .await;
+        assert_eq!(msg(&gone), "the calling agent is not deployed");
+    }
+
+    #[tokio::test]
+    async fn an_identity_with_agent_identity_off_is_refused_not_ignored() {
+        let mut state = crate::goals::tests::test_state().await;
+        Arc::get_mut(&mut state).unwrap().config.a2a_url = Some("https://sentra.example".into());
+        deploy_named(&state, "worker", json!({})).await;
+        let r = a2a_from(&state, "worker", Some("a.b.c")).await;
+        assert_eq!(
+            r["error"]["message"],
+            "the caller sent an identity, but agent identity is not enabled here"
+        );
+    }
+
+    #[tokio::test]
+    async fn deploy_refuses_an_agent_that_reports_to_or_may_call_itself() {
+        let state = crate::goals::tests::test_state().await;
+        for extra in [
+            json!({"reports_to": "me"}),
+            json!({"may_call": ["me"]}),
+            json!({"department": " "}),
+        ] {
+            let mut m = json!({"template": "t"});
+            m.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            let req = crate::model::DeployAgentRequest {
+                name: "me".into(),
+                bundle_base64: base64::Engine::encode(
+                    &base64::engine::general_purpose::STANDARD,
+                    "export default 1",
+                ),
+                manifest: serde_json::from_value(m).unwrap(),
+            };
+            let r = deploy_agent(
+                State(state.clone()),
+                HeaderMap::new(),
+                Bytes::from(serde_json::to_vec(&req).unwrap()),
+            )
+            .await;
+            assert_eq!(r.unwrap_err().status(), StatusCode::BAD_REQUEST, "{extra}");
+        }
     }
 
     #[tokio::test]
@@ -7380,6 +7546,7 @@ mod tests {
         let junk = crate::a2a::rpc(
             State(state.clone()),
             Path("a".into()),
+            axum::http::HeaderMap::new(),
             axum::body::Bytes::from("{not json"),
         )
         .await;

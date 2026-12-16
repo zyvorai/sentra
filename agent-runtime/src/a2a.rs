@@ -328,6 +328,7 @@ async fn send(state: &Arc<AppState>, agent: &str, params: &Value) -> Result<Valu
 pub(crate) async fn rpc(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
+    headers: axum::http::HeaderMap,
     body: Bytes,
 ) -> Json<Value> {
     let null = Value::Null;
@@ -345,6 +346,14 @@ pub(crate) async fn rpc(
     }
     if state.store.get_agent(&name).await.is_none() {
         return Json(err(&id, INVALID_REQUEST, "agent not found"));
+    }
+    // A call from another agent carries that agent's signed identity; it may only reach the agents its manifest allows.
+    // This covers every method, so an agent cannot read or cancel a task it may not start.
+    let identity = headers
+        .get(crate::egress::IDENTITY_HEADER)
+        .and_then(|v| v.to_str().ok());
+    if let Err(message) = crate::org::check_caller(&state, identity, &name).await {
+        return Json(err(&id, INVALID_REQUEST, message));
     }
     let params = req.get("params").cloned().unwrap_or(Value::Null);
     let outcome = match req.get("method").and_then(Value::as_str) {
