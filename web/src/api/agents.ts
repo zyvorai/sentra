@@ -33,6 +33,8 @@ export interface AgentManifest {
   reports_to?: string
   /** The agents this one may call over A2A. Absent: no limit. An empty list: none. */
   may_call?: string[]
+  /** Named lists of skills, added to `skills` and pinned when the agent is deployed. */
+  skill_sets?: string[]
   /** Circuit breaker on brokered requests per session. */
   sequence?: { max_writes?: number; max_tool_calls?: number; max_repeats?: number }
   /** Checks on what responses carry back to the agent. */
@@ -117,6 +119,41 @@ export async function deploySystem(body: {
   dry_run?: boolean
 }): Promise<SystemDeployResult | { dry_run: true; plan: unknown }> {
   return apiPost('/api/systems/deploy', body)
+}
+
+export interface TemplatePreview {
+  repo: string
+  commit: string
+  path: string
+  name: string
+  /** Repeat this as `confirm` to deploy exactly what the preview showed. */
+  digest: string
+  grants: {
+    runtime: string
+    credentials: string[]
+    egress_allow_hosts: string[]
+    identity_hosts: string[]
+    allow_private_networks?: boolean
+    may_call: string[] | null
+  }
+  manifest: AgentManifest
+  bundle_bytes: number
+  files: string[]
+}
+
+/**
+ * An agent from a template in a public GitHub repository, pinned to a full 40-character commit. Without `confirm`
+ * it only previews; deploying means passing the preview's `digest` back as `confirm`.
+ */
+export async function deployTemplate(body: {
+  name: string
+  repo: string
+  commit: string
+  path?: string
+  overrides?: Partial<Pick<AgentManifest, 'owner' | 'department' | 'role' | 'reports_to' | 'may_call'>>
+  confirm?: string
+}): Promise<{ preview: true; template: TemplatePreview } | { template: TemplatePreview; agent: AgentRecord }> {
+  return apiPost('/api/templates/deploy', body)
 }
 
 export async function getAgent(name: string): Promise<AgentRecord> {
@@ -680,6 +717,69 @@ export function skillVersions(name: string, signal?: AbortSignal) {
     `/api/skills/${encodeURIComponent(name)}`, signal,
   )
 }
+
+export interface SkillSet {
+  name: string
+  description?: string | null
+  skills: string[]
+  updated_at: string
+}
+
+export const listSkillSets = () => apiGet<{ items: SkillSet[] }>('/api/skill-sets')
+
+export const putSkillSet = (name: string, body: { description?: string; skills: string[] }) =>
+  apiPut<SkillSet>(`/api/skill-sets/${encodeURIComponent(name)}`, body)
+
+export interface SkillSetDrift {
+  set: string
+  agents_behind: {
+    agent: string
+    version: string
+    behind: { skill: string; pinned: string; latest: string }[]
+    missing: string[]
+  }[]
+  up_to_date: number
+}
+
+/** Which deployed agents name this set but run a skill that is not what the set now gives. */
+export const skillSetDrift = (name: string) =>
+  apiGet<SkillSetDrift>(`/api/skill-sets/${encodeURIComponent(name)}/drift`)
+
+export interface LibraryPreview {
+  repo: string
+  commit: string
+  path: string
+  prefix: string
+  scope: string | null
+  /** Repeat as `confirm` to import exactly what the preview showed. */
+  digest: string
+  conflicts: number
+  skills: {
+    name: string
+    version: string
+    status: 'new' | 'unchanged' | 'conflict'
+    description: string | null
+    files: number
+    executable: string[]
+  }[]
+}
+
+/**
+ * Skills from a public GitHub repository, pinned to a full 40-character commit. Without `confirm` it only
+ * previews; importing means passing the preview's `digest` back as `confirm`.
+ */
+export const importSkillLibrary = (body: {
+  repo: string
+  commit: string
+  path?: string
+  prefix?: string
+  scope?: string
+  confirm?: string
+}) =>
+  apiPost<{ preview: true; library: LibraryPreview } | { library: LibraryPreview; record: unknown }>(
+    '/api/skill-libraries/import',
+    body,
+  )
 
 export interface SkillPublication {
   name: string

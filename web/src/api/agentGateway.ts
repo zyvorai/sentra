@@ -209,6 +209,54 @@ export const acceptMemory = (id: string) => apiPost<MemoryView>(agentPath('memor
 export const rejectMemory = (id: string) => apiPost<MemoryView>(agentPath('memory', id, 'reject'))
 export const deleteMemoryEntry = (id: string) => apiDelete(agentPath('memory', id))
 
+/** One change to the caller's memory. An edited entry carries its text before and after; a removed one carries none. */
+export interface MemoryChange {
+  seq: number
+  at: string
+  op: string
+  item_id?: string | null
+  before?: MemoryEntry | null
+  after?: MemoryEntry | null
+  enabled?: boolean | null
+  /** The entry was removed, so this change holds no text. */
+  redacted: boolean
+}
+export const getMemoryHistory = () => apiGet<{ items: MemoryChange[] }>(agentPath('memory', 'history'))
+/** Undoes one change; fails with 409 if the entry changed since, or if the change was a removal (those are final). */
+export const undoMemoryChange = (seq: number) =>
+  apiPost<{ undone: string; memory: MemoryView }>(agentPath('memory', 'history', String(seq), 'undo'))
+export const clearMemoryHistory = () => apiDelete(agentPath('memory', 'history'))
+
+// Projects: a named group of agents with an owner and a shared tool-call budget (changing one needs an admin)
+export interface ProjectBudget {
+  max_tool_calls: number
+  resets?: 'never' | 'daily'
+}
+export interface ProjectSpec {
+  name: string
+  description?: string
+  owner: string
+  agents: string[]
+  /** One of `agents`: the one that looks after the project. A label, with no extra power. */
+  steward?: string | null
+  budget?: ProjectBudget | null
+}
+export interface Project extends ProjectSpec {
+  id: string
+  description: string
+  used_tool_calls: number
+  /** Null when the project has no budget. */
+  remaining_tool_calls: number | null
+  window_start: string
+  created_at: string
+  updated_at: string
+}
+export const listProjects = () => apiGet<{ items: Project[] }>(agentPath('projects'))
+export const getProject = (id: string) => apiGet<Project>(agentPath('projects', id))
+export const createProject = (spec: ProjectSpec) => apiPost<Project>(agentPath('projects'), spec)
+export const replaceProject = (id: string, spec: ProjectSpec) => apiPut<Project>(agentPath('projects', id), spec)
+export const deleteProject = (id: string) => apiDelete(agentPath('projects', id))
+
 // Schedules (changing them needs an admin)
 export const listSchedules = () => apiGet<{ items: Schedule[] }>(agentPath('schedules'))
 export const createSchedule = (body: { agent: string; cron: string; bounds?: ScheduleBounds; input?: unknown; user_id?: string }) =>

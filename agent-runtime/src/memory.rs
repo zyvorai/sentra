@@ -12,6 +12,13 @@
 //!   proposed by a session that had read untrusted content carries `tainted: true`, so it shows in the review list and can be refused.
 //! * **No secrets.** Text that looks like a credential (`l7::scan`) is refused.
 //!
+//! * **History and undo.** Each change is also written to a history under `memory/history/` (still inside the state directory, one
+//!   file per user, the last 200 changes). It keeps an edited entry's old and new text so a mistaken edit, accept or pin can be undone
+//!   (`POST /v1/memory/history/{seq}/undo`), which fails if the entry has changed since. It never keeps text the user removed: when an
+//!   entry is deleted, rejected, expired or forgotten, what its history entries held is erased on the spot (the entries stay as bare
+//!   markers), and deleting is final, not undoable. Forgetting everything deletes the whole history, and the user can clear it alone.
+//!   It is not a git repository, because a git history would keep what was deleted.
+//!
 //! Every route is scoped to the caller: a user token reaches only its own memory. The operator must name `user_id` and every operator
 //! access is journaled (`merion.memory.operator_access`, without the text).
 
@@ -95,6 +102,127 @@ impl MemoryItem {
 pub struct UserMemory {
     pub enabled: bool,
     pub items: Vec<MemoryItem>,
+}
+
+/// Most changes kept per user.
+pub const HISTORY_MAX: usize = 200;
+
+/// One change to a user's memory, as the store saw it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct HistoryEntry {
+    pub seq: u64,
+    pub at: DateTime<Utc>,
+    /// `add`, `propose`, `edit`, `accept`, `pin`, `unpin`, `expiry`, `settings`, or one that removed an entry: `delete`,
+    /// `reject`, `expire`.
+    pub op: String,
+    #[serde(default)]
+    pub item_id: Option<Uuid>,
+    /// The entry before and after, for an edit, and `after` for an add. Both are empty for a removal and once redacted.
+    #[serde(default)]
+    pub before: Option<MemoryItem>,
+    #[serde(default)]
+    pub after: Option<MemoryItem>,
+    /// For `settings`: whether memory was switched on.
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    /// The entry's text was removed, so this one holds none.
+    #[serde(default)]
+    pub redacted: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct HistoryFile {
+    next_seq: u64,
+    entries: Vec<HistoryEntry>,
+}
+
+/// An entry with its edit time ignored, to tell whether two copies hold the same thing.
+fn same_content(a: &MemoryItem, b: &MemoryItem) -> bool {
+    let mut a = a.clone();
+    a.updated_at = b.updated_at;
+    a == *b
+}
+
+/// The changes between two states of one user's memory. `before` is as stored, so an entry that lapsed is an `expire`.
+fn diff(before: &UserMemory, after: &UserMemory, now: DateTime<Utc>) -> Vec<HistoryEntry> {
+    let entry =
+        |op: &str, id: Option<Uuid>, b: Option<&MemoryItem>, a: Option<&MemoryItem>| HistoryEntry {
+            seq: 0,
+            at: now,
+            op: op.into(),
+            item_id: id,
+            before: b.cloned(),
+            after: a.cloned(),
+            enabled: None,
+            redacted: false,
+        };
+    let mut out = Vec::new();
+    if before.enabled != after.enabled {
+        let mut e = entry("settings", None, None, None);
+        e.enabled = Some(after.enabled);
+        out.push(e);
+    }
+    for item in &after.items {
+        match before.items.iter().find(|b| b.id == item.id) {
+            None => out.push(entry(
+                if item.status == Status::Proposed {
+                    "propose"
+                } else {
+                    "add"
+                },
+                Some(item.id),
+                None,
+                Some(item),
+            )),
+            Some(old) if !same_content(old, item) => {
+                let op = if old.status == Status::Proposed && item.status == Status::Active {
+                    "accept"
+                } else if old.text != item.text || old.kind != item.kind {
+                    "edit"
+                } else if old.pinned != item.pinned {
+                    if item.pinned {
+                        "pin"
+                    } else {
+                        "unpin"
+                    }
+                } else if old.expires_at != item.expires_at {
+                    "expiry"
+                } else {
+                    "edit"
+                };
+                out.push(entry(op, Some(item.id), Some(old), Some(item)));
+            }
+            Some(_) => {}
+        }
+    }
+    for old in &before.items {
+        if !after.items.iter().any(|i| i.id == old.id) {
+            let op = if old.expired(now) {
+                "expire"
+            } else if old.status == Status::Proposed {
+                "reject"
+            } else {
+                "delete"
+            };
+            out.push(entry(op, Some(old.id), None, None));
+        }
+    }
+    out
+}
+
+/// Erases what history holds for every entry that is no longer live. Returns whether anything changed.
+fn scrub(history: &mut HistoryFile, live: &std::collections::HashSet<Uuid>) -> bool {
+    let mut changed = false;
+    for e in &mut history.entries {
+        let gone = e.item_id.is_some_and(|id| !live.contains(&id));
+        if gone && (e.before.is_some() || e.after.is_some() || !e.redacted) {
+            e.before = None;
+            e.after = None;
+            e.redacted = true;
+            changed = true;
+        }
+    }
+    changed
 }
 
 pub struct MemoryStore {
@@ -188,19 +316,177 @@ impl MemoryStore {
     ) -> Result<T> {
         validate_user_id(user).map_err(anyhow::Error::msg)?;
         let _guard = self.write.lock().await;
-        let mut memory = self
+        let stored = self
             .users
             .read()
             .await
             .get(user)
             .cloned()
             .unwrap_or_default();
+        let mut memory = stored.clone();
         let now = Utc::now();
         memory.items.retain(|i| !i.expired(now));
         let out = change(&mut memory)?;
         self.save(user, &memory).await?;
-        self.users.write().await.insert(user.to_string(), memory);
+        self.users
+            .write()
+            .await
+            .insert(user.to_string(), memory.clone());
+        // The memory is already saved and is the source of truth; a history that cannot be written is logged, not an error.
+        if let Err(e) = self.record_history(user, &stored, &memory, now).await {
+            tracing::warn!(%user, error = %e, "memory history was not written");
+        }
         Ok(out)
+    }
+
+    fn history_path(&self, user: &str) -> PathBuf {
+        self.root.join("history").join(format!("{user}.json"))
+    }
+
+    async fn load_history(&self, user: &str) -> HistoryFile {
+        match fs::read(self.history_path(user)).await {
+            Ok(raw) => serde_json::from_slice(&raw).unwrap_or_default(),
+            Err(_) => HistoryFile::default(),
+        }
+    }
+
+    async fn save_history(&self, user: &str, history: &HistoryFile) -> Result<()> {
+        fs::create_dir_all(self.root.join("history")).await?;
+        atomic_write(self.history_path(user), &serde_json::to_vec(history)?).await
+    }
+
+    fn live_ids(memory: &UserMemory, now: DateTime<Utc>) -> std::collections::HashSet<Uuid> {
+        memory
+            .items
+            .iter()
+            .filter(|i| !i.expired(now))
+            .map(|i| i.id)
+            .collect()
+    }
+
+    async fn record_history(
+        &self,
+        user: &str,
+        before: &UserMemory,
+        after: &UserMemory,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        let mut history = self.load_history(user).await;
+        let new = diff(before, after, now);
+        let scrubbed = scrub(&mut history, &Self::live_ids(after, now));
+        if new.is_empty() && !scrubbed {
+            return Ok(());
+        }
+        for mut e in new {
+            e.seq = history.next_seq;
+            history.next_seq += 1;
+            history.entries.push(e);
+        }
+        // A removal marker holds no text, and the entry it follows is already scrubbed above only on the next pass; do it now.
+        scrub(&mut history, &Self::live_ids(after, now));
+        let excess = history.entries.len().saturating_sub(HISTORY_MAX);
+        history.entries.drain(..excess);
+        self.save_history(user, &history).await
+    }
+
+    /// The user's changes, newest first. Text of entries that are gone (deleted, or lapsed since the last change) is erased first.
+    pub async fn history(&self, user: &str) -> Result<Vec<HistoryEntry>> {
+        validate_user_id(user).map_err(anyhow::Error::msg)?;
+        let _guard = self.write.lock().await;
+        let mut history = self.load_history(user).await;
+        let memory = self
+            .users
+            .read()
+            .await
+            .get(user)
+            .cloned()
+            .unwrap_or_default();
+        if scrub(&mut history, &Self::live_ids(&memory, Utc::now())) {
+            self.save_history(user, &history).await?;
+        }
+        let mut entries = history.entries;
+        entries.reverse();
+        Ok(entries)
+    }
+
+    /// Deletes the user's history. The memory itself is untouched.
+    pub async fn clear_history(&self, user: &str) -> Result<()> {
+        validate_user_id(user).map_err(anyhow::Error::msg)?;
+        let _guard = self.write.lock().await;
+        match fs::remove_file(self.history_path(user)).await {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Undoes one change, if what it changed is still as it left it. The undo is itself a change, and so can be undone.
+    pub async fn undo(&self, user: &str, seq: u64) -> Result<String> {
+        validate_user_id(user).map_err(anyhow::Error::msg)?;
+        let entry = self
+            .history(user)
+            .await?
+            .into_iter()
+            .find(|e| e.seq == seq)
+            .context("no such change")?;
+        if matches!(entry.op.as_str(), "delete" | "reject" | "expire") {
+            bail!("a removal is final: the entry's text was erased when it went");
+        }
+        if entry.redacted {
+            bail!("that entry has since been removed, so there is nothing to restore");
+        }
+        let stale = "it has changed since; undo the later change first";
+        self.edit(user, |m| {
+            match entry.op.as_str() {
+                "settings" => {
+                    if Some(m.enabled) != entry.enabled {
+                        bail!("{stale}");
+                    }
+                    m.enabled = !m.enabled;
+                }
+                "add" | "propose" => {
+                    let want = entry.after.as_ref().context("no such change")?;
+                    let at = m
+                        .items
+                        .iter()
+                        .position(|i| i.id == want.id)
+                        .context("the entry is gone")?;
+                    if !same_content(&m.items[at], want) {
+                        bail!("{stale}");
+                    }
+                    m.items.remove(at);
+                }
+                _ => {
+                    let (old, new) = (
+                        entry.before.as_ref().context("no such change")?,
+                        entry.after.as_ref().context("no such change")?,
+                    );
+                    let at = m
+                        .items
+                        .iter()
+                        .position(|i| i.id == new.id)
+                        .context("the entry is gone")?;
+                    if !same_content(&m.items[at], new) {
+                        bail!("{stale}");
+                    }
+                    if old.status == Status::Proposed
+                        && m.items
+                            .iter()
+                            .filter(|i| i.status == Status::Proposed)
+                            .count()
+                            >= MAX_PROPOSED
+                    {
+                        bail!("there are already {MAX_PROPOSED} proposals waiting");
+                    }
+                    let mut restored = old.clone();
+                    restored.updated_at = Utc::now();
+                    m.items[at] = restored;
+                }
+            }
+            Ok(())
+        })
+        .await?;
+        Ok(entry.op)
     }
 
     pub async fn set_enabled(&self, user: &str, enabled: bool) -> Result<()> {
@@ -392,19 +678,28 @@ impl MemoryStore {
         }
         for (user, m) in changed {
             self.save(&user, &m).await?;
-            self.users.write().await.insert(user, m);
+            let live = Self::live_ids(&m, now);
+            self.users.write().await.insert(user.clone(), m);
+            let mut history = self.load_history(&user).await;
+            if scrub(&mut history, &live) {
+                self.save_history(&user, &history).await?;
+            }
         }
         Ok((expired, stale))
     }
 
     /// Forgets every entry (the on/off choice stays). Returns how many were removed.
     pub async fn forget_all(&self, user: &str) -> Result<usize> {
-        self.edit(user, |m| {
-            let n = m.items.len();
-            m.items.clear();
-            Ok(n)
-        })
-        .await
+        let removed = self
+            .edit(user, |m| {
+                let n = m.items.len();
+                m.items.clear();
+                Ok(n)
+            })
+            .await?;
+        // Forgetting everything includes what the history held.
+        self.clear_history(user).await?;
+        Ok(removed)
     }
 
     /// What may be shown to an agent as context for this user: only when memory is on, only active and unexpired entries, pinned first
@@ -755,6 +1050,57 @@ pub(crate) async fn delete_memory(
     } else {
         Err(ApiError::not_found("memory entry not found"))
     }
+}
+
+/// `GET /v1/memory/history`: the user's changes, newest first.
+pub(crate) async fn get_history(
+    State(state): State<Arc<AppState>>,
+    Extension(principal): Extension<Principal>,
+    Query(q): Query<UserQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let user = subject(&state, &principal, &q, "history").await?;
+    let items = state
+        .store
+        .memory
+        .history(&user)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(Json(json!({ "items": items })))
+}
+
+/// `POST /v1/memory/history/{seq}/undo`.
+pub(crate) async fn undo_change(
+    State(state): State<Arc<AppState>>,
+    Extension(principal): Extension<Principal>,
+    Path(seq): Path<u64>,
+    Query(q): Query<UserQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let user = subject(&state, &principal, &q, "undo").await?;
+    let op = state
+        .store
+        .memory
+        .undo(&user, seq)
+        .await
+        .map_err(|e| ApiError::conflict(e.to_string()))?;
+    Ok(Json(
+        json!({ "undone": op, "memory": view(&state.store.memory.get(&user).await) }),
+    ))
+}
+
+/// `DELETE /v1/memory/history`: erase the history, keep the memory.
+pub(crate) async fn clear_history(
+    State(state): State<Arc<AppState>>,
+    Extension(principal): Extension<Principal>,
+    Query(q): Query<UserQuery>,
+) -> Result<StatusCode, ApiError> {
+    let user = subject(&state, &principal, &q, "clear-history").await?;
+    state
+        .store
+        .memory
+        .clear_history(&user)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub(crate) async fn forget_all(
@@ -1337,5 +1683,238 @@ mod tests {
             .count();
         assert_eq!(proposed, PROPOSALS_PER_SESSION);
         assert!(refusal(&state, &session).await.unwrap().contains("at most"));
+    }
+
+    async fn on(s: &MemoryStore, user: &str) {
+        s.set_enabled(user, true).await.unwrap();
+    }
+
+    async fn add(s: &MemoryStore, user: &str, text: &str) -> MemoryItem {
+        s.add(user, text, "note", false, None, Source::default())
+            .await
+            .unwrap()
+    }
+
+    fn texts(h: &[HistoryEntry]) -> String {
+        serde_json::to_string(h).unwrap()
+    }
+
+    #[tokio::test]
+    async fn every_kind_of_change_is_recorded_with_its_operation() {
+        let (s, _d) = store().await;
+        on(&s, "ana").await;
+        let a = add(&s, "ana", "likes tea").await;
+        s.update("ana", a.id, Some("likes green tea"), None, None)
+            .await
+            .unwrap();
+        s.update("ana", a.id, None, Some(true), None).await.unwrap();
+        s.update("ana", a.id, None, Some(false), None)
+            .await
+            .unwrap();
+        let p = s
+            .propose("ana", "walks daily", "fact", Source::default(), false)
+            .await
+            .unwrap();
+        s.decide("ana", p.id, true).await.unwrap();
+        let ops: Vec<String> = s
+            .history("ana")
+            .await
+            .unwrap()
+            .into_iter()
+            .rev()
+            .map(|e| e.op)
+            .collect();
+        assert_eq!(
+            ops,
+            ["settings", "add", "edit", "pin", "unpin", "propose", "accept"],
+            "{ops:?}"
+        );
+        let seqs: Vec<u64> = s
+            .history("ana")
+            .await
+            .unwrap()
+            .iter()
+            .map(|e| e.seq)
+            .collect();
+        assert!(
+            seqs.windows(2).all(|w| w[0] > w[1]),
+            "newest first, strictly increasing: {seqs:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_edit_can_be_undone_but_not_after_the_entry_changed_again() {
+        let (s, _d) = store().await;
+        on(&s, "ana").await;
+        let a = add(&s, "ana", "likes tea").await;
+        s.update("ana", a.id, Some("likes coffee"), None, None)
+            .await
+            .unwrap();
+        let edit = s
+            .history("ana")
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|e| e.op == "edit")
+            .unwrap();
+        assert_eq!(edit.before.as_ref().unwrap().text, "likes tea");
+        s.update("ana", a.id, None, Some(true), None).await.unwrap();
+        let err = s.undo("ana", edit.seq).await.unwrap_err().to_string();
+        assert!(err.contains("changed since"), "{err}");
+        // Undo the later change first, then the edit.
+        let pin = s
+            .history("ana")
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|e| e.op == "pin")
+            .unwrap();
+        s.undo("ana", pin.seq).await.unwrap();
+        assert_eq!(s.undo("ana", edit.seq).await.unwrap(), "edit");
+        assert_eq!(s.get("ana").await.items[0].text, "likes tea");
+        // The undo is itself a change that can be undone.
+        let again = s.history("ana").await.unwrap();
+        assert_eq!(again[0].op, "edit");
+        s.undo("ana", again[0].seq).await.unwrap();
+        assert_eq!(s.get("ana").await.items[0].text, "likes coffee");
+    }
+
+    #[tokio::test]
+    async fn undoing_an_add_removes_it_and_undoing_settings_flips_them_back() {
+        let (s, _d) = store().await;
+        on(&s, "ana").await;
+        let a = add(&s, "ana", "temporary").await;
+        let add_seq = s
+            .history("ana")
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|e| e.op == "add")
+            .unwrap()
+            .seq;
+        s.undo("ana", add_seq).await.unwrap();
+        assert!(s.get("ana").await.items.iter().all(|i| i.id != a.id));
+        let settings = s
+            .history("ana")
+            .await
+            .unwrap()
+            .into_iter()
+            .rev()
+            .next()
+            .unwrap();
+        assert_eq!(settings.op, "settings");
+        s.undo("ana", settings.seq).await.unwrap();
+        assert!(!s.get("ana").await.enabled);
+        assert!(s.undo("ana", 9999).await.is_err(), "no such change");
+    }
+
+    #[tokio::test]
+    async fn deleting_erases_the_text_from_the_history_and_cannot_be_undone() {
+        let (s, _d) = store().await;
+        on(&s, "ana").await;
+        let a = add(&s, "ana", "my secret hobby").await;
+        s.update("ana", a.id, Some("my secret hobby, updated"), None, None)
+            .await
+            .unwrap();
+        assert!(texts(&s.history("ana").await.unwrap()).contains("secret hobby"));
+        assert!(s.delete("ana", a.id).await.unwrap());
+        let h = s.history("ana").await.unwrap();
+        assert!(
+            !texts(&h).contains("secret hobby"),
+            "nothing of the deleted text is left: {}",
+            texts(&h)
+        );
+        let removal = h.iter().find(|e| e.op == "delete").unwrap();
+        assert!(s
+            .undo("ana", removal.seq)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("final"));
+        let old = h.iter().find(|e| e.op == "edit").unwrap();
+        assert!(old.redacted);
+        assert!(
+            s.undo("ana", old.seq).await.is_err(),
+            "an erased entry restores nothing"
+        );
+        // The file on disk is clean too, not just the view.
+        let raw = std::fs::read_to_string(_d.path().join("history/ana.json")).unwrap();
+        assert!(!raw.contains("secret hobby"), "{raw}");
+    }
+
+    #[tokio::test]
+    async fn rejecting_a_proposal_and_forgetting_everything_leave_nothing_behind() {
+        let (s, _d) = store().await;
+        on(&s, "ana").await;
+        let p = s
+            .propose("ana", "private proposal", "fact", Source::default(), false)
+            .await
+            .unwrap();
+        add(&s, "ana", "private note").await;
+        assert!(texts(&s.history("ana").await.unwrap()).contains("private proposal"));
+        s.decide("ana", p.id, false).await.unwrap();
+        let h = s.history("ana").await.unwrap();
+        assert!(!texts(&h).contains("private proposal"));
+        assert!(h.iter().any(|e| e.op == "reject"));
+        assert_eq!(s.forget_all("ana").await.unwrap(), 1);
+        assert!(
+            s.history("ana").await.unwrap().is_empty(),
+            "forgetting everything deletes the history"
+        );
+        assert!(!_d.path().join("history/ana.json").exists());
+    }
+
+    #[tokio::test]
+    async fn an_expired_entry_leaves_the_history_when_it_is_read_and_when_it_is_purged() {
+        let (s, _d) = store().await;
+        on(&s, "ana").await;
+        let a = s
+            .add(
+                "ana",
+                "short lived",
+                "note",
+                false,
+                Some(1),
+                Source::default(),
+            )
+            .await
+            .unwrap();
+        add(&s, "ana", "keeps").await;
+        assert!(texts(&s.history("ana").await.unwrap()).contains("short lived"));
+        // Time passes: purge runs a day and a bit later, as the retention loop would.
+        let later = Utc::now() + Duration::days(2);
+        s.purge(later, None).await.unwrap();
+        let h = s.history("ana").await.unwrap();
+        assert!(!texts(&h).contains("short lived"), "{}", texts(&h));
+        assert!(h.iter().any(|e| e.item_id == Some(a.id) && e.redacted));
+        assert!(texts(&h).contains("keeps"));
+        // A fresh store reading the same files agrees (the history survives a restart).
+        let again = MemoryStore::open(_d.path()).await.unwrap();
+        assert_eq!(again.history("ana").await.unwrap().len(), h.len());
+    }
+
+    #[tokio::test]
+    async fn the_history_is_bounded_and_clearing_it_keeps_the_memory() {
+        let (s, _d) = store().await;
+        on(&s, "ana").await;
+        let a = add(&s, "ana", "x").await;
+        for i in 0..(HISTORY_MAX + 20) {
+            s.update("ana", a.id, Some(&format!("v{i}")), None, None)
+                .await
+                .unwrap();
+        }
+        let h = s.history("ana").await.unwrap();
+        assert_eq!(h.len(), HISTORY_MAX);
+        assert_eq!(
+            h[0].after.as_ref().unwrap().text,
+            format!("v{}", HISTORY_MAX + 19)
+        );
+        s.clear_history("ana").await.unwrap();
+        assert!(s.history("ana").await.unwrap().is_empty());
+        assert_eq!(s.get("ana").await.items.len(), 1, "the memory is untouched");
+        s.clear_history("ana").await.unwrap();
+        // The history of one user is not another's.
+        on(&s, "bo").await;
+        assert!(!texts(&s.history("bo").await.unwrap()).contains("v1"));
     }
 }

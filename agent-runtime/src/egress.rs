@@ -573,6 +573,44 @@ async fn charge_tool_call(
     session: &SessionRecord,
     manifest: &AgentManifest,
 ) -> Result<(), (StatusCode, String)> {
+    // The project's shared budget first; if the session's own limit then refuses, the project gets its call back.
+    if let Err(r) = state
+        .store
+        .projects
+        .charge(&session.agent, 1, chrono::Utc::now())
+        .await
+    {
+        let _ = state
+            .store
+            .audit
+            .append(
+                Some(session.id),
+                AuditPhase::Denied,
+                "egress.project_budget",
+                Some(r.project.clone()),
+                json!({ "project": r.project, "limit": r.limit, "used": r.used }),
+            )
+            .await;
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            format!(
+                "project '{}' has used its budget of {} requests",
+                r.project, r.limit
+            ),
+        ));
+    }
+    let own = charge_session_call(state, session, manifest).await;
+    if own.is_err() {
+        state.store.projects.refund(&session.agent, 1).await;
+    }
+    own
+}
+
+async fn charge_session_call(
+    state: &AppState,
+    session: &SessionRecord,
+    manifest: &AgentManifest,
+) -> Result<(), (StatusCode, String)> {
     let Some(max) = manifest.sequence.as_ref().and_then(|s| s.max_tool_calls) else {
         return Ok(());
     };
@@ -1961,6 +1999,7 @@ pub(crate) mod ask_tests {
             sentinel: None,
             judge: None,
             a2a_url: None,
+            template_fetch: None,
             guard: None,
             approval_webhook: None,
             proxy_listen: None,
@@ -2058,6 +2097,7 @@ pub(crate) mod ask_tests {
             role: None,
             reports_to: None,
             may_call: None,
+            skill_sets: vec![],
             identity_hosts: vec![],
             guardrails: None,
             idle_hibernate_seconds: None,
@@ -4997,6 +5037,81 @@ pub(crate) mod ask_tests {
         );
         let entries = state.store.audit.list(Some(session.id), 100).await.unwrap();
         assert!(entries.iter().any(|e| e.action == "egress.tool_budget"));
+    }
+
+    #[tokio::test]
+    async fn the_project_budget_is_shared_audited_and_given_back_when_the_session_limit_refuses() {
+        let (port, counter) = upstream_counter().await;
+        let (state, session) = state_and_session().await;
+        let session = deploy_local_agent(&state, &session, |m| {
+            m.sequence = Some(crate::model::SequencePolicy {
+                max_tool_calls: Some(3),
+                ..Default::default()
+            });
+        })
+        .await;
+        let spec: crate::projects::ProjectSpec = serde_json::from_value(
+            json!({"name": "Shared", "owner": "ana", "agents": [session.agent.clone()],
+                   "budget": {"max_tool_calls": 2}}),
+        )
+        .unwrap();
+        state
+            .store
+            .projects
+            .create(spec, chrono::Utc::now())
+            .await
+            .unwrap();
+        // The project allows two; the session's own limit of three never gets a say.
+        assert!(plain_call(&state, &session, port, "GET", None)
+            .await
+            .is_ok());
+        assert!(plain_call(&state, &session, port, "GET", None)
+            .await
+            .is_ok());
+        let before = hits(&counter);
+        let refused = plain_call(&state, &session, port, "GET", None)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.0, StatusCode::TOO_MANY_REQUESTS);
+        assert!(refused.1.contains("project 'Shared'"), "{}", refused.1);
+        assert_eq!(hits(&counter), before, "refused before it left the host");
+        let entries = state.store.audit.list(Some(session.id), 100).await.unwrap();
+        assert!(entries.iter().any(|e| e.action == "egress.project_budget"));
+        // A project with room does not hide the session's own limit, and a session refusal does not eat the project's budget.
+        let p = state
+            .store
+            .projects
+            .project_of(&session.agent)
+            .await
+            .unwrap();
+        let spec: crate::projects::ProjectSpec = serde_json::from_value(
+            json!({"name": "Shared", "owner": "ana", "agents": [session.agent.clone()],
+                   "budget": {"max_tool_calls": 100}}),
+        )
+        .unwrap();
+        state
+            .store
+            .projects
+            .replace(p.id, spec, chrono::Utc::now())
+            .await
+            .unwrap();
+        assert!(plain_call(&state, &session, port, "GET", None)
+            .await
+            .is_ok());
+        let refused = plain_call(&state, &session, port, "GET", None)
+            .await
+            .unwrap_err();
+        assert!(refused.1.contains("tool-call budget"), "{}", refused.1);
+        assert_eq!(
+            state
+                .store
+                .projects
+                .get(p.id)
+                .await
+                .unwrap()
+                .used_tool_calls,
+            1
+        );
     }
 
     #[test]

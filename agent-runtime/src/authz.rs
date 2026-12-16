@@ -212,6 +212,8 @@ pub fn user_route(method: &Method, path: &str) -> UserRoute {
         ["v1", "sessions", _, "save-as-eval"] => UserRoute::Denied,
         // A fork copies the cell's memory, secrets and open connections into a second running cell: an operator action.
         ["v1", "sessions", _, "fork"] => UserRoute::Denied,
+        // An ephemeral agent is a new agent with its own budget, carved from the session's: an operator action.
+        ["v1", "sessions", _, "ephemeral"] => UserRoute::Denied,
         ["v1", "sessions", sid, ..] => match id(sid) {
             Some(sid) if read => UserRoute::Session(sid, Scope::Read),
             Some(sid) if write => UserRoute::Session(sid, Scope::Run),
@@ -236,6 +238,14 @@ pub fn user_route(method: &Method, path: &str) -> UserRoute {
             UserRoute::Open(Scope::Run)
         }
         ["v1", "memory", "settings"] if *method == Method::PUT => UserRoute::Open(Scope::Run),
+        // The history of those changes: read it, undo one, or clear it.
+        ["v1", "memory", "history"] if read => UserRoute::Open(Scope::Read),
+        ["v1", "memory", "history"] if *method == Method::DELETE => UserRoute::Open(Scope::Run),
+        ["v1", "memory", "history", seq, "undo"]
+            if *method == Method::POST && seq.parse::<u64>().is_ok() =>
+        {
+            UserRoute::Open(Scope::Run)
+        }
         ["v1", "memory", mid]
             if (*method == Method::PATCH || *method == Method::DELETE) && id(mid).is_some() =>
         {
@@ -295,6 +305,10 @@ pub fn user_route(method: &Method, path: &str) -> UserRoute {
         ["v1", "approvals"] if read => UserRoute::Open(Scope::Read),
         ["v1", "approvals", aid] if *method == Method::POST => match id(aid) {
             Some(aid) => UserRoute::Approval(aid, Scope::Approve),
+            None => UserRoute::Denied,
+        },
+        ["v1", "approvals", aid, "second-opinion"] if read => match id(aid) {
+            Some(aid) => UserRoute::Approval(aid, Scope::Read),
             None => UserRoute::Denied,
         },
         ["v1", "artifacts"] if read => UserRoute::Open(Scope::Read),
@@ -550,6 +564,33 @@ mod tests {
                 UserRoute::Approval(aid, Scope::Approve),
             ),
             (Method::POST, "/v1/approvals".into(), UserRoute::Denied),
+            (Method::GET, "/v1/projects".into(), UserRoute::Denied),
+            (Method::POST, "/v1/projects".into(), UserRoute::Denied),
+            (
+                Method::PUT,
+                format!("/v1/projects/{aid}"),
+                UserRoute::Denied,
+            ),
+            (
+                Method::DELETE,
+                format!("/v1/projects/{aid}"),
+                UserRoute::Denied,
+            ),
+            (
+                Method::POST,
+                format!("/v1/sessions/{aid}/ephemeral"),
+                UserRoute::Denied,
+            ),
+            (
+                Method::POST,
+                format!("/v1/approvals/{aid}/second-opinion"),
+                UserRoute::Denied,
+            ),
+            (
+                Method::GET,
+                "/v1/approvals/not-an-id/second-opinion".into(),
+                UserRoute::Denied,
+            ),
             (
                 Method::GET,
                 "/v1/suggestions".into(),
@@ -669,6 +710,32 @@ mod tests {
                 Method::PUT,
                 "/v1/memory/settings".into(),
                 UserRoute::Open(Scope::Run),
+            ),
+            (
+                Method::GET,
+                "/v1/memory/history".into(),
+                UserRoute::Open(Scope::Read),
+            ),
+            (
+                Method::DELETE,
+                "/v1/memory/history".into(),
+                UserRoute::Open(Scope::Run),
+            ),
+            (
+                Method::POST,
+                "/v1/memory/history/12/undo".into(),
+                UserRoute::Open(Scope::Run),
+            ),
+            (
+                Method::POST,
+                "/v1/memory/history/x/undo".into(),
+                UserRoute::Denied,
+            ),
+            (Method::POST, "/v1/memory/history".into(), UserRoute::Denied),
+            (
+                Method::PUT,
+                "/v1/memory/history/12/undo".into(),
+                UserRoute::Denied,
             ),
             (
                 Method::PATCH,

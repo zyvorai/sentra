@@ -41,6 +41,9 @@ pub struct Config {
     pub judge: Option<JudgeConfig>,
     /// Public base URL of this runtime for A2A (`ZYVOR_AGENT_A2A_URL`). Absent means A2A is off.
     pub a2a_url: Option<String>,
+    /// Where agent templates are fetched from (`ZYVOR_AGENT_TEMPLATE_FETCH=1`; `ZYVOR_AGENT_TEMPLATE_BASE` replaces the
+    /// default `https://codeload.github.com`, for a mirror). Absent means `POST /v1/templates/deploy` is off. See `templates`.
+    pub template_fetch: Option<String>,
     /// Operator-run service that may refuse any brokered request. See `guard`.
     pub guard: Option<GuardConfig>,
     /// Where new approvals are pushed so a person sees them. See `notify`.
@@ -142,6 +145,13 @@ impl Config {
             judge: judge_from_env()?,
             a2a_url: env_opt("ZYVOR_AGENT_A2A_URL")
                 .map(|u| u.trim().trim_end_matches('/').to_string()),
+            template_fetch: env_opt("ZYVOR_AGENT_TEMPLATE_FETCH")
+                .filter(|v| v == "1")
+                .map(|_| {
+                    env_opt("ZYVOR_AGENT_TEMPLATE_BASE")
+                        .map(|u| u.trim().trim_end_matches('/').to_string())
+                        .unwrap_or_else(|| "https://codeload.github.com".to_string())
+                }),
             guard: guard_from_env()?,
             approval_webhook: approval_webhook_from_env()?,
             confine_all: env_opt("ZYVOR_AGENT_CONFINE").is_some_and(|v| v == "1"),

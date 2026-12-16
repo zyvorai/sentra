@@ -181,6 +181,19 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
             per_user: true,
             ..rule("/v1/memory/settings".into(), Access::Write)
         }),
+        // The history of those changes: read it, undo one, or clear it. All of it is the caller's own.
+        (["memory", "history"], "GET") => Some(Rule {
+            per_user: true,
+            ..rule("/v1/memory/history".into(), Access::Read)
+        }),
+        (["memory", "history"], "DELETE") => Some(Rule {
+            per_user: true,
+            ..rule("/v1/memory/history".into(), Access::Write)
+        }),
+        (["memory", "history", seq, "undo"], "POST") if seq.parse::<u64>().is_ok() => Some(Rule {
+            per_user: true,
+            ..rule(format!("/v1/memory/history/{seq}/undo"), Access::Write)
+        }),
         (["memory", id], "PATCH" | "DELETE") if is_uuid(id) => Some(Rule {
             per_user: true,
             ..rule(format!("/v1/memory/{id}"), Access::Write)
@@ -195,6 +208,15 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
             ..rule("/v1/schedules".into(), Access::Read)
         }),
         (["schedules"], "POST") => Some(rule("/v1/schedules".into(), Access::Admin)),
+        // Projects group agents under one owner and a shared budget; anyone signed in may read them, changing one is an admin action.
+        (["projects"], "GET") => Some(rule("/v1/projects".into(), Access::Read)),
+        (["projects"], "POST") => Some(rule("/v1/projects".into(), Access::Admin)),
+        (["projects", id], "GET") if is_uuid(id) => {
+            Some(rule(format!("/v1/projects/{id}"), Access::Read))
+        }
+        (["projects", id], "PUT" | "DELETE") if is_uuid(id) => {
+            Some(rule(format!("/v1/projects/{id}"), Access::Admin))
+        }
         (["schedules", id], "DELETE") if is_uuid(id) => {
             Some(rule(format!("/v1/schedules/{id}"), Access::Admin))
         }
@@ -271,6 +293,26 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         // The org view (departments, reporting lines, allowed calls) is read-only and as visible as the agent list.
         (["org"], "GET") => Some(rule("/v1/org".into(), Access::Read)),
         // A system deploys several agents and their schedules at once, so it is as admin-only as one deploy.
+        // Skill sets and imported libraries: anyone signed in can read; changing a set or importing runs admin only,
+        // because skills can carry scripts that run in agent sandboxes.
+        (["skill-sets"], "GET") => Some(rule("/v1/skill-sets".into(), Access::Read)),
+        (["skill-sets", name], "GET") if is_agent_name(name) => {
+            Some(rule(format!("/v1/skill-sets/{name}"), Access::Read))
+        }
+        (["skill-sets", name], "PUT" | "DELETE") if is_agent_name(name) => {
+            Some(rule(format!("/v1/skill-sets/{name}"), Access::Admin))
+        }
+        (["skill-sets", name, "drift"], "GET") if is_agent_name(name) => {
+            Some(rule(format!("/v1/skill-sets/{name}/drift"), Access::Read))
+        }
+        (["skill-libraries"], "GET") => Some(rule("/v1/skill-libraries".into(), Access::Read)),
+        (["skill-libraries", "import"], "POST") => {
+            Some(rule("/v1/skill-libraries/import".into(), Access::Admin))
+        }
+        // A template from a repository grants whatever its manifest asks for once confirmed: admin only.
+        (["templates", "deploy"], "POST") => {
+            Some(rule("/v1/templates/deploy".into(), Access::Admin))
+        }
         (["systems", "deploy"], "POST") => Some(rule("/v1/systems/deploy".into(), Access::Admin)),
         // Evals start real sessions that spend model budget, so every route is admin only.
         (["evals"], "GET" | "POST") => Some(rule("/v1/evals".into(), Access::Admin)),
@@ -504,6 +546,44 @@ mod tests {
     }
 
     #[test]
+    fn a_template_deploy_is_admin_only_and_post_only() {
+        let rule = classify(&Method::POST, "templates/deploy").unwrap();
+        assert_eq!(rule.access, Access::Admin);
+        assert_eq!(rule.upstream, "/v1/templates/deploy");
+        for method in [Method::GET, Method::PUT, Method::PATCH, Method::DELETE] {
+            assert!(classify(&method, "templates/deploy").is_none(), "{method}");
+        }
+        assert!(classify(&Method::POST, "templates/x").is_none());
+    }
+
+    #[test]
+    fn skill_sets_read_for_everyone_and_changes_and_imports_for_admins() {
+        let read = |p: &str| classify(&Method::GET, p).unwrap();
+        for (p, up) in [
+            ("skill-sets", "/v1/skill-sets"),
+            ("skill-sets/core", "/v1/skill-sets/core"),
+            ("skill-sets/core/drift", "/v1/skill-sets/core/drift"),
+            ("skill-libraries", "/v1/skill-libraries"),
+        ] {
+            let r = read(p);
+            assert_eq!((r.access, r.upstream.as_str()), (Access::Read, up), "{p}");
+        }
+        for m in [Method::PUT, Method::DELETE] {
+            assert_eq!(
+                classify(&m, "skill-sets/core").unwrap().access,
+                Access::Admin
+            );
+        }
+        let import = classify(&Method::POST, "skill-libraries/import").unwrap();
+        assert_eq!(import.access, Access::Admin);
+        assert_eq!(import.upstream, "/v1/skill-libraries/import");
+        assert!(classify(&Method::POST, "skill-sets/core").is_none());
+        assert!(classify(&Method::PUT, "skill-sets/core/drift").is_none());
+        assert!(classify(&Method::GET, "skill-sets/a%2Fb").is_none());
+        assert!(classify(&Method::GET, "skill-libraries/import").is_none());
+    }
+
+    #[test]
     fn evals_are_admin_only_and_map_to_the_runtime() {
         for (m, path, upstream) in [
             (Method::GET, "evals".to_string(), "/v1/evals".to_string()),
@@ -713,6 +793,51 @@ mod tests {
             Owned::Thread
         );
         assert_eq!(get("goals").unwrap().owned, Owned::No);
+    }
+
+    #[test]
+    fn memory_history_is_per_user_and_undo_takes_only_a_number() {
+        let h = get("memory/history").unwrap();
+        assert_eq!(
+            (h.access, h.per_user, h.upstream.as_str()),
+            (Access::Read, true, "/v1/memory/history")
+        );
+        let clear = classify(&Method::DELETE, "memory/history").unwrap();
+        assert_eq!((clear.access, clear.per_user), (Access::Write, true));
+        let undo = classify(&Method::POST, "memory/history/12/undo").unwrap();
+        assert_eq!((undo.access, undo.per_user), (Access::Write, true));
+        assert_eq!(undo.upstream, "/v1/memory/history/12/undo");
+        for bad in [
+            "memory/history/x/undo",
+            "memory/history/-1/undo",
+            "memory/history/1/redo",
+            "memory/history/1",
+        ] {
+            assert!(classify(&Method::POST, bad).is_none(), "{bad}");
+        }
+        assert!(classify(&Method::POST, "memory/history").is_none());
+        let q = HashMap::from([("user_id".to_string(), "bob".to_string())]);
+        assert_eq!(
+            upstream_query(&claims(Role::User, "Alice", None), &h, q)["user_id"],
+            "alice"
+        );
+    }
+
+    #[test]
+    fn projects_are_readable_and_only_an_admin_changes_them() {
+        for (m, p, access) in [
+            (Method::GET, "projects".to_string(), Access::Read),
+            (Method::POST, "projects".to_string(), Access::Admin),
+            (Method::GET, format!("projects/{ID}"), Access::Read),
+            (Method::PUT, format!("projects/{ID}"), Access::Admin),
+            (Method::DELETE, format!("projects/{ID}"), Access::Admin),
+        ] {
+            let r = classify(&m, &p).unwrap_or_else(|| panic!("{m} {p}"));
+            assert_eq!(r.access, access, "{m} {p}");
+            assert!(!r.per_user);
+        }
+        assert!(classify(&Method::GET, "projects/not-a-uuid").is_none());
+        assert!(classify(&Method::PATCH, &format!("projects/{ID}")).is_none());
     }
 
     #[test]

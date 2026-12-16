@@ -296,6 +296,10 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         .route("/v1/agents", get(list_agents).post(deploy_agent))
         .route("/v1/org", get(crate::org::org))
         .route("/v1/systems/deploy", post(crate::systems::deploy_system))
+        .route(
+            "/v1/templates/deploy",
+            post(crate::templates::deploy_template),
+        )
         .route("/v1/agents/{name}", get(get_agent).delete(retire_agent))
         .route("/v1/agents/{name}/versions", get(list_agent_versions))
         .route("/v1/agents/{name}/promote", post(promote_agent))
@@ -378,6 +382,17 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         .route("/v1/sessions/{id}/fork", post(fork_session))
         .route("/v1/sessions/{id}/events", get(stream_events))
         .route("/v1/sessions/{id}/delegate", post(delegate_session))
+        .route("/v1/sessions/{id}/ephemeral", post(crate::ephemeral::spawn))
+        .route(
+            "/v1/projects",
+            get(crate::projects::list_projects).post(crate::projects::create_project),
+        )
+        .route(
+            "/v1/projects/{id}",
+            get(crate::projects::get_project)
+                .put(crate::projects::replace_project)
+                .delete(crate::projects::delete_project),
+        )
         .route(
             "/v1/schedules",
             get(crate::schedules::list_schedules).post(crate::schedules::create_schedule),
@@ -477,6 +492,14 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         .route(
             "/v1/memory/{id}",
             axum::routing::patch(crate::memory::patch_memory).delete(crate::memory::delete_memory),
+        )
+        .route(
+            "/v1/memory/history",
+            get(crate::memory::get_history).delete(crate::memory::clear_history),
+        )
+        .route(
+            "/v1/memory/history/{seq}/undo",
+            post(crate::memory::undo_change),
         )
         .route("/v1/memory/{id}/accept", post(crate::memory::accept_memory))
         .route("/v1/memory/{id}/reject", post(crate::memory::reject_memory))
@@ -587,6 +610,10 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         .route("/v1/approvals", get(list_approvals).post(create_approval))
         .route("/v1/approvals/{id}", post(decide_approval))
         .route("/v1/approvals/{id}/retry-apply", post(retry_apply))
+        .route(
+            "/v1/approvals/{id}/second-opinion",
+            get(crate::second_opinion::get_opinion).post(crate::second_opinion::ask_opinion),
+        )
         .route("/v1/sessions/{id}/speculate", post(speculate_session))
         .route(
             "/v1/sessions/{id}/changesets/{cs}/restore",
@@ -660,6 +687,25 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         .route("/v1/agents/{name}/pack", get(pack_agent))
         .route("/v1/skills", get(list_skills).post(publish_skill))
         .route("/v1/skills/{name}", get(get_skill).delete(delete_skill))
+        .route("/v1/skill-sets", get(crate::skill_library::list_sets))
+        .route(
+            "/v1/skill-sets/{name}",
+            get(crate::skill_library::get_set)
+                .put(crate::skill_library::put_set)
+                .delete(crate::skill_library::delete_set),
+        )
+        .route(
+            "/v1/skill-sets/{name}/drift",
+            get(crate::skill_library::drift),
+        )
+        .route(
+            "/v1/skill-libraries",
+            get(crate::skill_library::list_libraries),
+        )
+        .route(
+            "/v1/skill-libraries/import",
+            post(crate::skill_library::import_library),
+        )
         .route("/mcp", post(crate::mcp::handle))
         .route_layer(middleware::from_fn_with_state(state.clone(), api_auth));
 
@@ -669,6 +715,14 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         .route(
             "/v1/chatops/slack/interact",
             post(crate::chatops::slack_interact),
+        )
+        .route(
+            "/v1/chatops/telegram/webhook",
+            post(crate::chatops::telegram_webhook),
+        )
+        .route(
+            "/v1/chatops/whatsapp/webhook",
+            get(crate::chatops::whatsapp_verify).post(crate::chatops::whatsapp_webhook),
         )
         .route(
             "/v1/triggers/{id}/hook",
@@ -794,6 +848,12 @@ pub(crate) async fn validate_deploy(
     state: &Arc<AppState>,
     req: &mut DeployAgentRequest,
 ) -> ApiResult<()> {
+    if crate::ephemeral::is_ephemeral(&req.name) {
+        return Err(ApiError::bad_request(format!(
+            "the name prefix '{}' is reserved for ephemeral agents",
+            crate::ephemeral::PREFIX
+        )));
+    }
     if req.manifest.template.trim().is_empty() {
         return Err(ApiError::bad_request("manifest.template is required"));
     }
@@ -859,11 +919,18 @@ pub(crate) async fn validate_deploy(
     }
     // Pin skills to exact versions now, so republishing a skill later never
     // changes what this immutable agent version mounts.
+    let wanted = crate::skill_library::expand_sets(
+        &state.store.skills,
+        &req.manifest.skill_sets,
+        &req.manifest.skills,
+    )
+    .await
+    .map_err(ApiError::bad_request)?;
     req.manifest.skills = state
         .store
         .skills
         .pin(
-            &req.manifest.skills,
+            &wanted,
             req.manifest.skill_scope.as_deref(),
             &state.skill_scopes,
         )
@@ -3120,6 +3187,7 @@ pub(crate) async fn audit_approval_planned(state: &AppState, record: &ApprovalRe
         tracing::error!(%error, approval_id = %record.id, "failed to write audit entry");
     }
     crate::notify::approval_requested(state, record);
+    crate::second_opinion::requested(state, record.id);
 }
 
 async fn delegate_session(
@@ -5896,7 +5964,7 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -6341,7 +6409,7 @@ mod tests {
         assert!(grant_refusal("k", &descriptor(json!({})), &[]).is_some());
     }
 
-    async fn running_session(state: &AppState, status: SessionStatus) -> SessionRecord {
+    pub(crate) async fn running_session(state: &AppState, status: SessionStatus) -> SessionRecord {
         let now = Utc::now();
         let record = SessionRecord {
             id: Uuid::new_v4(),
