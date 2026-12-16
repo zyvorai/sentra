@@ -305,6 +305,10 @@ pub fn user_route(method: &Method, path: &str) -> UserRoute {
             Some(aid) => UserRoute::Approval(aid, Scope::Approve),
             None => UserRoute::Denied,
         },
+        ["v1", "approvals", aid, "second-opinion"] if read => match id(aid) {
+            Some(aid) => UserRoute::Approval(aid, Scope::Read),
+            None => UserRoute::Denied,
+        },
         ["v1", "artifacts"] if read => UserRoute::Open(Scope::Read),
         ["v1", "artifacts", a] if read => match id(a) {
             Some(a) => UserRoute::Artifacts(vec![a], Scope::Read),

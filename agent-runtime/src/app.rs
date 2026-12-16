@@ -599,6 +599,10 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         .route("/v1/approvals", get(list_approvals).post(create_approval))
         .route("/v1/approvals/{id}", post(decide_approval))
         .route("/v1/approvals/{id}/retry-apply", post(retry_apply))
+        .route(
+            "/v1/approvals/{id}/second-opinion",
+            get(crate::second_opinion::get_opinion).post(crate::second_opinion::ask_opinion),
+        )
         .route("/v1/sessions/{id}/speculate", post(speculate_session))
         .route(
             "/v1/sessions/{id}/changesets/{cs}/restore",
@@ -3166,6 +3170,7 @@ pub(crate) async fn audit_approval_planned(state: &AppState, record: &ApprovalRe
         tracing::error!(%error, approval_id = %record.id, "failed to write audit entry");
     }
     crate::notify::approval_requested(state, record);
+    crate::second_opinion::requested(state, record.id);
 }
 
 async fn delegate_session(

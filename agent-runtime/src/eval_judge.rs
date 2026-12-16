@@ -134,6 +134,16 @@ pub async fn grade(
 
 /// Record one judge call as `judge.call`: the model, the case and the reported tokens, never the rubric or the answer.
 pub async fn journal(state: &crate::AppState, model: &str, case: &str, graded: &Result<Grade>) {
+    journal_to(&state.store, model, case, graded).await
+}
+
+/// `journal`, from just the store, for callers that run in the background.
+pub async fn journal_to(
+    store: &crate::store::Store,
+    model: &str,
+    case: &str,
+    graded: &Result<Grade>,
+) {
     let (phase, detail) = match graded {
         Ok(g) => (
             crate::audit::AuditPhase::Performed,
@@ -145,8 +155,7 @@ pub async fn journal(state: &crate::AppState, model: &str, case: &str, graded: &
             json!({"model": model, "case": case}),
         ),
     };
-    let _ = state
-        .store
+    let _ = store
         .audit
         .append(None, phase, "judge.call", Some(model.to_string()), detail)
         .await;
