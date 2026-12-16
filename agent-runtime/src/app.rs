@@ -295,6 +295,7 @@ pub fn public_router(state: Arc<AppState>) -> Router {
     let protected = Router::new()
         .route("/v1/agents", get(list_agents).post(deploy_agent))
         .route("/v1/org", get(crate::org::org))
+        .route("/v1/systems/deploy", post(crate::systems::deploy_system))
         .route("/v1/agents/{name}", get(get_agent).delete(retire_agent))
         .route("/v1/agents/{name}/versions", get(list_agent_versions))
         .route("/v1/agents/{name}/promote", post(promote_agent))
@@ -782,6 +783,17 @@ async fn deploy_agent(
         .map_err(ApiError::forbidden)?;
     let mut req: DeployAgentRequest =
         serde_json::from_slice(&body).map_err(ApiError::bad_request)?;
+    validate_deploy(&state, &mut req).await?;
+    let record = commit_deploy(&state, req).await?;
+    Ok((StatusCode::CREATED, Json(record)))
+}
+
+/// Every deploy-time check for one agent, and the skill pinning, without storing anything. A systems deploy runs this
+/// for every agent before it deploys the first, so a bad manifest in the last agent changes nothing.
+pub(crate) async fn validate_deploy(
+    state: &Arc<AppState>,
+    req: &mut DeployAgentRequest,
+) -> ApiResult<()> {
     if req.manifest.template.trim().is_empty() {
         return Err(ApiError::bad_request("manifest.template is required"));
     }
@@ -857,6 +869,14 @@ async fn deploy_agent(
         )
         .await
         .map_err(ApiError::bad_request)?;
+    Ok(())
+}
+
+/// Store a validated agent version and start its warm pool.
+pub(crate) async fn commit_deploy(
+    state: &Arc<AppState>,
+    req: DeployAgentRequest,
+) -> ApiResult<crate::model::AgentRecord> {
     let record = state
         .store
         .deploy_agent(req)
@@ -871,7 +891,7 @@ async fn deploy_agent(
             }
         });
     }
-    Ok((StatusCode::CREATED, Json(record)))
+    Ok(record)
 }
 
 async fn list_agents(State(state): State<Arc<AppState>>) -> Json<Value> {
@@ -3136,7 +3156,7 @@ async fn delegate_session(
 }
 
 /// A request header's value as text, if present and valid UTF-8.
-fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+pub(crate) fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name).and_then(|v| v.to_str().ok())
 }
 
