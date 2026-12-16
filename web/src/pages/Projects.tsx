@@ -1,0 +1,157 @@
+// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router'
+import { RefreshCw } from 'lucide-react'
+import { createProject, deleteProject, listProjects, replaceProject, type Project } from '../api/agentGateway'
+import { listAgents } from '../api/agents'
+import { useAuth } from '../contexts/AuthContext'
+import { budgetView, emptyForm, formOf, specOf, takenAgents, type ProjectForm } from '../lib/projects'
+import { formatUserError } from '../utils/apiError'
+import { Notice, Pill, type PillTone } from '../components/ui'
+import '../styles/projects.css'
+
+const TONE: Record<string, PillTone> = { ok: 'ok', warn: 'live', bad: 'bad', none: 'idle' }
+
+export function ProjectCard({ project, admin, onEdit, onDelete }: {
+  project: Project; admin: boolean; onEdit: () => void; onDelete: () => void
+}) {
+  const budget = budgetView(project)
+  return <li className="glass-panel prj-card">
+    <div className="prj-head">
+      <div>
+        <h2>{project.name}</h2>
+        {project.description && <p>{project.description}</p>}
+        <p className="prj-meta">Owner {project.owner}{project.steward ? ' · Steward ' + project.steward : ''}</p>
+      </div>
+      <Pill tone={TONE[budget.tone]}>{budget.label}</Pill>
+    </div>
+    <p>{budget.text}</p>
+    {budget.fraction !== null && <progress aria-label={project.name + ' budget used'} value={budget.fraction} max={1} />}
+    <h3>Agents ({project.agents.length})</h3>
+    {project.agents.length ? <ul className="prj-agents">{project.agents.map(a => <li key={a}>
+      <Link className="auth-link" to="/app/agents">{a}</Link>{a === project.steward && ' (steward)'}
+    </li>)}</ul> : <p>No agents yet.</p>}
+    {admin && <div className="prj-actions">
+      <button className="zf-btn zf-btn-sm" onClick={onEdit}>Edit {project.name}</button>
+      <button className="zf-btn zf-btn-sm zf-btn-ghost" onClick={onDelete}>Delete {project.name}</button>
+    </div>}
+  </li>
+}
+
+function Editor({ initial, projects, editing, agents, onSaved, onCancel }: {
+  initial: ProjectForm; projects: Project[]; editing?: string; agents: string[]; onSaved: () => void; onCancel: () => void
+}) {
+  const [form, setForm] = useState(initial)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const taken = useMemo(() => takenAgents(projects, editing), [projects, editing])
+  const set = (part: Partial<ProjectForm>) => setForm(f => ({ ...f, ...part }))
+  const toggle = (a: string) => set({
+    agents: form.agents.includes(a) ? form.agents.filter(x => x !== a) : [...form.agents, a],
+    steward: form.steward === a && form.agents.includes(a) ? '' : form.steward,
+  })
+  async function save(e: React.FormEvent) {
+    e.preventDefault()
+    const built = specOf(form)
+    if ('error' in built) return setError(built.error)
+    setBusy(true)
+    setError('')
+    try {
+      if (editing) await replaceProject(editing, built.spec)
+      else await createProject(built.spec)
+      onSaved()
+    } catch (err) {
+      setError(formatUserError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <form className="glass-panel prj-form" onSubmit={save} aria-label={editing ? 'Edit project' : 'New project'}>
+    <h2>{editing ? 'Edit project' : 'New project'}</h2>
+    <label>Name<input className="sn-input" value={form.name} onChange={e => set({ name: e.target.value })} maxLength={80} required /></label>
+    <label>Description<input className="sn-input" value={form.description} onChange={e => set({ description: e.target.value })} maxLength={500} /></label>
+    <label>Owner<input className="sn-input" value={form.owner} onChange={e => set({ owner: e.target.value })} required /></label>
+    <fieldset>
+      <legend>Agents (an agent can be in one project)</legend>
+      {agents.length === 0 && <p>No agents are deployed yet.</p>}
+      {agents.map(a => {
+        const other = taken.get(a)
+        return <label key={a} className="prj-check">
+          <input type="checkbox" checked={form.agents.includes(a)} disabled={!!other} onChange={() => toggle(a)} />
+          {a}{other && ' · in ' + other}
+        </label>
+      })}
+    </fieldset>
+    <label>Steward (looks after the project; no extra access)
+      <select className="sn-input" value={form.steward} onChange={e => set({ steward: e.target.value })}>
+        <option value="">None</option>
+        {form.agents.map(a => <option key={a}>{a}</option>)}
+      </select>
+    </label>
+    <label className="prj-check"><input type="checkbox" checked={form.hasBudget} onChange={e => set({ hasBudget: e.target.checked })} />
+      Shared request budget for every agent in the project</label>
+    {form.hasBudget && <div className="prj-budget">
+      <label>Requests<input className="sn-input" inputMode="numeric" value={form.max} onChange={e => set({ max: e.target.value })} /></label>
+      <label>Resets<select className="sn-input" value={form.resets} onChange={e => set({ resets: e.target.value as 'never' | 'daily' })}>
+        <option value="daily">Every day (UTC)</option><option value="never">Never</option>
+      </select></label>
+    </div>}
+    {error && <p role="alert">{error}</p>}
+    <div className="prj-actions">
+      <button className="zf-btn" type="submit" disabled={busy}>{editing ? 'Save changes' : 'Create project'}</button>
+      <button className="zf-btn zf-btn-ghost" type="button" onClick={onCancel}>Cancel</button>
+    </div>
+  </form>
+}
+
+export default function Projects() {
+  const { user } = useAuth()
+  const admin = user?.role === 'admin'
+  const [projects, setProjects] = useState<Project[] | null>(null)
+  const [agents, setAgents] = useState<string[]>([])
+  const [error, setError] = useState('')
+  const [editor, setEditor] = useState<{ initial: ProjectForm; editing?: string } | null>(null)
+  const [confirm, setConfirm] = useState<Project | null>(null)
+  const [busy, setBusy] = useState(false)
+  const load = useCallback(async () => {
+    const [p, a] = await Promise.allSettled([listProjects(), listAgents()])
+    if (p.status === 'fulfilled') { setProjects(p.value.items ?? []); setError('') }
+    else setError(formatUserError(p.reason))
+    if (a.status === 'fulfilled') setAgents((a.value.items ?? []).map(x => x.name).sort())
+  }, [])
+  useEffect(() => { void load() }, [load])
+
+  async function remove(p: Project) {
+    setBusy(true)
+    try { await deleteProject(p.id); setConfirm(null); await load() }
+    catch (err) { setError(formatUserError(err)) }
+    finally { setBusy(false) }
+  }
+
+  return <div className="prj space-y-5">
+    <header className="prj-head">
+      <div><h1 className="sn-page-title">Projects</h1>
+        <p className="sn-page-sub">Groups of agents with an owner and a request budget they share. A project&rsquo;s agents stop at its budget even when their own limits allow more.</p></div>
+      <div className="prj-actions">
+        <button className="zf-btn" onClick={() => void load()}><RefreshCw size={16} />Refresh</button>
+        {admin && !editor && <button className="zf-btn" onClick={() => setEditor({ initial: emptyForm(user?.username ?? '') })}>New project</button>}
+      </div>
+    </header>
+    {error && <Notice tone="error">{error}</Notice>}
+    {editor && projects && <Editor key={editor.editing ?? 'new'} initial={editor.initial} projects={projects} editing={editor.editing}
+      agents={agents} onCancel={() => setEditor(null)} onSaved={() => { setEditor(null); void load() }} />}
+    {confirm && <div className="glass-panel prj-confirm" role="alertdialog" aria-label="Confirm delete">
+      <p>Delete project {confirm.name}? Its agents and their runs are not affected; they simply stop sharing a budget.</p>
+      <div className="prj-actions">
+        <button className="zf-btn" disabled={busy} onClick={() => void remove(confirm)}>Delete project</button>
+        <button className="zf-btn zf-btn-ghost" onClick={() => setConfirm(null)}>Keep it</button>
+      </div>
+    </div>}
+    {!projects ? (error ? null : <p role="status">Loading projects…</p>) : projects.length === 0 ?
+      <p className="sn-empty">No projects yet.{admin ? ' Create one to give a group of agents a shared budget.' : ''}</p> :
+      <ul className="prj-list">{projects.map(p => <ProjectCard key={p.id} project={p} admin={admin}
+        onEdit={() => setEditor({ initial: formOf(p), editing: p.id })} onDelete={() => setConfirm(p)} />)}</ul>}
+  </div>
+}

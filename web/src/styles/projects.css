@@ -1,0 +1,17 @@
+.prj { color: var(--zf-ink); overflow-wrap: anywhere; }
+.prj h2 { font-size: 1.1rem; font-weight: 650; }
+.prj h3 { font-weight: 600; font-size: .95rem; }
+.prj p { color: var(--zf-secondary); font-size: .92rem; line-height: 1.5; }
+.prj-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; flex-wrap: wrap; }
+.prj-list { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
+.prj-card, .prj-form, .prj-confirm { display: flex; flex-direction: column; gap: .7rem; border-radius: 16px; padding: 1.2rem; min-width: 0; }
+.prj-meta { font-size: .85rem; }
+.prj-agents { display: flex; flex-wrap: wrap; gap: .4rem .9rem; }
+.prj-actions { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+.prj-form label, .prj-form legend { font-size: .9rem; }
+.prj-form .sn-input { display: block; width: 100%; margin-top: .35rem; min-width: 0; }
+.prj-form fieldset { display: grid; gap: .5rem; min-width: 0; border: 0; padding: 0; }
+.prj-check { display: flex; align-items: center; gap: .5rem; }
+.prj-budget { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.prj [role=alert] { color: var(--zf-danger-text); }
+.prj progress { width: 100%; accent-color: var(--zf-link); height: .5rem; }
