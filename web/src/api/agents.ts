@@ -76,6 +76,8 @@ export interface SessionView {
   error?: string | null
   parent_session_id?: string | null
   user_id?: string | null
+  /** The agent has paused for a person. `status` stays `running`. */
+  waiting?: boolean
 }
 
 export async function listAgents(): Promise<{ items: AgentRecord[] }> {

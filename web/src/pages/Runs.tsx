@@ -11,6 +11,7 @@ import { ago } from '../lib/agentOverview'
 import { filterRuns, formatDuration, runDurationMs, type RunStatusFilter } from '../lib/runTrace'
 import { formatUserError } from '../utils/apiError'
 import { Notice, Pill, Segmented, type PillTone } from '../components/ui'
+import { displayStatus } from '../lib/runStatus'
 
 const STATUSES: { value: RunStatusFilter; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -171,7 +172,7 @@ export default function Runs() {
                   <span className="sn-table-sub">v{s.agent_version.slice(0, 8)}</span>
                 </td>
                 <td>
-                  <Pill tone={tone(s.status)}>{s.status}</Pill>
+                  <Pill tone={tone(s.status)}>{displayStatus(s)}</Pill>
                   {s.error ? <span className="sn-table-sub">{s.error}</span> : null}
                 </td>
                 <td title={new Date(s.created_at).toLocaleString()}>{ago(s.created_at)}</td>
