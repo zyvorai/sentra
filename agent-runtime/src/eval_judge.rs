@@ -26,6 +26,12 @@ pub const MAX_CALLS_PER_RUN: usize = 100;
 pub const MAX_RUBRIC: usize = 2000;
 const MAX_ANSWER_CHARS: usize = 8000;
 const MAX_REASON_CHARS: usize = 300;
+/// The most a grade may run to. The reply is one short JSON object, but a model that reasons before it answers spends
+/// the same budget on that reasoning (a 60-token reply once billed 192 tokens against a 200 cap and came back empty),
+/// so the cap leaves room for it. It bounds cost; it is not a target.
+pub const MAX_OUTPUT_TOKENS: u64 = 1024;
+/// How much of an error is kept in the journal.
+const MAX_ERROR_CHARS: usize = 200;
 
 #[derive(Clone, Debug)]
 pub struct JudgeConfig {
@@ -103,7 +109,7 @@ pub async fn grade(
     let answer: String = answer.chars().take(MAX_ANSWER_CHARS).collect();
     let mut body = json!({
         "model": config.model,
-        "max_tokens": 200,
+        "max_tokens": MAX_OUTPUT_TOKENS,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": json!({"rubric": rubric, "answer": answer}).to_string()},
@@ -126,7 +132,16 @@ pub async fn grade(
     let content = payload["choices"][0]["message"]["content"]
         .as_str()
         .context("judge answer had no message content")?;
-    let mut grade = parse_grade(content)?;
+    let cut_off = payload["choices"][0]["finish_reason"].as_str() == Some("length");
+    let mut grade = match parse_grade(content) {
+        Ok(g) => g,
+        // A reply that ran out of tokens before the grade is a budget problem, not a bad answer: say so.
+        Err(_) if cut_off => bail!(
+            "the judge's reply was cut off at its {MAX_OUTPUT_TOKENS}-token limit before it gave a grade \
+             (the model may be spending the budget on reasoning)"
+        ),
+        Err(e) => return Err(e),
+    };
     grade.prompt_tokens = payload["usage"]["prompt_tokens"].as_u64();
     grade.completion_tokens = payload["usage"]["completion_tokens"].as_u64();
     Ok(grade)
@@ -150,9 +165,11 @@ pub async fn journal_to(
             json!({"model": model, "case": case,
                    "prompt_tokens": g.prompt_tokens, "completion_tokens": g.completion_tokens}),
         ),
-        Err(_) => (
+        // Why it failed, bounded. The rubric and the answer are never part of an error, and neither is the key.
+        Err(e) => (
             crate::audit::AuditPhase::Failed,
-            json!({"model": model, "case": case}),
+            json!({"model": model, "case": case,
+                   "error": e.to_string().chars().take(MAX_ERROR_CHARS).collect::<String>()}),
         ),
     };
     let _ = store
@@ -296,6 +313,112 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         format!("http://{addr}/v1")
+    }
+
+    /// A judge stub that returns `reply` whole and remembers the request body.
+    async fn serve_raw(reply: Value, seen: std::sync::Arc<std::sync::Mutex<Value>>) -> String {
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(move |Json(body): Json<Value>| {
+                let (reply, seen) = (reply.clone(), seen.clone());
+                async move {
+                    *seen.lock().unwrap() = body;
+                    Json(reply)
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{addr}/v1")
+    }
+
+    fn cfg_for(url: String) -> JudgeConfig {
+        JudgeConfig {
+            url,
+            model: "j".into(),
+            api_key: None,
+            timeout: Duration::from_secs(5),
+            max_per_day: 0,
+            temperature: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn the_request_leaves_room_for_a_model_that_reasons_before_it_answers() {
+        let seen: std::sync::Arc<std::sync::Mutex<Value>> = Default::default();
+        let url = serve_raw(
+            json!({"choices": [{"message": {"content": r#"{"score":1,"reason":"ok"}"#}, "finish_reason": "stop"}]}),
+            seen.clone(),
+        )
+        .await;
+        grade(&reqwest::Client::new(), &cfg_for(url), "r", "a")
+            .await
+            .unwrap();
+        let sent = seen.lock().unwrap().clone();
+        assert_eq!(sent["max_tokens"], MAX_OUTPUT_TOKENS);
+        assert!(MAX_OUTPUT_TOKENS >= 1000);
+    }
+
+    #[tokio::test]
+    async fn a_reply_cut_off_before_the_grade_says_so_instead_of_blaming_the_format() {
+        let url = serve_raw(
+            json!({"choices": [{"message": {"content": ""}, "finish_reason": "length"}], "usage": {"completion_tokens": 1024}}),
+            Default::default(),
+        )
+        .await;
+        let err = grade(&reqwest::Client::new(), &cfg_for(url), "r", "a")
+            .await
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(err.contains("cut off"), "{err}");
+        assert!(err.contains("1024"), "{err}");
+        assert!(!err.contains("no JSON object"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_malformed_reply_that_was_not_cut_off_keeps_its_own_error() {
+        let url = serve_raw(
+            json!({"choices": [{"message": {"content": "I cannot grade this."}, "finish_reason": "stop"}]}),
+            Default::default(),
+        )
+        .await;
+        let err = grade(&reqwest::Client::new(), &cfg_for(url), "r", "a")
+            .await
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(err.contains("no JSON object"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_cut_off_reply_that_still_holds_a_whole_grade_is_used() {
+        let url = serve_raw(
+            json!({"choices": [{"message": {"content": r#"{"score":0.5,"reason":"half"}"#}, "finish_reason": "length"}]}),
+            Default::default(),
+        )
+        .await;
+        let g = grade(&reqwest::Client::new(), &cfg_for(url), "r", "a")
+            .await
+            .unwrap();
+        assert_eq!(g.score, 0.5);
+    }
+
+    #[tokio::test]
+    async fn a_failed_call_is_journaled_with_why_but_never_the_rubric_or_answer() {
+        let state = crate::goals::tests::test_state().await;
+        let failed: Result<Grade> = Err(anyhow::anyhow!(
+            "judge returned HTTP 429 {}",
+            "x".repeat(500)
+        ));
+        journal_to(&state.store, "grader", "second-opinion", &failed).await;
+        let rows = state.store.audit.list(None, usize::MAX).await.unwrap();
+        let row = rows.iter().find(|r| r.action == "judge.call").unwrap();
+        assert_eq!(row.phase, crate::audit::AuditPhase::Failed);
+        let error = row.detail["error"].as_str().unwrap();
+        assert!(error.starts_with("judge returned HTTP 429"));
+        assert_eq!(error.chars().count(), MAX_ERROR_CHARS);
     }
 
     #[tokio::test]
