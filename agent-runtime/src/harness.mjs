@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // Session adapter for a coding-agent CLI that is already installed in the
-// FluxVM template (claude, codex, or gemini). The CLI choice comes from the
+// FluxVM template (claude, codex, gemini, or opencode). The CLI choice comes from the
 // host and is fixed for the agent version. Provider keys never enter the
 // guest: model traffic goes to a loopback shim, which asks the host egress
 // broker to inject the granted credential.
@@ -23,7 +23,7 @@ const bundlePath = process.env.ZYVOR_AGENT_BUNDLE || "/opt/zyvor/agent/bundle.mj
 const workspace = process.env.ZYVOR_HARNESS_WORKSPACE || "/opt/zyvor/agent/workspace";
 const credentialNames = parseCredentials(process.env.ZYVOR_HARNESS_CREDENTIALS || "[]");
 
-const BINS = { claude: "claude", codex: "codex", gemini: "gemini" };
+const BINS = { claude: "claude", codex: "codex", gemini: "gemini", opencode: "opencode" };
 const UPSTREAM = {
   anthropic: "https://api.anthropic.com",
   openai: "https://api.openai.com",
@@ -38,7 +38,7 @@ if (!sessionId || !capability || !broker) {
   throw new Error("ZYVOR_SESSION_ID, ZYVOR_EGRESS_CAPABILITY and ZYVOR_EGRESS_BROKER are required");
 }
 if (!BINS[runtime]) {
-  throw new Error("ZYVOR_AGENT_RUNTIME must be claude, codex, or gemini");
+  throw new Error("ZYVOR_AGENT_RUNTIME must be claude, codex, gemini, or opencode");
 }
 
 let seq = 0;
@@ -171,6 +171,13 @@ async function materialize(input, memoryItems) {
   if (!files["AGENTS.md"]) files["AGENTS.md"] = files["CLAUDE.md"];
   const prompt = typeof input === "string" ? input : JSON.stringify(input, null, 2);
   files["PROMPT.md"] = `Follow CLAUDE.md and AGENTS.md in this directory.\n\n${memoryBlock(memoryItems)}Session input:\n${prompt}\n\nIf you need a human decision before continuing, print a single line:\nZYVOR_APPROVAL <question>\nand then exit.\n`;
+  if (runtime === "opencode" && shimOrigin && !files["opencode.json"]) {
+    files["opencode.json"] = JSON.stringify(
+      opencodeConfig(shimOrigin, { baseUrl: UPSTREAM.socket, model: process.env.ZYVOR_MODEL_NAME }),
+      null,
+      2,
+    );
+  }
   for (const [name, contents] of Object.entries(files)) {
     const path = join(workspace, name);
     await mkdir(dirname(path), { recursive: true });
@@ -186,7 +193,39 @@ function cliArgs() {
   if (runtime === "codex") {
     return ["exec", "--skip-git-repo-check", follow];
   }
+  if (runtime === "opencode") {
+    return ["run", follow];
+  }
   return ["-p", follow];
+}
+
+/// OpenCode reads its provider endpoints and permissions from `opencode.json` in the working directory, not from
+/// environment variables, so the adapter writes one. Every provider's base URL points at the loopback shim (the broker
+/// injects the credential on the host); the key in the environment is the same `broker` placeholder the other CLIs get.
+/// Permissions allow everything because nobody is at the terminal to answer a prompt: the sandbox, the egress broker
+/// and the approval line (`ZYVOR_APPROVAL`) are the controls, as for the other harness CLIs.
+function opencodeConfig(origin, socket = {}) {
+  const config = {
+    $schema: "https://opencode.ai/config.json",
+    providers: {
+      anthropic: { settings: { baseURL: `${origin}/anthropic/v1` } },
+      openai: { settings: { baseURL: `${origin}/openai/v1` } },
+      google: { settings: { baseURL: `${origin}/gemini` } },
+    },
+    permissions: [{ action: "*", resource: "*", effect: "allow" }],
+  };
+  if (socket.baseUrl) {
+    const model = socket.model || "default";
+    config.providers.socket = {
+      name: "Model socket",
+      env: ["OPENAI_API_KEY"],
+      package: "@opencode/ai/providers/openai-compatible",
+      settings: { baseURL: `${origin}/socket` },
+      models: { [model]: {} },
+    };
+    config.model = `socket/${model}`;
+  }
+  return config;
 }
 
 function childEnv() {

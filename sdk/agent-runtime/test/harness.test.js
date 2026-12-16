@@ -44,9 +44,9 @@ async function fakeCli(dir, name) {
 }
 
 /** Runs the real harness.mjs (never a real coding-agent CLI) against a fake one, and returns the materialized PROMPT.md. */
-async function runHarness(t, { input, memory }) {
+async function runHarness(t, { input, memory, runtime = "claude", env = {}, returnWorkspace = false }) {
   const binDir = await mkdtemp(join(tmpdir(), "zyvor-fake-cli-"));
-  await fakeCli(binDir, "claude");
+  await fakeCli(binDir, runtime);
   const workspace = await mkdtemp(join(tmpdir(), "zyvor-harness-ws-"));
   const bundleDir = await mkdtemp(join(tmpdir(), "zyvor-harness-bundle-"));
   const bundlePath = join(bundleDir, "bundle");
@@ -57,8 +57,8 @@ async function runHarness(t, { input, memory }) {
       ...process.env,
       PATH: `${binDir}${delimiter}${process.env.PATH}`,
       ZYVOR_SESSION_ID: "s", ZYVOR_EGRESS_CAPABILITY: "c", ZYVOR_EGRESS_BROKER: "http://127.0.0.1:9",
-      ZYVOR_AGENT_PORT: String(port), ZYVOR_AGENT_RUNTIME: "claude",
-      ZYVOR_AGENT_BUNDLE: bundlePath, ZYVOR_HARNESS_WORKSPACE: workspace, ZYVOR_HARNESS_CREDENTIALS: "[]",
+      ZYVOR_AGENT_PORT: String(port), ZYVOR_AGENT_RUNTIME: runtime,
+      ZYVOR_AGENT_BUNDLE: bundlePath, ZYVOR_HARNESS_WORKSPACE: workspace, ZYVOR_HARNESS_CREDENTIALS: "[]", ...env,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -69,6 +69,7 @@ async function runHarness(t, { input, memory }) {
   await poll(`http://127.0.0.1:${port}/health`, (v) => v.ok === true);
   await fetch(`http://127.0.0.1:${port}/run`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input, memory }) });
   await poll(`http://127.0.0.1:${port}/status`, (v) => v.status === "completed");
+  if (returnWorkspace) return workspace;
   return readFile(join(workspace, "PROMPT.md"), "utf8");
 }
 
@@ -90,4 +91,33 @@ test("harness without memory in the run request writes no memory block", async (
   const prompt = await runHarness(t, { input: { message: "hi" } });
   assert.doesNotMatch(prompt, /chosen to have you remember/);
   assert.match(prompt, /Session input:/);
+});
+
+test("an opencode session gets an opencode.json that points every provider at the loopback shim and allows tool use", async (t) => {
+  const workspace = await runHarness(t, { input: { message: "hi" }, runtime: "opencode", returnWorkspace: true });
+  const config = JSON.parse(await readFile(join(workspace, "opencode.json"), "utf8"));
+  for (const provider of ["anthropic", "openai", "google"]) {
+    assert.match(config.providers[provider].settings.baseURL, /^http:\/\/127\.0\.0\.1:\d+\//, `${provider} goes through the shim`);
+  }
+  assert.deepEqual(config.permissions, [{ action: "*", resource: "*", effect: "allow" }]);
+  assert.equal(config.model, undefined, "no model socket, no pinned model");
+  assert.doesNotMatch(JSON.stringify(config), /sk-|apiKey/, "no key is written to disk");
+});
+
+test("an opencode session with a model socket gets a custom provider and that model", async (t) => {
+  const workspace = await runHarness(t, {
+    input: { message: "hi" },
+    runtime: "opencode",
+    returnWorkspace: true,
+    env: { ZYVOR_MODEL_BASE_URL: "https://llm.example/v1", ZYVOR_MODEL_NAME: "qwen3-coder" },
+  });
+  const config = JSON.parse(await readFile(join(workspace, "opencode.json"), "utf8"));
+  assert.equal(config.model, "socket/qwen3-coder");
+  assert.match(config.providers.socket.settings.baseURL, /\/socket$/);
+  assert.deepEqual(Object.keys(config.providers.socket.models), ["qwen3-coder"]);
+});
+
+test("other runtimes do not get an opencode.json", async (t) => {
+  const workspace = await runHarness(t, { input: { message: "hi" }, runtime: "codex", returnWorkspace: true });
+  await assert.rejects(readFile(join(workspace, "opencode.json"), "utf8"), { code: "ENOENT" });
 });

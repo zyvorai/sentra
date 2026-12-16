@@ -41,6 +41,7 @@ export function ComputeFields({
             <option value="claude">Claude</option>
             <option value="codex">Codex</option>
             <option value="gemini">Gemini</option>
+            <option value="opencode">OpenCode</option>
           </select>
         </label>
         <label>
