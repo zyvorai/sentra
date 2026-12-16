@@ -10,3 +10,4 @@
 .aq-review { display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; gap: .85rem; }
 .aq-review pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 18rem; overflow: auto; padding: .75rem; background: var(--zf-canvas); }
 .aq-review p, .aq details p { font-size: .9rem; line-height: 1.55; }
+.aq-opinion { margin-top: .35rem; font-size: .9rem; line-height: 1.5; }

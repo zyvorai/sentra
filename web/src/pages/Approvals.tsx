@@ -10,6 +10,7 @@ import { formatDuration } from '../lib/runTrace'
 import { formatUserError } from '../utils/apiError'
 import { Notice, Pill, Segmented, toneOfStatus } from '../components/ui'
 import ApprovalReview from './ApprovalReview'
+import SecondOpinionNote from './SecondOpinion'
 import '../styles/approvalQueue.css'
 
 type Tab = 'pending' | 'decided'
@@ -34,6 +35,7 @@ function ApprovalCard({ item, refresh }: { item: InboxItem; refresh: () => Promi
             'waiting ' + formatDuration(item.waitingMs) : 'wait unknown'}
           {item.overdue && ' · overdue'}
         </span>
+        <SecondOpinionNote approvalId={a.id} />
       </div>
       <button className="zf-btn zf-btn-ghost" onClick={() => toggle(!open)} aria-expanded={open}>
         {open ? 'Close review' : 'Review'}

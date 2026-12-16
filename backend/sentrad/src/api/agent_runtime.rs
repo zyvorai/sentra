@@ -1289,6 +1289,33 @@ pub async fn decide_approval(
     .await
 }
 
+/// `GET /approvals/{id}/second-opinion`: what the review model said about an approval, if it was asked. Same ownership rule as deciding it.
+pub async fn approval_second_opinion(
+    RequireRead(claims): RequireRead,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Response {
+    if uuid::Uuid::parse_str(&id).is_err() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "approval id must be a UUID" })),
+        )
+            .into_response();
+    }
+    if let Err(resp) = approval_owned(&state, &claims, &id).await {
+        return resp;
+    }
+    proxy(
+        &state,
+        Method::GET,
+        &format!("/v1/approvals/{id}/second-opinion"),
+        None,
+        None,
+        None,
+    )
+    .await
+}
+
 /// `POST /approvals/{id}/retry-apply`: try again to apply a changeset a person approved but FluxVM could not apply.
 pub async fn retry_apply(
     RequireWrite(claims): RequireWrite,

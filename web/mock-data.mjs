@@ -659,6 +659,7 @@ export function mockBody(path) {
   if (p === '/site-recovery/dashboard') return SR_DASHBOARD
   if (p === '/artifacts') return { items: ARTIFACTS }
   if (p === '/approvals') return { items: APPROVALS }
+  if (p === '/approvals/' + APPROVALS[0].id + '/second-opinion') return { approval_id: APPROVALS[0].id, model: 'review-model', score: 0.3, verdict: 'concern', reason: 'the script writes outside the working folder', at: ago(2900) }
   if (p === '/audit/agent-actions') return AUDIT
   if (p === '/triggers') return { items: [{ id: 'tr-1', use_case: 'csv-clean', kind: 'folder', enabled: true, runs: 12, dir: '/inbox/csv', interval_seconds: 60, last_run_at: ago(120) }], watch_root_configured: true }
   if (p === '/demos') return { demos: DEMOS }
