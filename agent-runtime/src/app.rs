@@ -482,6 +482,14 @@ pub fn public_router(state: Arc<AppState>) -> Router {
             "/v1/memory/{id}",
             axum::routing::patch(crate::memory::patch_memory).delete(crate::memory::delete_memory),
         )
+        .route(
+            "/v1/memory/history",
+            get(crate::memory::get_history).delete(crate::memory::clear_history),
+        )
+        .route(
+            "/v1/memory/history/{seq}/undo",
+            post(crate::memory::undo_change),
+        )
         .route("/v1/memory/{id}/accept", post(crate::memory::accept_memory))
         .route("/v1/memory/{id}/reject", post(crate::memory::reject_memory))
         .route("/v1/suggestions", get(crate::suggestions::list))

@@ -236,6 +236,14 @@ pub fn user_route(method: &Method, path: &str) -> UserRoute {
             UserRoute::Open(Scope::Run)
         }
         ["v1", "memory", "settings"] if *method == Method::PUT => UserRoute::Open(Scope::Run),
+        // The history of those changes: read it, undo one, or clear it.
+        ["v1", "memory", "history"] if read => UserRoute::Open(Scope::Read),
+        ["v1", "memory", "history"] if *method == Method::DELETE => UserRoute::Open(Scope::Run),
+        ["v1", "memory", "history", seq, "undo"]
+            if *method == Method::POST && seq.parse::<u64>().is_ok() =>
+        {
+            UserRoute::Open(Scope::Run)
+        }
         ["v1", "memory", mid]
             if (*method == Method::PATCH || *method == Method::DELETE) && id(mid).is_some() =>
         {
@@ -669,6 +677,32 @@ mod tests {
                 Method::PUT,
                 "/v1/memory/settings".into(),
                 UserRoute::Open(Scope::Run),
+            ),
+            (
+                Method::GET,
+                "/v1/memory/history".into(),
+                UserRoute::Open(Scope::Read),
+            ),
+            (
+                Method::DELETE,
+                "/v1/memory/history".into(),
+                UserRoute::Open(Scope::Run),
+            ),
+            (
+                Method::POST,
+                "/v1/memory/history/12/undo".into(),
+                UserRoute::Open(Scope::Run),
+            ),
+            (
+                Method::POST,
+                "/v1/memory/history/x/undo".into(),
+                UserRoute::Denied,
+            ),
+            (Method::POST, "/v1/memory/history".into(), UserRoute::Denied),
+            (
+                Method::PUT,
+                "/v1/memory/history/12/undo".into(),
+                UserRoute::Denied,
             ),
             (
                 Method::PATCH,
