@@ -835,6 +835,9 @@ pub struct CreateSessionRequest {
     /// per user. The caller (an operator-authenticated API client) asserts it.
     #[serde(default)]
     pub user_id: Option<String>,
+    /// Optional persistent project / workspace to apply (rules, skills, budget).
+    #[serde(default)]
+    pub project_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -928,6 +931,9 @@ pub struct SessionRecord {
     pub forked_from: Option<ForkedFrom>,
     #[serde(default)]
     pub user_id: Option<String>,
+    /// Persistent project this session belongs to, if any.
+    #[serde(default)]
+    pub project_id: Option<Uuid>,
     /// Untrusted hosts this session has read from. Non-empty means tainted; see
     /// [`TaintPolicy`]. Cleared only by an operator.
     #[serde(default)]
@@ -995,6 +1001,9 @@ pub struct SessionView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub forked_from: Option<ForkedFrom>,
     pub user_id: Option<String>,
+    /// Persistent project this session belongs to, if any.
+    #[serde(default)]
+    pub project_id: Option<Uuid>,
     pub tainted_by: Vec<String>,
     pub confidential: Option<ConfidentialStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1023,6 +1032,7 @@ impl From<SessionRecord> for SessionView {
             parent_session_id: v.parent_session_id,
             forked_from: v.forked_from,
             user_id: v.user_id,
+            project_id: v.project_id,
             tainted_by: v.tainted_by,
             confidential: v.confidential,
             agent_paused_reason: v.agent_paused_reason,

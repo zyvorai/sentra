@@ -1994,6 +1994,49 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
+name = "sentra-agent-runtime"
+version = "0.5.3"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "axum",
+ "base64 0.23.1",
+ "bytes",
+ "chrono",
+ "ed25519-dalek",
+ "futures",
+ "futures-core",
+ "getrandom 0.4.4",
+ "hex",
+ "hmac",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "p256",
+ "rand_core 0.10.1",
+ "rcgen",
+ "regex",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2",
+ "tempfile",
+ "time",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite 0.30.0",
+ "tower",
+ "tower-http 0.7.1",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+ "zip",
+]
+
+[[package]]
 name = "serde"
 version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3160,47 +3203,4 @@ dependencies = [
  "crc32fast",
  "log",
  "simd-adler32",
-]
-
-[[package]]
-name = "sentra-agent-runtime"
-version = "0.5.3"
-dependencies = [
- "anyhow",
- "async-stream",
- "axum",
- "base64 0.23.1",
- "bytes",
- "chrono",
- "ed25519-dalek",
- "futures",
- "futures-core",
- "getrandom 0.4.4",
- "hex",
- "hmac",
- "http-body-util",
- "hyper",
- "hyper-util",
- "p256",
- "rand_core 0.10.1",
- "rcgen",
- "regex",
- "reqwest",
- "rustls",
- "serde",
- "serde_json",
- "serde_yaml",
- "sha2",
- "tempfile",
- "time",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite 0.30.0",
- "tower",
- "tower-http 0.7.1",
- "tracing",
- "tracing-subscriber",
- "url",
- "uuid",
- "zip",
 ]

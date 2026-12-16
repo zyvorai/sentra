@@ -1124,6 +1124,31 @@ async fn admit_session(
             .ok_or_else(|| ApiError::not_found("agent not found"))?,
     };
 
+    // Resolve optional persistent project and prepare injection.
+    let project = if let Some(pid) = req.project_id {
+        Some(
+            state
+                .store
+                .projects
+                .get(pid)
+                .await
+                .ok_or_else(|| ApiError::not_found("project not found"))?,
+        )
+    } else {
+        None
+    };
+    let mut effective_input = req.input.clone();
+    if let Some(ref proj) = project {
+        if let Some(rules) = &proj.rules {
+            if let Some(obj) = effective_input.as_object_mut() {
+                obj.insert(
+                    "project_rules".to_string(),
+                    serde_json::Value::String(rules.clone()),
+                );
+            }
+        }
+    }
+
     // Use this exact record for pool selection, cold provisioning and the
     // guest bundle. Never resolve the live deployment again after comparison.
     if expected_digest
@@ -1306,7 +1331,8 @@ async fn admit_session(
             agent_version: agent.version.clone(),
             sandbox_id,
             status: SessionStatus::Creating,
-            input: req.input.clone(),
+            project_id: None,
+            input: effective_input.clone(),
             created_at: admitted_at,
             updated_at: Utc::now(),
             last_event_seq: 0,
@@ -1420,7 +1446,7 @@ async fn admit_session(
                 );
             }
         }
-        (record, req.input.clone(), prewarmed, operation_guard)
+        (record, effective_input, prewarmed, operation_guard)
     };
 
     // Provisioning (guest boot, health-check retries, bundle push) can take up
@@ -2272,6 +2298,7 @@ fn fork_child_record(
         agent_version: parent.agent_version.clone(),
         sandbox_id,
         status: SessionStatus::Creating,
+            project_id: None,
         input: parent.input.clone(),
         created_at: now,
         updated_at: now,
@@ -2994,6 +3021,7 @@ fn spawn_delegation(state: &Arc<AppState>, parent: Uuid, data: &Value) {
             .await
             .and_then(|p| p.user_id);
         let request = CreateSessionRequest {
+            project_id: None,
             agent: target.clone(),
             input,
             ttl_seconds: None,
@@ -3110,6 +3138,7 @@ async fn delegate_session(
     let (status, Json(view)) = create_session(
         State(state.clone()),
         Json(CreateSessionRequest {
+            project_id: None,
             agent: req.agent,
             input: req.input,
             ttl_seconds: None,

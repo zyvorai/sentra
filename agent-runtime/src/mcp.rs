@@ -286,6 +286,7 @@ async fn chat(state: &Arc<AppState>, args: &Value) -> Result<Value, (i32, String
     let created = app::create_session(
         State(state.clone()),
         Json(CreateSessionRequest {
+            project_id: None,
             agent: agent.to_string(),
             input: json!({"message": message}),
             ttl_seconds: None,

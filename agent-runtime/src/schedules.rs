@@ -284,6 +284,7 @@ async fn admit(
     user_id: Option<String>,
 ) -> Result<Uuid, String> {
     let req = CreateSessionRequest {
+            project_id: None,
         agent: agent.to_string(),
         input,
         ttl_seconds: None,

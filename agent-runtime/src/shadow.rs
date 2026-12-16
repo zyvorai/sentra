@@ -256,6 +256,7 @@ async fn replay(
         note: None,
     };
     let req = CreateSessionRequest {
+            project_id: None,
         agent: candidate.name.clone(),
         input: baseline.input.clone(),
         ttl_seconds: None,

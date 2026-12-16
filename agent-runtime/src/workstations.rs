@@ -85,6 +85,7 @@ pub async fn reconcile(state: &Arc<AppState>, mut record: WorkstationRecord, now
     }
     let attempt = record.restarts.saturating_add(record.consecutive_failures);
     let request = CreateSessionRequest {
+            project_id: None,
         agent: record.agent.clone(),
         input: json!({"workstation": true, "user_id": record.user_id}),
         ttl_seconds: None,

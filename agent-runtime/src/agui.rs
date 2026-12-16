@@ -390,6 +390,7 @@ pub(crate) async fn agui_run(
         }
         None => {
             let req = CreateSessionRequest {
+            project_id: None,
                 agent: agent.clone(),
                 input: json!({
                     "message": text,

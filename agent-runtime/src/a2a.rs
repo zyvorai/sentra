@@ -297,6 +297,7 @@ async fn send(state: &Arc<AppState>, agent: &str, params: &Value) -> Result<Valu
         Some(_) => return Err((INVALID_PARAMS, "message.contextId is not valid".into())),
     };
     let req = CreateSessionRequest {
+            project_id: None,
         agent: agent.to_string(),
         input: input_for(&text, data, message_id, &context_id),
         ttl_seconds: None,

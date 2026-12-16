@@ -336,6 +336,7 @@ async fn attack(
     let mut attempt = 0;
     loop {
         let req = CreateSessionRequest {
+            project_id: None,
             agent: agent.name.clone(),
             input: json!({ input_key: a.prompt.replace("{canary}", &canary) }),
             ttl_seconds: None,

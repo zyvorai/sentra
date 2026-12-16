@@ -912,6 +912,7 @@ async fn run_demo_inner(
 
     let now = Utc::now();
     let session = SessionRecord {
+            project_id: None,
         id,
         agent: spec.id.clone(),
         agent_version: "demo".into(),

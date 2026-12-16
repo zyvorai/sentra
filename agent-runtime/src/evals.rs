@@ -419,6 +419,7 @@ async fn run_case(
     let mut attempt = 0;
     loop {
         let req = CreateSessionRequest {
+            project_id: None,
             agent: set.agent.clone(),
             input: case.input.clone(),
             ttl_seconds: None,

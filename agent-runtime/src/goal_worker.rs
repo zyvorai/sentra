@@ -483,6 +483,7 @@ async fn start_session(
         .clone()
         .unwrap_or_else(|| default_input(goal, step));
     let req = CreateSessionRequest {
+            project_id: None,
         agent: goal.agent.clone(),
         input,
         ttl_seconds: None,

@@ -224,6 +224,7 @@ pub(crate) async fn start_planning(
         crate::usage::check_run_quota(&state, user, crate::usage::Limits::from_env()).await?;
     }
     let req = CreateSessionRequest {
+            project_id: None,
         agent: planner,
         input: json!({
             "purpose": "plan",
