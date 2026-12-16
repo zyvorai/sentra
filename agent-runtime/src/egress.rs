@@ -719,11 +719,10 @@ async fn watch_loop(
 
 const SOURCE_TTL: Duration = Duration::from_secs(60);
 
-fn source_cache(
-) -> &'static std::sync::Mutex<HashMap<uuid::Uuid, (std::time::Instant, Option<IpAddr>)>> {
-    static CACHE: std::sync::OnceLock<
-        std::sync::Mutex<HashMap<uuid::Uuid, (std::time::Instant, Option<IpAddr>)>>,
-    > = std::sync::OnceLock::new();
+type SourceCache = std::sync::Mutex<HashMap<uuid::Uuid, (std::time::Instant, Option<IpAddr>)>>;
+
+fn source_cache() -> &'static SourceCache {
+    static CACHE: std::sync::OnceLock<SourceCache> = std::sync::OnceLock::new();
     CACHE.get_or_init(Default::default)
 }
 
