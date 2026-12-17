@@ -55,12 +55,19 @@ pub fn public_key(seed: &[u8; 32], agent: &str) -> [u8; 32] {
 
 /// The agent's ES256 (P-256) key, for services whose federation accepts only RSA or ECDSA tokens. Derived like
 /// [`agent_key`] under its own label; a counter byte retries the (2^-32 likely) case where the digest is not a valid scalar.
-fn es256_key(seed: &[u8; 32], agent: &str) -> p256::ecdsa::SigningKey {
+///
+/// `generation` is the rotation counter. Generation 0 is the original derivation, so keys (and `kid`s) published before
+/// rotation existed do not change; a higher generation mixes the number in and gives a different key.
+fn es256_key(seed: &[u8; 32], agent: &str, generation: u32) -> p256::ecdsa::SigningKey {
     for n in 0u8..=255 {
         let mut h = Sha256::new();
         h.update(b"sentra-agent-identity-es256-v1\0");
         h.update(seed);
         h.update(agent.as_bytes());
+        if generation > 0 {
+            h.update(b"\0gen\0");
+            h.update(generation.to_be_bytes());
+        }
         h.update([n]);
         if let Ok(k) = p256::ecdsa::SigningKey::from_slice(&h.finalize()) {
             return k;
@@ -87,8 +94,8 @@ fn es256_kid(x: &[u8; 32], y: &[u8; 32]) -> String {
 }
 
 /// The agent's JWK for the issuer's key set.
-pub fn es256_jwk(seed: &[u8; 32], agent: &str) -> Value {
-    let (x, y) = es256_xy(&es256_key(seed, agent));
+pub fn es256_jwk(seed: &[u8; 32], agent: &str, generation: u32) -> Value {
+    let (x, y) = es256_xy(&es256_key(seed, agent, generation));
     json!({"kty": "EC", "crv": "P-256", "alg": "ES256", "use": "sig", "kid": es256_kid(&x, &y),
            "x": B64.encode(x), "y": B64.encode(y)})
 }
@@ -98,6 +105,7 @@ pub fn es256_jwk(seed: &[u8; 32], agent: &str) -> Value {
 #[allow(clippy::too_many_arguments)]
 pub fn issue_es256(
     seed: &[u8; 32],
+    generation: u32,
     issuer: &str,
     agent: &str,
     version: &str,
@@ -107,7 +115,7 @@ pub fn issue_es256(
     jti: Uuid,
 ) -> String {
     use p256::ecdsa::signature::Signer;
-    let key = es256_key(seed, agent);
+    let key = es256_key(seed, agent, generation);
     let (x, y) = es256_xy(&key);
     let header = json!({"alg": "ES256", "typ": "JWT", "kid": es256_kid(&x, &y)});
     let claims = json!({
@@ -308,6 +316,7 @@ pub(crate) async fn issue_token(
             };
             issue_es256(
                 &seed,
+                state.config.identity_key_generation,
                 issuer,
                 &name,
                 &agent.version,
@@ -353,6 +362,17 @@ pub(crate) async fn identity_key(
     })))
 }
 
+/// The generations whose keys the key set lists: the current one first, then the previous ones, without repeats.
+fn published_generations(current: u32, previous: &[u32]) -> Vec<u32> {
+    let mut out = vec![current];
+    for g in previous {
+        if !out.contains(g) {
+            out.push(*g);
+        }
+    }
+    out
+}
+
 /// `GET /.well-known/openid-configuration`: just enough discovery for a workload-identity federation to find the keys.
 /// Public (it holds no secret); 404 until `ZYVOR_AGENT_IDENTITY_ISSUER` and a recording key are set.
 pub(crate) async fn openid_configuration(
@@ -386,12 +406,18 @@ pub(crate) async fn jwks(State(state): State<Arc<AppState>>) -> ApiResult<Json<V
             "agent identity federation is not enabled",
         ));
     };
+    // The current generation signs; the previous ones stay listed so tokens issued before a rotation still check.
+    let cfg = &state.config;
+    let generations = published_generations(
+        cfg.identity_key_generation,
+        &cfg.identity_previous_generations,
+    );
     let keys: Vec<Value> = state
         .store
         .list_agents()
         .await
         .iter()
-        .map(|a| es256_jwk(&seed, &a.name))
+        .flat_map(|a| generations.iter().map(|g| es256_jwk(&seed, &a.name, *g)))
         .collect();
     Ok(Json(json!({ "keys": keys })))
 }
@@ -405,9 +431,10 @@ mod tests {
     #[test]
     fn an_es256_token_checks_against_the_published_key_set() {
         let issuer = "https://sentra.example.com";
-        let jwks = json!({"keys": [es256_jwk(&SEED, "a"), es256_jwk(&SEED, "b")]});
+        let jwks = json!({"keys": [es256_jwk(&SEED, "a", 0), es256_jwk(&SEED, "b", 0)]});
         let t = issue_es256(
             &SEED,
+            0,
             issuer,
             "a",
             "v1",
@@ -437,14 +464,14 @@ mod tests {
     #[test]
     fn an_es256_token_is_refused_when_its_key_is_not_in_the_set() {
         let issuer = "https://sentra.example.com";
-        let t = issue_es256(&SEED, issuer, "a", "v1", "x", 60, 1000, Uuid::nil());
-        let only_b = json!({"keys": [es256_jwk(&SEED, "b")]});
+        let t = issue_es256(&SEED, 0, issuer, "a", "v1", "x", 60, 1000, Uuid::nil());
+        let only_b = json!({"keys": [es256_jwk(&SEED, "b", 0)]});
         assert_eq!(
             verify_es256(&t, &only_b, issuer, "x", 1010),
             Err("no key with that kid")
         );
         // A key set from another seed has other kids, so the token is refused rather than checked against the wrong key.
-        let other = json!({"keys": [es256_jwk(&[9; 32], "a")]});
+        let other = json!({"keys": [es256_jwk(&[9; 32], "a", 0)]});
         assert_eq!(
             verify_es256(&t, &other, issuer, "x", 1010),
             Err("no key with that kid")
@@ -458,10 +485,50 @@ mod tests {
     }
 
     #[test]
+    fn a_rotated_key_set_still_checks_old_tokens_until_the_old_generation_is_dropped() {
+        let issuer = "https://sentra.example";
+        let old = issue_es256(&SEED, 0, issuer, "a", "v1", "x", 60, 1000, Uuid::nil());
+        let new = issue_es256(&SEED, 1, issuer, "a", "v1", "x", 60, 1000, Uuid::nil());
+        // After rotating to generation 1 the set lists both, so tokens from before the rotation keep working.
+        let both = json!({"keys": [es256_jwk(&SEED, "a", 1), es256_jwk(&SEED, "a", 0)]});
+        assert!(verify_es256(&old, &both, issuer, "x", 1010).is_ok());
+        assert!(verify_es256(&new, &both, issuer, "x", 1010).is_ok());
+        // Once the old generation is dropped, its tokens are refused and the new ones still pass.
+        let only_new = json!({"keys": [es256_jwk(&SEED, "a", 1)]});
+        assert!(verify_es256(&old, &only_new, issuer, "x", 1010).is_err());
+        assert!(verify_es256(&new, &only_new, issuer, "x", 1010).is_ok());
+    }
+
+    #[test]
+    fn generation_zero_is_the_original_key_and_other_generations_differ() {
+        assert_ne!(
+            es256_jwk(&SEED, "a", 0)["kid"],
+            es256_jwk(&SEED, "a", 1)["kid"]
+        );
+        assert_ne!(
+            es256_jwk(&SEED, "a", 1)["kid"],
+            es256_jwk(&SEED, "a", 2)["kid"]
+        );
+        assert_eq!(es256_jwk(&SEED, "a", 3), es256_jwk(&SEED, "a", 3));
+    }
+
+    #[test]
+    fn the_key_set_lists_the_current_generation_first_without_repeats() {
+        assert_eq!(published_generations(2, &[1, 2, 0, 1]), vec![2, 1, 0]);
+        assert_eq!(published_generations(0, &[]), vec![0]);
+    }
+
+    #[test]
     fn es256_keys_are_stable_and_differ_per_agent() {
-        assert_eq!(es256_jwk(&SEED, "a"), es256_jwk(&SEED, "a"));
-        assert_ne!(es256_jwk(&SEED, "a")["kid"], es256_jwk(&SEED, "b")["kid"]);
-        assert_ne!(es256_jwk(&SEED, "a")["x"], es256_jwk(&[8; 32], "a")["x"]);
+        assert_eq!(es256_jwk(&SEED, "a", 0), es256_jwk(&SEED, "a", 0));
+        assert_ne!(
+            es256_jwk(&SEED, "a", 0)["kid"],
+            es256_jwk(&SEED, "b", 0)["kid"]
+        );
+        assert_ne!(
+            es256_jwk(&SEED, "a", 0)["x"],
+            es256_jwk(&[8; 32], "a", 0)["x"]
+        );
     }
 
     fn token(agent: &str, aud: &str, ttl: u64, now: i64) -> String {

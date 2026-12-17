@@ -36,3 +36,5 @@ An agent manifest can list `identity_hosts` (up to 20 lower-case host names). Fo
 
 - No revocation list: a token is good until it expires, so the 15-minute cap is the limit. Pausing the agent stops new tokens, not ones already issued.
 - The agent itself cannot ask for a token from inside its sandbox; minting is an operator call.
+
+Trust-policy examples and key rotation: [agent-identity-federation.md](agent-identity-federation.md).
