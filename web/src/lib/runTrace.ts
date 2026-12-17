@@ -183,3 +183,46 @@ export function layoutBars(steps: TraceStep[]): BarLayout[] {
     return { key: s.key, left, width }
   })
 }
+
+export interface KindTime {
+  kind: StepKind
+  ms: number
+  /** Share of all timed steps, 0..1. */
+  share: number
+  steps: number
+}
+
+/** Where a run's time went, by kind of step, largest first. Steps with no timing yet are left out. */
+export function timeByKind(steps: TraceStep[]): KindTime[] {
+  const by = new Map<StepKind, { ms: number; steps: number }>()
+  for (const s of steps) {
+    if (!s.durationMs || s.durationMs <= 0) continue
+    const cur = by.get(s.kind) ?? { ms: 0, steps: 0 }
+    cur.ms += s.durationMs
+    cur.steps++
+    by.set(s.kind, cur)
+  }
+  const total = [...by.values()].reduce((n, v) => n + v.ms, 0)
+  return [...by.entries()]
+    .map(([kind, v]) => ({ kind, ms: v.ms, steps: v.steps, share: total ? v.ms / total : 0 }))
+    .sort((a, b) => b.ms - a.ms)
+}
+
+export interface TokenPoint {
+  key: string
+  /** "1", "2", ... in call order. */
+  label: string
+  prompt: number
+  completion: number
+  model?: string
+}
+
+/** Tokens for each model call that reports them, in call order. */
+export function tokenSeries(steps: TraceStep[]): TokenPoint[] {
+  const out: TokenPoint[] = []
+  for (const s of steps) {
+    if (s.kind !== 'model' || s.promptTokens === undefined) continue
+    out.push({ key: s.key, label: String(out.length + 1), prompt: s.promptTokens, completion: s.completionTokens ?? 0, model: s.model })
+  }
+  return out
+}
