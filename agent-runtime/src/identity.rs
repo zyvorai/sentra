@@ -53,6 +53,132 @@ pub fn public_key(seed: &[u8; 32], agent: &str) -> [u8; 32] {
     agent_key(seed, agent).verifying_key().to_bytes()
 }
 
+/// The agent's ES256 (P-256) key, for services whose federation accepts only RSA or ECDSA tokens. Derived like
+/// [`agent_key`] under its own label; a counter byte retries the (2^-32 likely) case where the digest is not a valid scalar.
+fn es256_key(seed: &[u8; 32], agent: &str) -> p256::ecdsa::SigningKey {
+    for n in 0u8..=255 {
+        let mut h = Sha256::new();
+        h.update(b"sentra-agent-identity-es256-v1\0");
+        h.update(seed);
+        h.update(agent.as_bytes());
+        h.update([n]);
+        if let Ok(k) = p256::ecdsa::SigningKey::from_slice(&h.finalize()) {
+            return k;
+        }
+    }
+    unreachable!("256 digests in a row were not valid P-256 scalars")
+}
+
+/// The uncompressed public point (x, y), 32 bytes each.
+fn es256_xy(key: &p256::ecdsa::SigningKey) -> ([u8; 32], [u8; 32]) {
+    let point = key.verifying_key().to_sec1_point(false);
+    let mut x = [0u8; 32];
+    let mut y = [0u8; 32];
+    x.copy_from_slice(point.x().expect("uncompressed point has x"));
+    y.copy_from_slice(point.y().expect("uncompressed point has y"));
+    (x, y)
+}
+
+fn es256_kid(x: &[u8; 32], y: &[u8; 32]) -> String {
+    let mut h = Sha256::new();
+    h.update(x);
+    h.update(y);
+    hex::encode(&h.finalize()[..8])
+}
+
+/// The agent's JWK for the issuer's key set.
+pub fn es256_jwk(seed: &[u8; 32], agent: &str) -> Value {
+    let (x, y) = es256_xy(&es256_key(seed, agent));
+    json!({"kty": "EC", "crv": "P-256", "alg": "ES256", "use": "sig", "kid": es256_kid(&x, &y),
+           "x": B64.encode(x), "y": B64.encode(y)})
+}
+
+/// Like [`issue`] but signed with ES256 and carrying `issuer` (an https URL) as `iss`, so a cloud's workload-identity
+/// federation can fetch the key set from `{issuer}/.well-known/jwks.json` and check the token.
+#[allow(clippy::too_many_arguments)]
+pub fn issue_es256(
+    seed: &[u8; 32],
+    issuer: &str,
+    agent: &str,
+    version: &str,
+    audience: &str,
+    ttl: u64,
+    now: i64,
+    jti: Uuid,
+) -> String {
+    use p256::ecdsa::signature::Signer;
+    let key = es256_key(seed, agent);
+    let (x, y) = es256_xy(&key);
+    let header = json!({"alg": "ES256", "typ": "JWT", "kid": es256_kid(&x, &y)});
+    let claims = json!({
+        "iss": issuer, "sub": format!("agent:{agent}"), "agent": agent, "version": version,
+        "aud": audience, "iat": now, "exp": now + ttl as i64, "jti": jti,
+    });
+    let signing_input = format!(
+        "{}.{}",
+        B64.encode(header.to_string()),
+        B64.encode(claims.to_string())
+    );
+    let sig: p256::ecdsa::Signature = key.sign(signing_input.as_bytes());
+    format!("{signing_input}.{}", B64.encode(sig.to_bytes()))
+}
+
+/// Check an ES256 token against the key set a federation would fetch: signature by the key named in `kid`, issuer,
+/// audience and expiry. Returns the claims.
+pub fn verify_es256(
+    token: &str,
+    jwks: &Value,
+    issuer: &str,
+    audience: &str,
+    now: i64,
+) -> Result<Value, &'static str> {
+    use p256::ecdsa::signature::Verifier;
+    let mut parts = token.split('.');
+    let (Some(h), Some(c), Some(s), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err("not a token");
+    };
+    let header: Value = serde_json::from_slice(&B64.decode(h).map_err(|_| "malformed header")?)
+        .map_err(|_| "malformed header")?;
+    if header["alg"] != "ES256" {
+        return Err("unsupported algorithm");
+    }
+    let jwk = jwks["keys"]
+        .as_array()
+        .and_then(|keys| keys.iter().find(|k| k["kid"] == header["kid"]))
+        .ok_or("no key with that kid")?;
+    let coord = |name: &str| -> Result<[u8; 32], &'static str> {
+        B64.decode(jwk[name].as_str().unwrap_or_default())
+            .ok()
+            .and_then(|b| <[u8; 32]>::try_from(b).ok())
+            .ok_or("malformed key")
+    };
+    let mut sec1 = vec![4u8];
+    sec1.extend_from_slice(&coord("x")?);
+    sec1.extend_from_slice(&coord("y")?);
+    let key = p256::ecdsa::VerifyingKey::from_sec1_bytes(&sec1).map_err(|_| "malformed key")?;
+    let sig = B64
+        .decode(s)
+        .ok()
+        .and_then(|b| p256::ecdsa::Signature::from_slice(&b).ok())
+        .ok_or("malformed signature")?;
+    key.verify(format!("{h}.{c}").as_bytes(), &sig)
+        .map_err(|_| "the signature does not match")?;
+    let claims: Value = serde_json::from_slice(&B64.decode(c).map_err(|_| "malformed claims")?)
+        .map_err(|_| "malformed claims")?;
+    if claims["iss"] != issuer {
+        return Err("wrong issuer");
+    }
+    if claims["aud"] != audience {
+        return Err("wrong audience");
+    }
+    if claims["exp"].as_i64().is_none_or(|e| e <= now) {
+        return Err("the token has expired");
+    }
+    Ok(claims)
+}
+
 /// Sign a token for `agent` at version `version`, valid for `ttl` seconds from `now` (unix seconds).
 pub fn issue(
     seed: &[u8; 32],
@@ -132,6 +258,9 @@ pub(crate) struct TokenRequest {
     pub(crate) audience: String,
     #[serde(default)]
     pub(crate) ttl_seconds: Option<u64>,
+    /// `EdDSA` (default) or `ES256`. ES256 needs `ZYVOR_AGENT_IDENTITY_ISSUER`.
+    #[serde(default)]
+    pub(crate) alg: Option<String>,
 }
 
 /// `POST /v1/agents/{name}/identity-token`: a short-lived token for the agent's live version.
@@ -168,7 +297,28 @@ pub(crate) async fn issue_token(
     }
     let jti = Uuid::new_v4();
     let now = Utc::now().timestamp();
-    let token = issue(&seed, &name, &agent.version, audience, ttl, now, jti);
+    let alg = req.alg.as_deref().unwrap_or("EdDSA");
+    let token = match alg {
+        "EdDSA" => issue(&seed, &name, &agent.version, audience, ttl, now, jti),
+        "ES256" => {
+            let Some(issuer) = state.config.identity_issuer.as_deref() else {
+                return Err(ApiError::bad_request(
+                    "ES256 tokens need ZYVOR_AGENT_IDENTITY_ISSUER to be set",
+                ));
+            };
+            issue_es256(
+                &seed,
+                issuer,
+                &name,
+                &agent.version,
+                audience,
+                ttl,
+                now,
+                jti,
+            )
+        }
+        _ => return Err(ApiError::bad_request("alg must be EdDSA or ES256")),
+    };
     let _ = state
         .store
         .audit
@@ -177,11 +327,11 @@ pub(crate) async fn issue_token(
             AuditPhase::Performed,
             "identity.issue",
             Some(name.clone()),
-            json!({"agent": name, "version": agent.version, "audience": audience, "ttl_seconds": ttl, "jti": jti}),
+            json!({"agent": name, "version": agent.version, "audience": audience, "alg": alg, "ttl_seconds": ttl, "jti": jti}),
         )
         .await;
     Ok(Json(json!({
-        "token": token, "expires_at": now + ttl as i64, "audience": audience, "agent": name, "version": agent.version,
+        "token": token, "alg": alg, "expires_at": now + ttl as i64, "audience": audience, "agent": name, "version": agent.version,
     })))
 }
 
@@ -203,11 +353,116 @@ pub(crate) async fn identity_key(
     })))
 }
 
+/// `GET /.well-known/openid-configuration`: just enough discovery for a workload-identity federation to find the keys.
+/// Public (it holds no secret); 404 until `ZYVOR_AGENT_IDENTITY_ISSUER` and a recording key are set.
+pub(crate) async fn openid_configuration(
+    State(state): State<Arc<AppState>>,
+) -> ApiResult<Json<Value>> {
+    let (Some(issuer), Some(_)) = (
+        state.config.identity_issuer.as_deref(),
+        state.config.recording_key,
+    ) else {
+        return Err(ApiError::not_found(
+            "agent identity federation is not enabled",
+        ));
+    };
+    Ok(Json(json!({
+        "issuer": issuer,
+        "jwks_uri": format!("{issuer}/.well-known/jwks.json"),
+        "id_token_signing_alg_values_supported": ["ES256"],
+        "subject_types_supported": ["public"],
+        "response_types_supported": ["id_token"],
+        "claims_supported": ["iss", "sub", "aud", "exp", "iat", "jti", "agent", "version"],
+    })))
+}
+
+/// `GET /.well-known/jwks.json`: the ES256 public key of every agent. Public keys only.
+pub(crate) async fn jwks(State(state): State<Arc<AppState>>) -> ApiResult<Json<Value>> {
+    let (Some(_), Some(seed)) = (
+        state.config.identity_issuer.as_deref(),
+        state.config.recording_key,
+    ) else {
+        return Err(ApiError::not_found(
+            "agent identity federation is not enabled",
+        ));
+    };
+    let keys: Vec<Value> = state
+        .store
+        .list_agents()
+        .await
+        .iter()
+        .map(|a| es256_jwk(&seed, &a.name))
+        .collect();
+    Ok(Json(json!({ "keys": keys })))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const SEED: [u8; 32] = [7; 32];
+
+    #[test]
+    fn an_es256_token_checks_against_the_published_key_set() {
+        let issuer = "https://sentra.example.com";
+        let jwks = json!({"keys": [es256_jwk(&SEED, "a"), es256_jwk(&SEED, "b")]});
+        let t = issue_es256(
+            &SEED,
+            issuer,
+            "a",
+            "v1",
+            "sts.example",
+            60,
+            1000,
+            Uuid::nil(),
+        );
+        let claims = verify_es256(&t, &jwks, issuer, "sts.example", 1010).unwrap();
+        assert_eq!(claims["sub"], "agent:a");
+        assert_eq!(claims["iss"], issuer);
+        // Wrong audience, wrong issuer and expiry are refused.
+        assert_eq!(
+            verify_es256(&t, &jwks, issuer, "other", 1010),
+            Err("wrong audience")
+        );
+        assert_eq!(
+            verify_es256(&t, &jwks, "https://evil.example", "sts.example", 1010),
+            Err("wrong issuer")
+        );
+        assert_eq!(
+            verify_es256(&t, &jwks, issuer, "sts.example", 1061),
+            Err("the token has expired")
+        );
+    }
+
+    #[test]
+    fn an_es256_token_is_refused_when_its_key_is_not_in_the_set() {
+        let issuer = "https://sentra.example.com";
+        let t = issue_es256(&SEED, issuer, "a", "v1", "x", 60, 1000, Uuid::nil());
+        let only_b = json!({"keys": [es256_jwk(&SEED, "b")]});
+        assert_eq!(
+            verify_es256(&t, &only_b, issuer, "x", 1010),
+            Err("no key with that kid")
+        );
+        // A key set from another seed has other kids, so the token is refused rather than checked against the wrong key.
+        let other = json!({"keys": [es256_jwk(&[9; 32], "a")]});
+        assert_eq!(
+            verify_es256(&t, &other, issuer, "x", 1010),
+            Err("no key with that kid")
+        );
+        // An EdDSA token is not an ES256 token.
+        let ed = issue(&SEED, "a", "v1", "x", 60, 1000, Uuid::nil());
+        assert_eq!(
+            verify_es256(&ed, &only_b, issuer, "x", 1010),
+            Err("unsupported algorithm")
+        );
+    }
+
+    #[test]
+    fn es256_keys_are_stable_and_differ_per_agent() {
+        assert_eq!(es256_jwk(&SEED, "a"), es256_jwk(&SEED, "a"));
+        assert_ne!(es256_jwk(&SEED, "a")["kid"], es256_jwk(&SEED, "b")["kid"]);
+        assert_ne!(es256_jwk(&SEED, "a")["x"], es256_jwk(&[8; 32], "a")["x"]);
+    }
 
     fn token(agent: &str, aud: &str, ttl: u64, now: i64) -> String {
         issue(&SEED, agent, "v1", aud, ttl, now, Uuid::nil())

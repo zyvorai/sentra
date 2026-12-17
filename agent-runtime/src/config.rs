@@ -89,6 +89,10 @@ pub struct Config {
     /// 32-byte Ed25519 seed, hex (`ZYVOR_AGENT_RECORDING_KEY`). Off when unset: no session recording can be exported, because an
     /// unsigned recording would prove nothing. Held by the host only; the agent never sees it.
     pub recording_key: Option<[u8; 32]>,
+    /// The public HTTPS URL other services know this runtime by (`ZYVOR_AGENT_IDENTITY_ISSUER`, no trailing slash). With it and a
+    /// recording key, an agent can ask for an ES256 identity token whose `iss` is this URL and that a cloud's workload-identity
+    /// federation can check against `/.well-known/jwks.json`. Off when unset: only the EdDSA token exists.
+    pub identity_issuer: Option<String>,
     /// Where scheduled evidence packs are written (`ZYVOR_AGENT_EVIDENCE_DIR`). Off when unset, and also off without a recording key.
     pub evidence_dir: Option<PathBuf>,
     /// Hours between scheduled packs (`ZYVOR_AGENT_EVIDENCE_EVERY_HOURS`, default 24, 0 turns the schedule off).
@@ -185,6 +189,7 @@ impl Config {
             planner_agent: env_opt("ZYVOR_AGENT_PLANNER_AGENT"),
             event_retention_days: env_days("ZYVOR_AGENT_EVENT_RETENTION_DAYS")?,
             recording_key: recording_key_from_env()?,
+            identity_issuer: identity_issuer_from_env()?,
             evidence_dir: env_opt("ZYVOR_AGENT_EVIDENCE_DIR").map(PathBuf::from),
             evidence_every_hours: env_parse("ZYVOR_AGENT_EVIDENCE_EVERY_HOURS", "24")?,
             evidence_keep_days: env_parse("ZYVOR_AGENT_EVIDENCE_KEEP_DAYS", "90")?,
@@ -351,6 +356,17 @@ where
 }
 
 /// `ZYVOR_AGENT_RECORDING_KEY`: 64 hex characters. A malformed value is an error, not a silent "off".
+fn identity_issuer_from_env() -> Result<Option<String>> {
+    let Some(url) = env_opt("ZYVOR_AGENT_IDENTITY_ISSUER") else {
+        return Ok(None);
+    };
+    let url = url.trim().to_string();
+    if !url.starts_with("https://") || url.ends_with('/') || url.chars().any(char::is_whitespace) {
+        anyhow::bail!("ZYVOR_AGENT_IDENTITY_ISSUER must be an https:// URL with no trailing slash");
+    }
+    Ok(Some(url))
+}
+
 fn recording_key_from_env() -> Result<Option<[u8; 32]>> {
     let Some(v) = env_opt("ZYVOR_AGENT_RECORDING_KEY").filter(|s| !s.is_empty()) else {
         return Ok(None);

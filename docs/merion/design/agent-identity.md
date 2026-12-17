@@ -4,6 +4,8 @@ A short-lived signed token that says "this is agent X at version Y", for another
 
 **Built:** `POST /v1/agents/{name}/identity-token` (admin) and `GET /v1/agents/{name}/identity-key`. Needs `ZYVOR_AGENT_RECORDING_KEY`; without it both answer 404.
 
+**Federation (ES256).** Set `ZYVOR_AGENT_IDENTITY_ISSUER` to the public https URL of this runtime (no trailing slash) and ask for `"alg": "ES256"`. The token's `iss` is that URL and it is signed with the agent's P-256 key (derived from the recording key like the EdDSA one). `GET /.well-known/openid-configuration` and `GET /.well-known/jwks.json` are public and list every agent's key (`kid`, `x`, `y`) so a cloud's workload-identity federation can check the token. Not verified against a real AWS, Entra or Google provider: the runtime must be reachable over HTTPS at the issuer URL, which is a deployment step (for example a reverse proxy route to those two paths), and each provider's rules on `aud`, `sub` and key rotation still need a live test.
+
 ## Keys
 
 Each agent has its own Ed25519 key, derived as `sha256("sentra-agent-identity-v1\0" || recording key || agent name)`. Nothing new is stored. Changing the recording key rotates every agent key at once; one agent's key reveals nothing about another's. Rotation therefore invalidates tokens at the next check, since verifiers fetch the key again.
