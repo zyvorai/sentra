@@ -93,6 +93,11 @@ pub struct Config {
     /// recording key, an agent can ask for an ES256 identity token whose `iss` is this URL and that a cloud's workload-identity
     /// federation can check against `/.well-known/jwks.json`. Off when unset: only the EdDSA token exists.
     pub identity_issuer: Option<String>,
+    /// Which ES256 key generation signs new tokens (`ZYVOR_AGENT_IDENTITY_KEY_GENERATION`, default 0). Raise it to rotate.
+    pub identity_key_generation: u32,
+    /// Older generations still listed in the key set (`ZYVOR_AGENT_IDENTITY_PREVIOUS_GENERATIONS`, comma separated), so
+    /// tokens issued before a rotation keep checking until they expire. Remove a generation once its tokens are gone.
+    pub identity_previous_generations: Vec<u32>,
     /// Where scheduled evidence packs are written (`ZYVOR_AGENT_EVIDENCE_DIR`). Off when unset, and also off without a recording key.
     pub evidence_dir: Option<PathBuf>,
     /// Hours between scheduled packs (`ZYVOR_AGENT_EVIDENCE_EVERY_HOURS`, default 24, 0 turns the schedule off).
@@ -190,6 +195,8 @@ impl Config {
             event_retention_days: env_days("ZYVOR_AGENT_EVENT_RETENTION_DAYS")?,
             recording_key: recording_key_from_env()?,
             identity_issuer: identity_issuer_from_env()?,
+            identity_key_generation: env_parse("ZYVOR_AGENT_IDENTITY_KEY_GENERATION", "0")?,
+            identity_previous_generations: previous_generations_from_env()?,
             evidence_dir: env_opt("ZYVOR_AGENT_EVIDENCE_DIR").map(PathBuf::from),
             evidence_every_hours: env_parse("ZYVOR_AGENT_EVIDENCE_EVERY_HOURS", "24")?,
             evidence_keep_days: env_parse("ZYVOR_AGENT_EVIDENCE_KEEP_DAYS", "90")?,
@@ -365,6 +372,22 @@ fn identity_issuer_from_env() -> Result<Option<String>> {
         anyhow::bail!("ZYVOR_AGENT_IDENTITY_ISSUER must be an https:// URL with no trailing slash");
     }
     Ok(Some(url))
+}
+
+/// `ZYVOR_AGENT_IDENTITY_PREVIOUS_GENERATIONS`: comma-separated numbers. A malformed entry is an error.
+fn previous_generations_from_env() -> Result<Vec<u32>> {
+    let Some(v) = env_opt("ZYVOR_AGENT_IDENTITY_PREVIOUS_GENERATIONS") else {
+        return Ok(Vec::new());
+    };
+    v.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            s.parse::<u32>().with_context(|| {
+                format!("ZYVOR_AGENT_IDENTITY_PREVIOUS_GENERATIONS: {s:?} is not a number")
+            })
+        })
+        .collect()
 }
 
 fn recording_key_from_env() -> Result<Option<[u8; 32]>> {

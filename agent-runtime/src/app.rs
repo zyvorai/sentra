@@ -7498,6 +7498,33 @@ pub(crate) mod tests {
             .unwrap()
             .iter()
             .all(|k| k.get("d").is_none()));
+
+        // Rotate: new tokens use generation 1; the set lists both generations until the old one is dropped.
+        let before = out["token"].as_str().unwrap().to_string();
+        let per_agent = keys["keys"].as_array().unwrap().len();
+        {
+            let cfg = &mut Arc::get_mut(&mut state).unwrap().config;
+            cfg.identity_key_generation = 1;
+            cfg.identity_previous_generations = vec![0];
+        }
+        let Json(rotated) = jwks(State(state.clone())).await.unwrap();
+        assert_eq!(rotated["keys"].as_array().unwrap().len(), per_agent * 2);
+        let Json(out2) = issue_token(State(state.clone()), Path(name.clone()), es256("sts"))
+            .await
+            .unwrap();
+        let now = Utc::now().timestamp();
+        let after = out2["token"].as_str().unwrap();
+        assert!(crate::identity::verify_es256(&before, &rotated, issuer, "sts", now).is_ok());
+        assert!(crate::identity::verify_es256(after, &rotated, issuer, "sts", now).is_ok());
+        // Dropping generation 0 refuses the old token and keeps the new one.
+        Arc::get_mut(&mut state)
+            .unwrap()
+            .config
+            .identity_previous_generations
+            .clear();
+        let Json(only_new) = jwks(State(state.clone())).await.unwrap();
+        assert!(crate::identity::verify_es256(&before, &only_new, issuer, "sts", now).is_err());
+        assert!(crate::identity::verify_es256(after, &only_new, issuer, "sts", now).is_ok());
     }
 
     #[tokio::test]
