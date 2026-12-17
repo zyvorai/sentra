@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- **Showing a toast no longer reloads the page behind it.** The toast context handed out a new object on every render, which re-created each page's load function and re-ran its fetch whenever any toast appeared. After erasing a session record this also raised a false "session not found" error (#838 did not fix that: it only changed the order of the toast and the redirect). Seen on the lab host with Chrome. Not re-checked live yet; there is no unit test, as the web tests here are static renders.
+
+### Fixed
+
 - **Erasing a session record no longer shows a false error.** After "Session record erased" the console also raised "Failed to load sessions: session not found", because the page reloaded the session that was just erased. Found on the lab host with the first live erase; the record itself was erased correctly. Not re-checked live yet.
 
 ## 0.6.0 - 2026-12-17
