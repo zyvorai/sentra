@@ -341,6 +341,22 @@ pub async fn create_session(
     if let Some(agent) = body.get("agent").and_then(|v| v.as_str()) {
         body["agent"] = Value::String(scope_agent_name(&claims, agent));
     }
+    // "Run again" names the finished run it starts from. The runtime checks the run is finished and the same agent's;
+    // here a non-admin must also own it, so the link cannot point at someone else's run.
+    match rerun_source(&body) {
+        Err(()) => {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                json!({ "error": "rerun_of must be a session id (UUID)" }),
+            )
+        }
+        Ok(Some(source)) if claims.role != Role::Admin => {
+            if let Err(resp) = session_owned(&state, &claims, &source).await {
+                return resp;
+            }
+        }
+        Ok(_) => {}
+    }
     let uid = session_user_id(&claims);
     if claims.role != Role::Admin {
         body["user_id"] = Value::String(uid);
@@ -351,6 +367,18 @@ pub async fn create_session(
     match proxy_json(&state, Method::POST, "/v1/sessions", None, Some(body)).await {
         Ok((status, value)) => json_response(status, value),
         Err(resp) => resp,
+    }
+}
+
+/// The `rerun_of` session id in a create-session body: `Ok(None)` when absent or null, `Err` when it is not a UUID string
+/// (it is later placed in an upstream path, so nothing else may pass).
+fn rerun_source(body: &Value) -> Result<Option<String>, ()> {
+    match body.get("rerun_of") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(id)) => uuid::Uuid::parse_str(id)
+            .map(|u| Some(u.hyphenated().to_string()))
+            .map_err(|_| ()),
+        Some(_) => Err(()),
     }
 }
 
@@ -1612,6 +1640,26 @@ mod tests {
         assert!(valid_skill_name("notes-1.2_x"));
         for bad in ["", ".hidden", "a/b", "..", "a b", "a?x=1", "a#b", "%2e%2e"] {
             assert!(!valid_skill_name(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn rerun_of_must_be_a_uuid_before_it_reaches_an_upstream_path() {
+        let id = "3c9a7e12-0d44-4b8e-8f3a-6a1c2d9e7f02";
+        assert_eq!(rerun_source(&json!({"agent": "a"})), Ok(None));
+        assert_eq!(rerun_source(&json!({"rerun_of": null})), Ok(None));
+        assert_eq!(
+            rerun_source(&json!({"rerun_of": id})),
+            Ok(Some(id.to_string()))
+        );
+        for bad in [
+            json!("../x"),
+            json!(""),
+            json!(7),
+            json!({"a": 1}),
+            json!("%2e%2e"),
+        ] {
+            assert_eq!(rerun_source(&json!({"rerun_of": bad})), Err(()));
         }
     }
 

@@ -1269,6 +1269,23 @@ async fn admit_session(
         }
         None => None,
     };
+    if let Some(source_id) = req.rerun_of {
+        // "Run again": only a finished run of this same agent can be the source, so the link cannot point at an
+        // unrelated agent's run or at one still in progress.
+        let source = state
+            .store
+            .get_session(source_id)
+            .await
+            .ok_or_else(|| ApiError::bad_request("rerun_of: session not found"))?;
+        if source.agent != agent.name {
+            return Err(ApiError::bad_request(
+                "rerun_of: that run belongs to a different agent",
+            ));
+        }
+        if !source.status.is_terminal() {
+            return Err(ApiError::conflict("rerun_of: that run has not finished"));
+        }
+    }
     if let Some(parent_id) = req.parent_session_id {
         let parent = state
             .store
@@ -1302,6 +1319,7 @@ async fn admit_session(
                         || existing.start_policy != start_policy
                         || existing.user_id != req.user_id
                         || existing.parent_session_id != req.parent_session_id
+                        || existing.rerun_of != req.rerun_of
                         || existing.shadow)
                 {
                     return Err(ApiError::conflict(
@@ -1427,6 +1445,7 @@ async fn admit_session(
             error: None,
             parent_session_id: req.parent_session_id,
             forked_from: None,
+            rerun_of: req.rerun_of,
             user_id: req.user_id.clone(),
             tainted_by: vec![],
             writes: 0,
@@ -1483,6 +1502,7 @@ async fn admit_session(
                     "start_mode": start_mode,
                     "expires_at": record.expires_at.as_ref(),
                     "parent_session_id": record.parent_session_id,
+                    "rerun_of": record.rerun_of,
                     "confidential": record.confidential,
                 }),
             )
@@ -2397,6 +2417,7 @@ fn fork_child_record(
             session_id: parent.id,
             seq: parent.last_event_seq,
         }),
+        rerun_of: None,
         user_id: parent.user_id.clone(),
         tainted_by: parent.tainted_by.clone(),
         writes: parent.writes,
@@ -3165,6 +3186,7 @@ fn spawn_delegation(state: &Arc<AppState>, parent: Uuid, data: &Value) {
             request_id: Some(format!("delegate:{parent}:{}", Uuid::new_v4().simple())),
             start_policy: SessionStartPolicy::PreferWarm,
             parent_session_id: Some(parent),
+            rerun_of: None,
             user_id,
         };
         match create_session(State(state.clone()), Json(request)).await {
@@ -3282,6 +3304,7 @@ async fn delegate_session(
             request_id: Some(format!("delegate:{id}:{}", Uuid::new_v4().simple())),
             start_policy: SessionStartPolicy::PreferWarm,
             parent_session_id: Some(id),
+            rerun_of: None,
             user_id: parent.user_id.clone(),
         }),
     )
@@ -6506,6 +6529,7 @@ pub(crate) mod tests {
             error: None,
             parent_session_id: None,
             forked_from: None,
+            rerun_of: None,
             user_id: None,
             tainted_by: vec![],
             writes: 0,
@@ -6898,6 +6922,7 @@ pub(crate) mod tests {
             error: None,
             parent_session_id: Some(Uuid::new_v4()),
             forked_from: None,
+            rerun_of: None,
             user_id: Some("alice".into()),
             tainted_by: vec!["evil.example".into()],
             writes: 3,
@@ -8366,5 +8391,58 @@ pub(crate) mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn rerun_of_must_name_a_finished_run_of_the_same_agent() {
+        let state = crate::goals::tests::test_state().await;
+        let agent = agent_with(crate::model::Confidential::default());
+        let mut source: SessionRecord = serde_json::from_value(json!({
+            "id": Uuid::new_v4(), "agent": agent.name, "agent_version": "v",
+            "sandbox_id": Uuid::new_v4(), "status": "running",
+            "input": {"prompt": "x"},
+            "created_at": chrono::Utc::now(), "updated_at": chrono::Utc::now(),
+            "last_event_seq": 0, "guest_event_cursor": 0, "capability_token": "x"
+        }))
+        .unwrap();
+        state.store.save_session(source.clone()).await.unwrap();
+        let ask = |rerun_of: Uuid| CreateSessionRequest {
+            agent: agent.name.clone(),
+            input: json!({"prompt": "again"}),
+            ttl_seconds: None,
+            request_id: None,
+            start_policy: Default::default(),
+            parent_session_id: None,
+            rerun_of: Some(rerun_of),
+            user_id: None,
+        };
+        let refused = |why: ApiResult<(StatusCode, Json<SessionView>)>| match why {
+            Err(err) => err,
+            Ok(_) => panic!("the request was accepted"),
+        };
+        // No such run.
+        let err = refused(
+            create_session_for(
+                state.clone(),
+                ask(Uuid::new_v4()),
+                Some(agent.clone()),
+                false,
+            )
+            .await,
+        );
+        assert_eq!(err.status, StatusCode::BAD_REQUEST);
+        // Still running.
+        let err = refused(
+            create_session_for(state.clone(), ask(source.id), Some(agent.clone()), false).await,
+        );
+        assert_eq!(err.status, StatusCode::CONFLICT);
+        // Finished, but another agent's run.
+        source.status = SessionStatus::Completed;
+        source.agent = "other".into();
+        state.store.save_session(source.clone()).await.unwrap();
+        let err = refused(
+            create_session_for(state.clone(), ask(source.id), Some(agent.clone()), false).await,
+        );
+        assert_eq!(err.status, StatusCode::BAD_REQUEST);
     }
 }

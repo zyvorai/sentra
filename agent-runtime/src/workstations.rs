@@ -91,6 +91,7 @@ pub async fn reconcile(state: &Arc<AppState>, mut record: WorkstationRecord, now
         request_id: Some(format!("workstation:{}:{attempt}", record.id)),
         start_policy: Default::default(),
         parent_session_id: None,
+        rerun_of: None,
         user_id: Some(record.user_id.clone()),
     };
     match app::create_session(State(state.clone()), Json(request)).await {
@@ -242,6 +243,7 @@ mod tests {
             error: None,
             parent_session_id: None,
             forked_from: None,
+            rerun_of: None,
             user_id: Some("alice".into()),
             tainted_by: vec![],
             writes: 0,

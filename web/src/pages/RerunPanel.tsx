@@ -38,7 +38,7 @@ export default function RerunPanel({ session }: { session: SessionView }) {
     if ('error' in parsed) { setError(parsed.error); return }
     setBusy(true); setError('')
     try {
-      const run = await launch.start(live, parsed.value)
+      const run = await launch.start(live, parsed.value, session.id)
       toast.success(isEdited(session.input, text) ? 'Started a new run with your changes.' : 'Started a new run with the same input.')
       navigate(`/app/runs/${run.id}`)
     } catch (e) { setError(formatUserError(e)) } finally { setBusy(false) }

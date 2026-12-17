@@ -262,6 +262,7 @@ async fn replay(
         request_id: Some(format!("shadow-{run_id}-{n}")),
         start_policy: Default::default(),
         parent_session_id: None,
+        rerun_of: None,
         user_id: baseline.user_id.clone(),
     };
     let id = match app::create_session_for(state.clone(), req, Some(candidate.clone()), true).await

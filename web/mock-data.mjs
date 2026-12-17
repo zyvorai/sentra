@@ -32,7 +32,7 @@ const SESSIONS = [
   { id: '7a5e3c56-4b88-4fcc-8d7e-ae5a6bd2b006', agent: 'pdf-brief', status: 'failed', user_id: 'asha', error: 'model budget reached for this run' },
   { id: '8b4f2d67-5c99-40dd-9e8f-bf6b7ce3c007', agent: 'pdf-brief', status: 'completed', user_id: 'ravi' },
   { id: '9c3a1e78-6daa-41ee-8f90-c07c8df4d008', agent: 'pdf-brief', status: 'cancelled', user_id: 'asha' },
-  { id: 'ad2b0f89-7ebb-42ff-90a1-d18d9e05e009', agent: 'pdf-brief', status: 'completed', user_id: 'asha' },
+  { id: 'ad2b0f89-7ebb-42ff-90a1-d18d9e05e009', agent: 'pdf-brief', status: 'completed', user_id: 'asha', rerun_of: '7a5e3c56-4b88-4fcc-8d7e-ae5a6bd2b006' },
 ].map((s, i) => ({
   agent_version: '15ab785375eb',
   sandbox_id: `cb8190a9-86c2-4f43-88b3-07dec431bf3${i}`,

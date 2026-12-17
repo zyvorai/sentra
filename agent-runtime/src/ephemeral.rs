@@ -306,6 +306,7 @@ pub(crate) async fn spawn(
             request_id: Some(format!("ephemeral:{parent_id}:{}", Uuid::new_v4().simple())),
             start_policy: SessionStartPolicy::PreferWarm,
             parent_session_id: Some(parent_id),
+            rerun_of: None,
             user_id: parent.user_id.clone(),
         }),
     )

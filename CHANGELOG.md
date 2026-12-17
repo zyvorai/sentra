@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **A run started with "Run again" now links back to the run it came from.** `POST /v1/sessions` takes an optional `rerun_of` (a session id). The runtime accepts it only for a run that exists, has finished and belongs to the same agent (400 for an unknown run or another agent's, 409 for one still running), stores it on the new session, shows it in the session view and records it in `session.created`. The gateway checks it is a UUID and that a non-admin owns the run it names. The run page shows "Started again from run …" with a link. It is not a fork: the new run still starts cold and does not inherit memory or files.
+
 ### Fixed
 
 - **Showing a toast no longer reloads the page behind it.** The toast context handed out a new object on every render, which re-created each page's load function and re-ran its fetch whenever any toast appeared. After erasing a session record this also raised a false "session not found" error (#838 did not fix that: it only changed the order of the toast and the redirect). Seen on the lab host with Chrome. Not re-checked live yet; there is no unit test, as the web tests here are static renders.

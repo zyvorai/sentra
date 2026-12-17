@@ -401,6 +401,7 @@ pub(crate) async fn agui_run(
                 request_id: Some(request_id),
                 start_policy: Default::default(),
                 parent_session_id: None,
+                rerun_of: None,
                 user_id: None,
             };
             let (status, Json(view)) =

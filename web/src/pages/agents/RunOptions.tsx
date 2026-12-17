@@ -21,9 +21,9 @@ export function useSessionStart() {
   const admin = user?.role === 'admin'
   const [options, update] = useState<Options>(defaults)
   const [send] = useState(() => launcher(createSession))
-  function start(agent: AgentRecord, input?: unknown) {
+  function start(agent: AgentRecord, input?: unknown, rerunOf?: string) {
     return send(
-      sessionBody(agent, options, admin, input),
+      sessionBody(agent, options, admin, input, rerunOf),
       JSON.stringify([user?.role, user?.id, user?.tenant]),
     )
   }

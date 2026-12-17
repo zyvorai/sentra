@@ -36,6 +36,15 @@ describe('session admission options', () => {
     expect(optionProblem(agent, defaults, true)).toContain('user ID')
     expect(() => sessionBody(agent, defaults, true)).toThrow()
   })
+  it('sends rerun_of only when a run is being started again', () => {
+    expect(sessionBody(agent, options, false, { a: 1 }, 'run-1')).toEqual({
+      agent: 'bot',
+      start_policy: 'prefer-warm',
+      input: { a: 1 },
+      rerun_of: 'run-1',
+    })
+    expect(sessionBody(agent, options, false, { a: 1 })).not.toHaveProperty('rerun_of')
+  })
   it('never sends an operator override for a non-admin', () => {
     expect(sessionBody(agent, options, false)).toEqual({ agent: 'bot', start_policy: 'prefer-warm' })
   })

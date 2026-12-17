@@ -932,6 +932,7 @@ async fn run_demo_inner(
         error: None,
         parent_session_id: None,
         forked_from: None,
+        rerun_of: None,
         user_id: user.clone(),
         tainted_by: vec![],
         writes: 0,
