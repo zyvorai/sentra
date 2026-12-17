@@ -91,8 +91,10 @@ export default function Sessions() {
     if (!ok) return
     try {
       await purgeSession(sessionId)
-      toast.success('Session record erased')
+      // Leave the page first: showing a toast re-creates `load` (the toast context changes on every render), which would
+      // fetch the session that no longer exists and raise a second, false error.
       navigate('/app/sessions')
+      toast.success('Session record erased')
     } catch (e) {
       toastFailure(toast, 'Failed to erase session', e)
     }

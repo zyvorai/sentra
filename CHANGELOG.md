@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Erasing a session record no longer shows a false error.** After "Session record erased" the console also raised "Failed to load sessions: session not found", because the page reloaded the session that was just erased. Found on the lab host with the first live erase; the record itself was erased correctly. Not re-checked live yet.
+
 ## 0.6.0 - 2026-12-17
 
 ### Added
