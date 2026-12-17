@@ -12,9 +12,12 @@ import {
   type ApprovalItem,
   type SessionView,
 } from '../api/agents'
-import { ago, summarizeAgents } from '../lib/agentOverview'
+import { ago, approvalAges, outcomesOf, runsPerDay, summarizeAgents } from '../lib/agentOverview'
 import { formatUserError } from '../utils/apiError'
 import { Notice } from '../components/ui'
+import { Illustration } from '../components/ui/Illustration'
+import { Donut } from '../components/ui/Donut'
+import { RunsBars } from '../components/RunsBars'
 
 const POLL_MS = 5000
 
@@ -49,6 +52,23 @@ export default function AgentsOverview() {
 
   const o = summarizeAgents(agents, sessions, approvals)
   const pending = approvals.filter((a) => a.status === 'pending').slice(0, 5)
+  const days = runsPerDay(sessions)
+  const out = outcomesOf(sessions)
+  const outTotal = out.completed + out.failed + out.stopped + out.waiting + out.running
+  const ages = approvalAges(approvals)
+  const slices = [
+    { label: 'Completed', value: out.completed, color: 'var(--zf-success)' },
+    { label: 'Failed', value: out.failed, color: 'var(--zf-danger)' },
+    { label: 'Running', value: out.running, color: 'var(--zf-link)' },
+    { label: 'Waiting', value: out.waiting, color: 'var(--zf-warning)' },
+    { label: 'Stopped', value: out.stopped, color: 'var(--zf-muted)' },
+  ]
+  const ageRows = [
+    { label: 'Under 15 min', value: ages.fresh, color: 'var(--zf-link)' },
+    { label: '15 to 60 min', value: ages.aging, color: 'var(--zf-warning)' },
+    { label: 'An hour or more', value: ages.overdue, color: 'var(--zf-danger)' },
+  ]
+  const ageMax = Math.max(1, ...ageRows.map((r) => r.value))
   const openPalette = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))
 
   return (
@@ -112,13 +132,64 @@ export default function AgentsOverview() {
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
+        <section className="glass-panel p-6 lg:col-span-3" aria-labelledby="ov-days">
+          <h2 className="sn-section" id="ov-days">Runs, last 7 days</h2>
+          {loaded && outTotal === 0 ? (
+            <p className="sn-empty">No runs in the last 7 days.</p>
+          ) : (
+            <>
+              <RunsBars days={days} />
+              <ul className="sn-legend" aria-label="Legend">
+                <li><span className="sn-swatch" style={{ background: 'var(--zf-success)' }} aria-hidden />Completed</li>
+                <li><span className="sn-swatch" style={{ background: 'var(--zf-link)' }} aria-hidden />Running, waiting or stopped</li>
+                <li><span className="sn-swatch" style={{ background: 'var(--zf-danger)' }} aria-hidden />Failed</li>
+              </ul>
+            </>
+          )}
+        </section>
+
+        <section className="glass-panel p-6 lg:col-span-2" aria-labelledby="ov-out">
+          <h2 className="sn-section" id="ov-out">Outcomes, last 7 days</h2>
+          <div className="sn-donut-row">
+            <Donut segments={slices} center={String(outTotal)} centerLabel={outTotal === 1 ? 'run' : 'runs'} />
+            <ul className="sn-legend sn-legend-col" aria-label="Legend">
+              {slices.map((x) => (
+                <li key={x.label}>
+                  <span className="sn-swatch" style={{ background: x.color }} aria-hidden />
+                  {x.label}
+                  <span className="sn-legend-n">{x.value}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
         <section className="glass-panel p-6 lg:col-span-2">
           <h2 className="sn-section">
             <ShieldQuestion className="w-4 h-4" aria-hidden /> Waiting for approval
           </h2>
           {pending.length === 0 ? (
-            <p className="sn-empty">{loaded ? 'Nothing is waiting on you.' : 'Loading…'}</p>
+            loaded ? (
+              <div className="sn-empty-art">
+                <Illustration name="all-clear" size={132} />
+                <p className="sn-empty">Nothing is waiting on you.</p>
+              </div>
+            ) : (
+              <p className="sn-empty">Loading…</p>
+            )
           ) : (
+            <>
+              <div className="sn-agebars" role="img" aria-label={`Waiting: ${ages.fresh} under 15 minutes, ${ages.aging} for 15 to 60 minutes, ${ages.overdue} for an hour or more`}>
+                {ageRows.map((r) => (
+                  <div key={r.label} className="sn-ageline" aria-hidden>
+                    <span className="sn-agelabel">{r.label}</span>
+                    <span className="sn-agetrack"><span className="sn-agefill" style={{ width: `${(r.value / ageMax) * 100}%`, background: r.color }} /></span>
+                    <span className="sn-agecount">{r.value}</span>
+                  </div>
+                ))}
+              </div>
             <ul className="sn-list">
               {pending.map((a) => (
                 <li key={a.id}>
@@ -132,6 +203,7 @@ export default function AgentsOverview() {
                 </li>
               ))}
             </ul>
+            </>
           )}
         </section>
 
