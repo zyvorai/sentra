@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-import { apiDelete, apiFetch, apiGet, apiPost, apiPut } from './client'
+import { apiDelete, apiFetch, apiGet, apiPost, apiPostVoid, apiPut } from './client'
 import type { StoredPolicy } from '../lib/changesetPolicy'
 import type { UseCaseSpec } from '../lib/useCaseSpec'
 import { formatHttpErrorBody } from '../utils/apiError'
@@ -592,6 +592,11 @@ export async function createSession(body: {
 
 export async function deleteSession(id: string): Promise<void> {
   return apiDelete(`/api/sessions/${encodeURIComponent(id)}`)
+}
+
+/** Admin: erase an ended session's record and events. 409 until the session has ended and its sandbox is released. */
+export async function purgeSession(id: string): Promise<void> {
+  await apiPostVoid(`/api/sessions/${encodeURIComponent(id)}/purge`, {})
 }
 
 export async function sessionAction(

@@ -552,6 +552,24 @@ pub async fn session_save_as_eval(
     .await
 }
 
+/// Erase an ended session's record and event log from the runtime. Admin only; the runtime answers 409 while the session
+/// is live or its sandbox is not released, and 404 once it is gone.
+pub async fn session_purge(
+    RequireAdmin(_claims): RequireAdmin,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Response {
+    proxy(
+        &state,
+        Method::POST,
+        &format!("/v1/sessions/{id}/purge"),
+        None,
+        Some(json!({})),
+        None,
+    )
+    .await
+}
+
 /// The run report: what the session did, what the host checked and did not, what remains, how to roll back.
 pub async fn session_report(
     RequireRead(claims): RequireRead,

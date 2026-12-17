@@ -3,12 +3,13 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { Activity, Trash2 } from 'lucide-react'
+import { Activity, Eraser, Trash2 } from 'lucide-react'
 import {
   SessionView,
   deleteSession,
   getSession,
   listSessions,
+  purgeSession,
   sessionAction,
 } from '../api/agents'
 import { PageHeader, EmptyState, Card } from '../components/ui'
@@ -16,11 +17,16 @@ import PageLoadBanner from '../components/PageLoadBanner'
 import { usePageLoader } from '../hooks/usePageLoader'
 import { useToastContext } from '../contexts/ToastContext'
 import { toastFailure } from '../utils/toastError'
-import { displayStatus } from '../lib/runStatus'
+import { canPurge, displayStatus } from '../lib/runStatus'
+import { useAuth } from '../contexts/AuthContext'
+import { useConfirm } from '../hooks/useConfirm'
+import ConfirmDialog from '../components/ConfirmDialog'
 
 export default function Sessions() {
   const toast = useToastContext()
   const navigate = useNavigate()
+  const { user } = useAuth()
+  const { confirmState, confirm, cancel } = useConfirm()
   const { id } = useParams<{ id?: string }>()
   const [sessions, setSessions] = useState<SessionView[]>([])
   const [detail, setDetail] = useState<SessionView | null>(null)
@@ -76,6 +82,22 @@ export default function Sessions() {
     }
   }
 
+  const purge = async (sessionId: string) => {
+    const ok = await confirm(
+      'Erase this session record?',
+      'The record and event log are removed from the runtime and cannot be recovered. The audit journal keeps a session.purged entry.',
+      { confirmLabel: 'Erase', variant: 'danger' },
+    )
+    if (!ok) return
+    try {
+      await purgeSession(sessionId)
+      toast.success('Session record erased')
+      navigate('/app/sessions')
+    } catch (e) {
+      toastFailure(toast, 'Failed to erase session', e)
+    }
+  }
+
   if (id && detail) {
     return (
       <div>
@@ -112,8 +134,23 @@ export default function Sessions() {
             <button type="button" className="zf-btn zf-btn-danger zf-btn-sm" onClick={() => void remove(detail.id)}>
               <Trash2 className="w-3.5 h-3.5" /> Delete
             </button>
+            {user?.role === 'admin' && canPurge(detail) && (
+              <button type="button" className="zf-btn zf-btn-danger zf-btn-sm" onClick={() => void purge(detail.id)}>
+                <Eraser className="w-3.5 h-3.5" /> Erase record
+              </button>
+            )}
           </div>
         </Card>
+        {confirmState && (
+          <ConfirmDialog
+            title={confirmState.title}
+            message={confirmState.message}
+            confirmLabel={confirmState.confirmLabel}
+            variant={confirmState.variant}
+            onConfirm={confirmState.onConfirm}
+            onCancel={cancel}
+          />
+        )}
       </div>
     )
   }
