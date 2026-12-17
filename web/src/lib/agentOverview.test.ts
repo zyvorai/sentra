@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { AgentRecord, ApprovalItem, SessionView } from '../api/agents'
-import { ago, pulseOf, summarizeAgents } from './agentOverview'
+import { ago, approvalAges, outcomesOf, pulseOf, runsPerDay, summarizeAgents } from './agentOverview'
 
 const NOW = Date.parse('2026-03-02T12:00:00Z')
 const iso = (minsAgo: number) => new Date(NOW - minsAgo * 60000).toISOString()
@@ -82,5 +82,55 @@ describe('pulseOf', () => {
   })
   it('is empty when nothing is happening', () => {
     expect(pulseOf([], [])).toEqual({ active: [], pending: [] })
+  })
+})
+
+describe('runsPerDay', () => {
+  it('gives one bucket per day, oldest first, with today last, and splits by outcome', () => {
+    const days = runsPerDay(
+      [
+        session('a', 'completed', 0),
+        session('b', 'failed', 0),
+        session('c', 'running', 0),
+        session('d', 'completed', 60 * 24),
+        session('e', 'expired', 60 * 24 * 3),
+        session('old', 'completed', 60 * 24 * 30),
+      ],
+      7,
+      NOW,
+    )
+    expect(days).toHaveLength(7)
+    expect(days[6]).toMatchObject({ completed: 1, failed: 1, other: 1 })
+    expect(days[5]).toMatchObject({ completed: 1, failed: 0, other: 0 })
+    expect(days[3]).toMatchObject({ failed: 1 })
+    // A run older than the window is not counted anywhere.
+    expect(days.reduce((n, d) => n + d.completed + d.failed + d.other, 0)).toBe(5)
+    expect(days[0].start).toBeLessThan(days[6].start)
+  })
+  it('is all zeros with no runs', () => {
+    expect(runsPerDay([], 7, NOW).every((d) => d.completed + d.failed + d.other === 0)).toBe(true)
+  })
+})
+
+describe('outcomesOf', () => {
+  it('counts a paused run as waiting, not running, and ignores runs older than the window', () => {
+    const waiting = { ...session('w', 'running', 5), waiting: true }
+    const out = outcomesOf(
+      [session('a', 'completed', 5), session('b', 'failed', 5), session('c', 'expired', 5), session('d', 'cancelled', 5), session('e', 'running', 5), waiting, session('old', 'completed', 60 * 24 * 9)],
+      7,
+      NOW,
+    )
+    expect(out).toEqual({ completed: 1, failed: 2, stopped: 1, waiting: 1, running: 1 })
+  })
+})
+
+describe('approvalAges', () => {
+  it('buckets only pending approvals by how long they have waited', () => {
+    const at = (status: string, minsAgo: number): ApprovalItem => ({ ...approval(status), created_at: iso(minsAgo) })
+    expect(approvalAges([at('pending', 2), at('pending', 14), at('pending', 15), at('pending', 59), at('pending', 60), at('pending', 5000), at('approved', 5000)], NOW)).toEqual({
+      fresh: 2,
+      aging: 2,
+      overdue: 2,
+    })
   })
 })

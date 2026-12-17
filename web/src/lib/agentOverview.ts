@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import type { AgentRecord, ApprovalItem, SessionView } from '../api/agents'
+import { displayStatus } from './runStatus'
 
 export const TERMINAL = ['completed', 'failed', 'cancelled', 'expired']
 const FAILED = ['failed', 'expired']
@@ -71,4 +72,80 @@ export function pulseOf(sessions: SessionView[], approvals: ApprovalItem[]): Age
     active: sessions.filter((s) => !TERMINAL.includes(s.status)).sort((a, b) => ts(b.created_at) - ts(a.created_at)),
     pending: approvals.filter((a) => a.status === 'pending').sort((a, b) => ts(a.created_at) - ts(b.created_at)),
   }
+}
+
+export interface DayBucket {
+  /** Local midnight that starts the day, in ms. */
+  start: number
+  /** Short weekday, for the axis. */
+  label: string
+  completed: number
+  failed: number
+  /** Everything else that started that day: still running, waiting, cancelled. */
+  other: number
+}
+
+/** Runs started on each of the last `days` local days, oldest first, split by how they ended. Today is the last bucket. */
+export function runsPerDay(sessions: SessionView[], days = 7, now: number = Date.now()): DayBucket[] {
+  const today = new Date(now)
+  today.setHours(0, 0, 0, 0)
+  const buckets: DayBucket[] = []
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(today)
+    d.setDate(d.getDate() - i)
+    buckets.push({ start: d.getTime(), label: d.toLocaleDateString('en', { weekday: 'short' }), completed: 0, failed: 0, other: 0 })
+  }
+  for (const s of sessions) {
+    const t = ts(s.created_at)
+    const idx = buckets.findIndex((b, i) => t >= b.start && (i === buckets.length - 1 || t < buckets[i + 1].start))
+    if (idx < 0) continue
+    if (s.status === 'completed') buckets[idx].completed++
+    else if (FAILED.includes(s.status)) buckets[idx].failed++
+    else buckets[idx].other++
+  }
+  return buckets
+}
+
+export interface Outcomes {
+  completed: number
+  failed: number
+  stopped: number
+  waiting: number
+  running: number
+}
+
+/** How the runs started in the last `days` days stand now. A paused run counts as waiting, not running. */
+export function outcomesOf(sessions: SessionView[], days = 7, now: number = Date.now()): Outcomes {
+  const since = now - days * 86400 * 1000
+  const out: Outcomes = { completed: 0, failed: 0, stopped: 0, waiting: 0, running: 0 }
+  for (const s of sessions) {
+    if (ts(s.created_at) < since) continue
+    if (s.status === 'completed') out.completed++
+    else if (FAILED.includes(s.status)) out.failed++
+    else if (s.status === 'cancelled') out.stopped++
+    else if (displayStatus(s) === 'waiting') out.waiting++
+    else out.running++
+  }
+  return out
+}
+
+export interface ApprovalAges {
+  /** Waiting under 15 minutes. */
+  fresh: number
+  /** Waiting 15 minutes to under an hour. */
+  aging: number
+  /** Waiting an hour or more (the Approvals page calls this overdue). */
+  overdue: number
+}
+
+export function approvalAges(approvals: ApprovalItem[], now: number = Date.now()): ApprovalAges {
+  const out: ApprovalAges = { fresh: 0, aging: 0, overdue: 0 }
+  for (const a of approvals) {
+    if (a.status !== 'pending') continue
+    const mins = (now - ts(a.created_at)) / 60000
+    if (mins >= 60) out.overdue++
+    else if (mins >= 15) out.aging++
+    else out.fresh++
+  }
+  return out
 }
