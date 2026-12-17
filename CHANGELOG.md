@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-17
+
 ### Added
 
 - **Erase record button on a session page** (administrators). Shown for a run that has ended and whose sandbox is released (after Delete), with a confirmation. It calls the new `POST /api/sessions/{id}/purge`, which sentrad forwards to the runtime for administrators only. Checked against the mock console (button shown only for a released run, dialog opens); not clicked against a live runtime.
