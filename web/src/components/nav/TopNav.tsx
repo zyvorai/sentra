@@ -6,6 +6,7 @@ import { NavLink, useLocation } from 'react-router'
 import { ChevronDown } from 'lucide-react'
 import { NAV_GROUPS, flattenNavGroup, type NavGroup } from '../../navigation/navConfig'
 import type { AgentPulse } from '../../lib/agentOverview'
+import { isPaused } from '../../lib/runStatus'
 
 const INFRA_KEY = 'infrastructure'
 
@@ -47,10 +48,12 @@ function PulseBadge({ pulse }: { pulse: AgentPulse }) {
       </span>
     )
   }
-  if (pulse.active.length > 0) {
+  // A run paused for a person is not working, so it is not counted as running.
+  const running = pulse.active.filter((s) => !isPaused(s)).length
+  if (running > 0) {
     return (
       <span className="topnav-badge topnav-badge-live" title="Agents running">
-        {pulse.active.length}
+        {running}
         <span className="sr-only"> agents running</span>
       </span>
     )
