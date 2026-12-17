@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { AuditRow, SessionView } from '../api/agents'
-import { buildTrace, filterRuns, formatDuration, kindOf, layoutBars, runDurationMs } from './runTrace'
+import { buildTrace, filterRuns, formatDuration, kindOf, layoutBars, runDurationMs, timeByKind, tokenSeries } from './runTrace'
 
 let seq = 0
 const row = (phase: string, action: string, at: string, detail: unknown = {}, subject?: string): AuditRow => ({
@@ -138,5 +138,37 @@ describe('layoutBars', () => {
     const t = buildTrace([row('performed', 'notice.push', T(0)), row('performed', 'notice.push', T(5), {}, 'b')])
     expect(layoutBars(t.steps).every((b) => b.width >= 0.8)).toBe(true)
     expect(layoutBars([])).toEqual([])
+  })
+})
+
+describe('timeByKind and tokenSeries', () => {
+  const trace = () =>
+    buildTrace([
+      row('planned', 'model.call', T(0), {}, 'm1'),
+      row('performed', 'model.call', T(3), { latency_ms: 3000, prompt_tokens: 100, completion_tokens: 20, model: 'm' }, 'm1'),
+      row('planned', 'mcp.call', T(3), {}, 't1'),
+      row('performed', 'mcp.call', T(4), { latency_ms: 1000 }, 't1'),
+      row('planned', 'model.call', T(4), {}, 'm2'),
+      row('performed', 'model.call', T(5), { latency_ms: 1000, prompt_tokens: 50, completion_tokens: 0, model: 'm' }, 'm2'),
+      row('planned', 'egress.request', T(5), {}, 'e1'), // still open: no timing yet
+    ])
+  it('adds up time per kind, largest first, and leaves untimed steps out', () => {
+    const parts = timeByKind(trace().steps)
+    expect(parts.map((p) => [p.kind, p.ms, p.steps])).toEqual([
+      ['model', 4000, 2],
+      ['tool', 1000, 1],
+    ])
+    expect(parts[0].share).toBeCloseTo(0.8)
+    expect(parts.reduce((n, p) => n + p.share, 0)).toBeCloseTo(1)
+  })
+  it('is empty with no timings', () => {
+    expect(timeByKind([])).toEqual([])
+  })
+  it('lists tokens for model calls that report them, numbered in call order', () => {
+    expect(tokenSeries(trace().steps).map((p) => [p.label, p.prompt, p.completion])).toEqual([
+      ['1', 100, 20],
+      ['2', 50, 0],
+    ])
+    expect(tokenSeries([])).toEqual([])
   })
 })

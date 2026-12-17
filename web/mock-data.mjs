@@ -174,8 +174,16 @@ const AUDIT = {
     { seq: 43, at: ago(3200), session_id: SESSIONS[0].id, phase: 'Denied', action: 'egress.drop' },
     { seq: 44, at: ago(1700), session_id: SESSIONS[0].id, phase: 'Approved', action: 'approval.changeset' },
     { seq: 45, at: ago(1690), session_id: SESSIONS[0].id, phase: 'Failed', action: 'changeset.apply' },
+    { seq: 46, at: ago(1680), session_id: SESSIONS[0].id, phase: 'Planned', action: 'model.call', subject: 'call-2' },
+    { seq: 47, at: ago(1676), session_id: SESSIONS[0].id, phase: 'Performed', action: 'model.call', subject: 'call-2', detail: { latency_ms: 4200, prompt_tokens: 1840, completion_tokens: 220, model: 'claude-sonnet', host: 'api.example.com' } },
+    { seq: 48, at: ago(1675), session_id: SESSIONS[0].id, phase: 'Planned', action: 'mcp.call', subject: 'read_file' },
+    { seq: 49, at: ago(1674), session_id: SESSIONS[0].id, phase: 'Performed', action: 'mcp.call', subject: 'read_file', detail: { latency_ms: 900 } },
+    { seq: 50, at: ago(1673), session_id: SESSIONS[0].id, phase: 'Planned', action: 'model.call', subject: 'call-3' },
+    { seq: 51, at: ago(1668), session_id: SESSIONS[0].id, phase: 'Performed', action: 'model.call', subject: 'call-3', detail: { latency_ms: 5100, prompt_tokens: 2600, completion_tokens: 640, model: 'claude-sonnet', host: 'api.example.com' } },
+    { seq: 52, at: ago(1667), session_id: SESSIONS[0].id, phase: 'Planned', action: 'egress.request', subject: 'GET api.example.com/v1/items' },
+    { seq: 53, at: ago(1666), session_id: SESSIONS[0].id, phase: 'Performed', action: 'egress.request', subject: 'GET api.example.com/v1/items', detail: { latency_ms: 1300, host: 'api.example.com' } },
   ],
-  chain: { entries: 45, chain_ok: true, broken_at: null },
+  chain: { entries: 53, chain_ok: true, broken_at: null },
 }
 
 const DEMOS = [

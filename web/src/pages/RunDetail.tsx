@@ -3,9 +3,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Cpu, Globe, ShieldQuestion, Wrench, Zap } from 'lucide-react'
 import { getSession, listAudit, type AuditRow, type SessionView } from '../api/agents'
-import { buildTrace, formatDuration, layoutBars, runDurationMs, TraceStep } from '../lib/runTrace'
+import { buildTrace, formatDuration, layoutBars, runDurationMs, timeByKind, tokenSeries, TraceStep } from '../lib/runTrace'
 import { TERMINAL } from '../lib/agentOverview'
 import { familyLink } from '../lib/runFamilies'
 import { auditLink, windowSize } from '../lib/auditInvestigation'
@@ -18,6 +18,7 @@ import RerunPanel from './RerunPanel'
 import EphemeralPanel from './EphemeralPanel'
 import { canSpawn } from '../lib/ephemeral'
 import { displayStatus } from '../lib/runStatus'
+import { TimeSplit, TokenBars } from '../components/RunBreakdown'
 
 const KIND_LABEL: Record<TraceStep['kind'], string> = {
   model: 'Model',
@@ -26,6 +27,8 @@ const KIND_LABEL: Record<TraceStep['kind'], string> = {
   approval: 'Approval',
   other: 'Action',
 }
+
+const KIND_ICON: Record<TraceStep['kind'], typeof Cpu> = { model: Cpu, tool: Wrench, egress: Globe, approval: ShieldQuestion, other: Zap }
 
 export default function RunDetail() {
   const { id = '' } = useParams<{ id: string }>()
@@ -61,6 +64,8 @@ export default function RunDetail() {
 
   const trace = useMemo(() => buildTrace(rows), [rows])
   const bars = useMemo(() => layoutBars(trace.steps), [trace.steps])
+  const split = useMemo(() => timeByKind(trace.steps), [trace.steps])
+  const tokens = useMemo(() => tokenSeries(trace.steps), [trace.steps])
   const slowest = useMemo(
     () => trace.steps.reduce<TraceStep | null>((m, s) => ((s.durationMs ?? 0) > (m?.durationMs ?? 0) ? s : m), null),
     [trace.steps],
@@ -131,6 +136,23 @@ export default function RunDetail() {
             </div>
           </div>
 
+          {split.length > 0 || tokens.length > 0 ? (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              {split.length > 0 ? (
+                <section className="glass-panel p-6" aria-labelledby="rd-time">
+                  <h2 className="sn-section" id="rd-time">Where the time went</h2>
+                  <TimeSplit parts={split} />
+                </section>
+              ) : null}
+              {tokens.length > 0 ? (
+                <section className="glass-panel p-6" aria-labelledby="rd-tok">
+                  <h2 className="sn-section" id="rd-tok">Tokens per model call</h2>
+                  <TokenBars points={tokens} />
+                </section>
+              ) : null}
+            </div>
+          ) : null}
+
           <section className="glass-panel p-6">
             <h2 className="sn-section">Timeline</h2>
             {trace.steps.length === 0 ? (
@@ -139,7 +161,13 @@ export default function RunDetail() {
               <ol className="sn-trace" aria-label="Run steps">
                 {trace.steps.map((s, i) => (
                   <li key={s.key} className="sn-trace-row" data-outcome={s.outcome}>
-                    <span className="sn-trace-kind">{KIND_LABEL[s.kind]}</span>
+                    <span className="sn-trace-kind">
+                      {(() => {
+                        const Icon = KIND_ICON[s.kind]
+                        return <Icon className="w-3.5 h-3.5" aria-hidden />
+                      })()}
+                      {KIND_LABEL[s.kind]}
+                    </span>
                     <span className="sn-trace-name">
                       <strong>{s.action}</strong>
                       <span>
