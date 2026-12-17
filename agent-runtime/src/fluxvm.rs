@@ -682,6 +682,10 @@ impl FluxVm {
         if status.is_success() || status == reqwest::StatusCode::NOT_FOUND {
             return Ok(());
         }
+        let body = response.text().await.unwrap_or_default();
+        if vm_already_gone(status.as_u16(), &body) {
+            return Ok(());
+        }
         bail!("FluxVM delete failed: {status}")
     }
 
@@ -835,9 +839,39 @@ fn classify_fork_failure(status: u16, body: &str) -> ForkError {
     ForkError::Refused(format!("{hint} FluxVM said: {detail}"))
 }
 
+/// `DELETE /v1/vms/{id}` for a sandbox FluxVM no longer has: this FluxVM answers 400 with `VM not found` where others
+/// answer 404. The goal of the delete (the sandbox is gone) is already met, so it is not a failure.
+fn vm_already_gone(status: u16, body: &str) -> bool {
+    if status == 404 {
+        return true;
+    }
+    status == 400
+        && serde_json::from_str::<Value>(body)
+            .ok()
+            .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_string))
+            .is_some_and(|m| m.eq_ignore_ascii_case("VM not found"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_vm_that_fluxvm_no_longer_has_counts_as_deleted() {
+        // This FluxVM answers 400, not 404, for an id it does not know.
+        assert!(vm_already_gone(
+            400,
+            r#"{"error":"VM not found","code":"BAD_REQUEST"}"#
+        ));
+        assert!(vm_already_gone(404, "{}"));
+        // Other 400s and server errors are still failures.
+        assert!(!vm_already_gone(
+            400,
+            r#"{"error":"invalid id","code":"BAD_REQUEST"}"#
+        ));
+        assert!(!vm_already_gone(400, "plain text"));
+        assert!(!vm_already_gone(500, r#"{"error":"VM not found"}"#));
+    }
 
     #[test]
     fn a_fork_refusal_says_what_to_change() {
