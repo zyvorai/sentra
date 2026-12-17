@@ -639,6 +639,13 @@
   background: var(--zf-link);
   animation: sn-badge 2.4s ease-in-out infinite;
 }
+.run-dot-paused {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  border: 2px solid var(--zf-muted);
+  box-sizing: border-box;
+}
 @media (prefers-reduced-motion: reduce) {
   .topnav-badge-live,
   .run-pulse {
