@@ -24,7 +24,7 @@ const VMS = [
 const SESSIONS = [
   { id: '16c0eb3f-2b18-41c8-8f2a-1309a8bf1233', agent: 'invoice-check', status: 'running', user_id: 'asha' },
   { id: '2b1f9d60-7c3a-4e55-9a10-5d2a9b7c1e01', agent: 'pdf-brief', status: 'completed', user_id: 'asha' },
-  { id: '3c9a7e12-0d44-4b8e-8f3a-6a1c2d9e7f02', agent: 'csv-clean', status: 'completed', user_id: 'ravi' },
+  { id: '3c9a7e12-0d44-4b8e-8f3a-6a1c2d9e7f02', agent: 'csv-clean', status: 'completed', user_id: 'ravi', sandbox_released: true },
   { id: '4d8b6f23-1e55-4c9f-9a4b-7b2d3eaf8003', agent: 'contract-clauses', status: 'failed', user_id: 'ravi', error: 'model budget reached for this run' },
   { id: '5e7c5a34-2f66-4daa-8b5c-8c3e4fb09004', agent: 'log-triage', status: 'cancelled', user_id: 'asha' },
   // older runs of one agent, so the run list has a history to show

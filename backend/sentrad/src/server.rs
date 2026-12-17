@@ -1332,6 +1332,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
                 .post(api::agent_runtime::session_feedback_post),
         )
         .route(
+            "/sessions/{id}/purge",
+            post(api::agent_runtime::session_purge),
+        )
+        .route(
             "/sessions/{id}/save-as-eval",
             post(api::agent_runtime::session_save_as_eval),
         )

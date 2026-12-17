@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { describe, expect, it } from 'vitest'
-import { displayStatus, isPaused } from './runStatus'
+import { canPurge, displayStatus, isPaused } from './runStatus'
 
 describe('displayStatus', () => {
   it('shows a paused running run as waiting', () => {
@@ -23,5 +23,15 @@ describe('isPaused', () => {
     expect(isPaused({ status: 'running', waiting: true })).toBe(true)
     expect(isPaused({ status: 'running' })).toBe(false)
     expect(isPaused({ status: 'completed', waiting: true })).toBe(false)
+  })
+})
+
+describe('canPurge', () => {
+  it('needs an ended run whose sandbox is released', () => {
+    expect(canPurge({ status: 'completed', sandbox_released: true })).toBe(true)
+    expect(canPurge({ status: 'cancelled', sandbox_released: true })).toBe(true)
+    expect(canPurge({ status: 'completed', sandbox_released: false })).toBe(false)
+    expect(canPurge({ status: 'completed' })).toBe(false)
+    expect(canPurge({ status: 'running', sandbox_released: true })).toBe(false)
   })
 })
