@@ -34,7 +34,7 @@
 
 ## How it works
 
-1. **Launch.** Pick a runtime (Claude, Codex or Gemini), a repository, a branch and a task. Sentra checks the brief and the egress and credential settings before anything starts.
+1. **Launch.** Pick a runtime (Claude, Codex, Gemini or OpenCode), a repository, a branch and a task. Sentra checks the brief and the egress and credential settings before anything starts.
 2. **Run.** Each session gets its own FluxVM microVM. The host sets the network rules and injects credentials at the egress broker, so secrets never enter the sandbox.
 3. **Watch.** Model calls, tool calls, egress, approvals and cost land on one timeline you can replay.
 4. **Decide.** Anything the agent wants to change waits as a changeset. You review the diff and approve or deny. The agent cannot approve its own work.
@@ -157,7 +157,7 @@ Real agent sessions also need FluxVM on the host, an agent template (see [Tutori
 | AI Workloads | Single-cluster **Beta**; multi-site HA store stays **Preview**; **not GA** ([at a glance](docs/ai-workloads-at-a-glance.md)) |
 | Merion (was Keep) | Evidence class `software-test`; Merion 0.2 hardware still gated; the Kubernetes chart is rendered and schema-checked but never installed in a cluster ([status](docs/merion/STATUS.md)) |
 | Slack/Teams approvals, OpenTelemetry export, federation view, Android app | Merged. Tested against local fakes; not yet against a live Slack workspace, collector, second daemon or Android device |
-| Sentra console (agent pages) | New. Runs, approvals, registry, evals and the launcher are tested against a mock backend and a live runtime; real coding-agent sessions need a model key and have not been exercised end to end |
+| Sentra console (agent pages) | New. Runs, approvals, registry, evals and the launcher are tested against a mock backend and a live runtime; real coding-agent sessions need a model key. An OpenCode session with a model, an approval pause (approved and denied) and the `waiting` status ran end to end on a lab host; the Claude, Codex and Gemini runtimes have not been exercised end to end |
 
 Every release, with the details: **[CHANGELOG.md](CHANGELOG.md)**.
 
@@ -173,7 +173,7 @@ Every release, with the details: **[CHANGELOG.md](CHANGELOG.md)**.
 | REST API, OIDC/SSO and networking | [docs/api.md](docs/api.md) · [docs/oidc.md](docs/oidc.md) · [docs/networking.md](docs/networking.md) |
 | Tutorials and user manuals | [docs/tutorials/README.md](docs/tutorials/README.md) · [docs/user/README.md](docs/user/README.md) |
 
-> **Naming:** the product is **Sentra** (formerly Sentra). The daemon, unit, binaries and paths keep the `sentrad` names. See [docs/NAMING.md](docs/NAMING.md).
+> **Naming:** the product is **Sentra** (formerly Zyvor Fabric). The daemon, unit, binaries and paths keep the `sentrad` names. See [docs/NAMING.md](docs/NAMING.md).
 
 ## Contributing
 
