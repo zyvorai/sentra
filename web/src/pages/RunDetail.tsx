@@ -15,6 +15,7 @@ import { useAuth } from '../contexts/AuthContext'
 import RunFeedback from './RunFeedback'
 import { startFacts } from '../lib/sessionStart'
 import RerunPanel from './RerunPanel'
+import { rerunLink, shortId } from '../lib/rerun'
 import EphemeralPanel from './EphemeralPanel'
 import { canSpawn } from '../lib/ephemeral'
 import { displayStatus } from '../lib/runStatus'
@@ -93,6 +94,12 @@ export default function RunDetail() {
                 {live ? ' · updating live' : ''} · {formatDuration(runDurationMs(session))}
                 {session.user_id ? ` · ${session.user_id}` : ''}
               </p>
+              {session.rerun_of ? (
+                <p className="sn-hint">
+                  Started again from <Link className="auth-link" to={rerunLink(session.rerun_of)}>run {shortId(session.rerun_of)}</Link>.
+                  A new run: it did not inherit that run’s memory or files.
+                </p>
+              ) : null}
             </div>
             <Link to={familyLink(session.id)} className="auth-link">Run family</Link>
             {user?.role === "admin" && <Link className="auth-link" to={"/app/artifact-review?" + new URLSearchParams({run:session.id})}>Run artifacts</Link>}

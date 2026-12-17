@@ -75,6 +75,8 @@ export interface SessionView {
   request_id?: string | null
   error?: string | null
   parent_session_id?: string | null
+  /** The finished run this one was started from with "Run again". Not a fork: the new run started cold. */
+  rerun_of?: string | null
   user_id?: string | null
   /** The agent has paused for a person. `status` stays `running`. */
   waiting?: boolean
@@ -584,6 +586,8 @@ export async function createSession(body: {
   input?: unknown
   ttl_seconds?: number
   request_id?: string
+  /** Marks a "Run again": the finished run of the same agent this one starts from. */
+  rerun_of?: string
   /** Stamped by fabricd from JWT for non-admins; admins may set explicitly. */
   user_id?: string
 }): Promise<SessionView> {

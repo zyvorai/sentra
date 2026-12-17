@@ -489,6 +489,7 @@ async fn start_session(
         request_id: Some(format!("goal:{}:{}:{attempt}", goal.id, step.id)),
         start_policy: Default::default(),
         parent_session_id: None,
+        rerun_of: None,
         user_id: goal.user_id.clone(),
     };
     match app::create_session(State(state.clone()), Json(req)).await {

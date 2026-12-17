@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { describe, expect, it } from 'vitest'
-import { inputText, isEdited, parseRerunInput, RERUN_MAX, versionNote } from './rerun'
+import { inputText, isEdited, parseRerunInput, RERUN_MAX, rerunLink, shortId, versionNote } from './rerun'
 
 describe('rerun', () => {
   it('shows a past input as editable JSON and an empty one as an object', () => {
@@ -30,5 +30,11 @@ describe('rerun', () => {
     expect(versionNote('v1', 'v1')).toMatch(/not changed/)
     expect(versionNote('v1', 'v2')).toMatch(/updated/)
     expect(versionNote('v1', null)).toBe('')
+  })
+
+  it('links to the source run and shortens its id', () => {
+    expect(rerunLink('3c9a7e12-0000-4000-8000-000000000001')).toBe('/app/runs/3c9a7e12-0000-4000-8000-000000000001')
+    expect(rerunLink('a/b')).toBe('/app/runs/a%2Fb')
+    expect(shortId('3c9a7e12-0000-4000-8000-000000000001')).toBe('3c9a7e12')
   })
 })

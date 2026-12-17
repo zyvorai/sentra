@@ -851,6 +851,10 @@ pub struct CreateSessionRequest {
     /// child still uses its own egress allowlist and credential grants.
     #[serde(default)]
     pub parent_session_id: Option<Uuid>,
+    /// Marks this as a new run started from a finished one ("Run again"). Not a fork and not delegation: the new run
+    /// starts cold. The runtime checks that the run exists, is finished and belongs to the same agent.
+    #[serde(default)]
+    pub rerun_of: Option<Uuid>,
     /// The user this session runs for. Required when the agent's home volume is
     /// per user. The caller (an operator-authenticated API client) asserts it.
     #[serde(default)]
@@ -946,6 +950,9 @@ pub struct SessionRecord {
     /// `parent_session_id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forked_from: Option<ForkedFrom>,
+    /// The finished run this one was started from with "Run again" (see `CreateSessionRequest::rerun_of`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rerun_of: Option<Uuid>,
     #[serde(default)]
     pub user_id: Option<String>,
     /// Untrusted hosts this session has read from. Non-empty means tainted; see
@@ -1019,6 +1026,8 @@ pub struct SessionView {
     pub parent_session_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub forked_from: Option<ForkedFrom>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rerun_of: Option<Uuid>,
     pub user_id: Option<String>,
     pub tainted_by: Vec<String>,
     pub confidential: Option<ConfidentialStatus>,
@@ -1050,6 +1059,7 @@ impl From<SessionRecord> for SessionView {
             error: v.error,
             parent_session_id: v.parent_session_id,
             forked_from: v.forked_from,
+            rerun_of: v.rerun_of,
             user_id: v.user_id,
             tainted_by: v.tainted_by,
             confidential: v.confidential,

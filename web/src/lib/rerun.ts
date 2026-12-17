@@ -33,3 +33,13 @@ export function versionNote(runVersion: string, liveVersion: string | null): str
     ? 'The agent has not changed since this run.'
     : 'The agent has been updated since this run, so the new run uses the newer version.'
 }
+
+/** Where the run that a "Run again" started from lives. */
+export function rerunLink(id: string) {
+  return '/app/runs/' + encodeURIComponent(id)
+}
+
+/** The first group of a run id, enough to tell runs apart in a sentence. */
+export function shortId(id: string) {
+  return id.slice(0, 8)
+}

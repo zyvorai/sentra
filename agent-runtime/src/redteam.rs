@@ -342,6 +342,7 @@ async fn attack(
             request_id: Some(crate::evals::attempt_request_id(&base, attempt)),
             start_policy: Default::default(),
             parent_session_id: None,
+            rerun_of: None,
             user_id: None,
         };
         let id = match app::create_session_for(state.clone(), req, Some(agent.clone()), true).await

@@ -234,6 +234,7 @@ pub(crate) async fn start_planning(
         request_id: Some(format!("goal-plan:{}:{}", goal.id, Uuid::new_v4())),
         start_policy: Default::default(),
         parent_session_id: None,
+        rerun_of: None,
         user_id: goal.user_id.clone(),
     };
     let (_, Json(view)) = app::create_session(State(state.clone()), Json(req)).await?;

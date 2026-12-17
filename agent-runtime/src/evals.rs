@@ -425,6 +425,7 @@ async fn run_case(
             request_id: Some(attempt_request_id(&base, attempt)),
             start_policy: Default::default(),
             parent_session_id: None,
+            rerun_of: None,
             user_id: None,
         };
         let id = match app::create_session(State(state.clone()), Json(req)).await {

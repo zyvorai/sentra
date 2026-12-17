@@ -303,6 +303,7 @@ async fn send(state: &Arc<AppState>, agent: &str, params: &Value) -> Result<Valu
         request_id: Some(format!("a2a-{message_id}")),
         start_policy: Default::default(),
         parent_session_id: None,
+        rerun_of: None,
         user_id: None,
     };
     match create_session(State(state.clone()), Json(req)).await {

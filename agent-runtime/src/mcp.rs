@@ -292,6 +292,7 @@ async fn chat(state: &Arc<AppState>, args: &Value) -> Result<Value, (i32, String
             request_id: None,
             start_policy: Default::default(),
             parent_session_id: None,
+            rerun_of: None,
             user_id: None,
         }),
     )

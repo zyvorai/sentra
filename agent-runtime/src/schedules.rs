@@ -290,6 +290,7 @@ async fn admit(
         request_id: Some(request_id),
         start_policy: Default::default(),
         parent_session_id,
+        rerun_of: None,
         user_id,
     };
     match app::create_session(State(state.clone()), Json(req)).await {

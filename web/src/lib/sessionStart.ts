@@ -32,6 +32,7 @@ export function sessionBody(
   options: Options,
   admin: boolean,
   input?: unknown,
+  rerunOf?: string,
 ): SessionRequest {
   const error = optionProblem(agent, options, admin)
   if (error) throw Error(error)
@@ -39,6 +40,7 @@ export function sessionBody(
     agent: agent.name,
     start_policy: options.policy,
     ...(input !== undefined ? { input } : {}),
+    ...(rerunOf ? { rerun_of: rerunOf } : {}),
     ...(options.ttl.trim() ? { ttl_seconds: Number(options.ttl) } : {}),
     ...(admin && options.user.trim() ? { user_id: options.user.trim() } : {}),
   }
