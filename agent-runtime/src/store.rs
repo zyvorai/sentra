@@ -736,6 +736,19 @@ impl Store {
         Ok(purged)
     }
 
+    /// Removes one session from disk and memory: its record (`session.json`) and its event log. The audit journal is not touched.
+    /// `Ok(false)` when there was no such session. The caller checks that the session has ended and that its sandbox is released.
+    pub async fn purge_session(&self, id: Uuid) -> Result<bool> {
+        let dir = self.root.join("sessions").join(id.to_string());
+        let known = self.sessions.write().await.remove(&id).is_some();
+        match fs::remove_dir_all(&dir).await {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        Ok(known)
+    }
+
     pub async fn events_after(&self, id: Uuid, after: u64) -> Result<Vec<SessionEvent>> {
         let path = self
             .root
