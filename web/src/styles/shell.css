@@ -694,6 +694,41 @@
   min-height: 2px;
 }
 
+/* Run list reliability dots */
+.sn-dots {
+  display: block;
+  margin-top: 0.25rem;
+}
+.sn-dots-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.sn-dot-mark {
+  width: 0.625rem;
+  height: 0.625rem;
+  box-sizing: border-box;
+  border-radius: 999px;
+}
+.sn-dot-mark-ok {
+  background: var(--zf-success);
+}
+.sn-dot-mark-failed {
+  background: transparent;
+  border: 2px solid var(--zf-danger);
+}
+.sn-dot-mark-live {
+  background: transparent;
+  border: 1.5px solid var(--zf-link);
+  opacity: 0.8;
+}
+.sn-dot-mark-stopped {
+  width: 0.625rem;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--zf-muted);
+}
+
 /* Overview charts */
 .sn-bars {
   display: grid;

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { AgentRecord, ApprovalItem, SessionView } from '../api/agents'
-import { ago, approvalAges, outcomesOf, pulseOf, runsPerDay, summarizeAgents } from './agentOverview'
+import { agentHistories, ago, approvalAges, outcomesOf, pulseOf, runsPerDay, summarizeAgents } from './agentOverview'
 
 const NOW = Date.parse('2026-03-02T12:00:00Z')
 const iso = (minsAgo: number) => new Date(NOW - minsAgo * 60000).toISOString()
@@ -132,5 +132,19 @@ describe('approvalAges', () => {
       aging: 2,
       overdue: 2,
     })
+  })
+})
+
+describe('agentHistories', () => {
+  it('keeps each agent\'s latest runs oldest first and counts the outcomes', () => {
+    const mk = (id: string, agent: string, status: string, minsAgo: number): SessionView => ({ ...session(id, status, minsAgo), agent })
+    const h = agentHistories(
+      [mk('1', 'a', 'completed', 50), mk('2', 'a', 'failed', 40), mk('3', 'a', 'cancelled', 30), mk('4', 'a', 'running', 20), mk('5', 'b', 'completed', 10), mk('6', 'a', 'expired', 5)],
+      4,
+    )
+    // a has 5 runs; the latest 4, oldest first, are 2, 3, 4, 6
+    expect(h.get('a')).toEqual({ dots: ['failed', 'stopped', 'live', 'failed'], completed: 0, failed: 2 })
+    expect(h.get('b')).toEqual({ dots: ['ok'], completed: 1, failed: 0 })
+    expect(h.get('nobody')).toBeUndefined()
   })
 })
