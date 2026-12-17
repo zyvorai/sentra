@@ -720,6 +720,11 @@ pub fn public_router(state: Arc<AppState>) -> Router {
 
     Router::new()
         .route("/healthz", get(|| async { Json(json!({"ok": true})) }))
+        .route(
+            "/.well-known/openid-configuration",
+            get(crate::identity::openid_configuration),
+        )
+        .route("/.well-known/jwks.json", get(crate::identity::jwks))
         .route("/v1/hooks/{id}", post(crate::schedules::webhook_ingress))
         .route(
             "/v1/chatops/slack/interact",
@@ -7425,6 +7430,77 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn es256_federation_tokens_need_an_issuer_and_check_against_the_published_keys() {
+        use crate::identity::{issue_token, jwks, openid_configuration, TokenRequest};
+        let fake = FakeFlux::default();
+        let url = start_fake_flux(fake.clone()).await;
+        let mut state = crate::goals::tests::test_state_with_fluxvm(&url).await;
+        let session = session_with_manifest(&state, json!({})).await;
+        let name = session.agent.clone();
+        let es256 = |aud: &str| {
+            Json(TokenRequest {
+                audience: aud.into(),
+                ttl_seconds: Some(60),
+                alg: Some("ES256".into()),
+            })
+        };
+        // Off: no recording key, then a key but no issuer. Both documents are 404 and ES256 is refused.
+        Arc::get_mut(&mut state).unwrap().config.recording_key = Some([5u8; 32]);
+        assert_eq!(
+            openid_configuration(State(state.clone()))
+                .await
+                .unwrap_err()
+                .status,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            jwks(State(state.clone())).await.unwrap_err().status,
+            StatusCode::NOT_FOUND
+        );
+        let no_issuer = issue_token(State(state.clone()), Path(name.clone()), es256("sts")).await;
+        assert_eq!(no_issuer.unwrap_err().status, StatusCode::BAD_REQUEST);
+        // An unknown algorithm is refused.
+        let bad = issue_token(
+            State(state.clone()),
+            Path(name.clone()),
+            Json(TokenRequest {
+                audience: "sts".into(),
+                ttl_seconds: None,
+                alg: Some("none".into()),
+            }),
+        )
+        .await;
+        assert_eq!(bad.unwrap_err().status, StatusCode::BAD_REQUEST);
+
+        let issuer = "https://sentra.example.com";
+        Arc::get_mut(&mut state).unwrap().config.identity_issuer = Some(issuer.into());
+        let Json(doc) = openid_configuration(State(state.clone())).await.unwrap();
+        assert_eq!(doc["issuer"], issuer);
+        assert_eq!(doc["jwks_uri"], format!("{issuer}/.well-known/jwks.json"));
+        let Json(out) = issue_token(State(state.clone()), Path(name.clone()), es256("sts"))
+            .await
+            .unwrap();
+        assert_eq!(out["alg"], "ES256");
+        let Json(keys) = jwks(State(state.clone())).await.unwrap();
+        assert!(!keys["keys"].as_array().unwrap().is_empty());
+        let claims = crate::identity::verify_es256(
+            out["token"].as_str().unwrap(),
+            &keys,
+            issuer,
+            "sts",
+            Utc::now().timestamp(),
+        )
+        .unwrap();
+        assert_eq!(claims["agent"], name);
+        // The key set holds public keys only.
+        assert!(keys["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|k| k.get("d").is_none()));
+    }
+
+    #[tokio::test]
     async fn an_agent_identity_token_needs_the_key_a_sane_request_and_a_running_agent() {
         use crate::identity::{identity_key, issue_token, TokenRequest};
         let fake = FakeFlux::default();
@@ -7435,6 +7511,7 @@ pub(crate) mod tests {
             Json(TokenRequest {
                 audience: aud.into(),
                 ttl_seconds: ttl,
+                alg: None,
             })
         };
         let name = session.agent.clone();
