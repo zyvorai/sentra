@@ -315,6 +315,7 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         // AG-UI: a chat client's run becomes a Keep session (see agui.rs). It cannot approve or deny anything.
         .route("/v1/agui", post(crate::agui::agui_run))
         .route("/v1/sessions/{id}", get(get_session).delete(delete_session))
+        .route("/v1/sessions/{id}/purge", post(purge_session))
         .route("/v1/sessions/{id}/steer", post(steer_session))
         .route("/v1/sessions/{id}/cancel", post(cancel_session))
         .route("/v1/sessions/{id}/untaint", post(untaint_session))
@@ -2707,6 +2708,48 @@ async fn delete_session(
             }
             s.sandbox_released = true;
         })
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /v1/sessions/{id}/purge` (operator): erases an ended session's record and event log from the runtime. Refused (409)
+/// while the session is still live or its sandbox has not been released: delete it first (`DELETE /v1/sessions/{id}`).
+/// The audit journal keeps its rows for the session and gains a `session.purged` row with the agent, status and time, so
+/// the erasure itself stays on record. Approvals, feedback and receipts that name the session are not changed.
+async fn purge_session(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    let lock = state.session_lock(id);
+    let _guard = lock.lock().await;
+    let session = require_session(&state, id).await?;
+    if !session.status.is_terminal() {
+        return Err(ApiError::conflict(
+            "only an ended session can be purged; cancel it first",
+        ));
+    }
+    if !session.sandbox_released {
+        return Err(ApiError::conflict(
+            "the session's sandbox is not released yet; delete the session first (DELETE /v1/sessions/{id})",
+        ));
+    }
+    // Journal first: a purge that cannot be recorded does not happen.
+    state
+        .store
+        .audit
+        .append(
+            Some(id),
+            AuditPhase::Performed,
+            "session.purged",
+            Some(session.agent.clone()),
+            json!({"agent": session.agent, "status": session.status, "ended_at": session.updated_at}),
+        )
+        .await
+        .map_err(ApiError::internal)?;
+    state
+        .store
+        .purge_session(id)
         .await
         .map_err(ApiError::internal)?;
     Ok(StatusCode::NO_CONTENT)
@@ -8267,5 +8310,61 @@ pub(crate) mod tests {
             .unwrap_err();
         assert_eq!(err.status, StatusCode::CONFLICT);
         assert_eq!(calls().iter().filter(|c| *c == "apply").count(), applies);
+    }
+
+    #[tokio::test]
+    async fn purge_erases_an_ended_released_session_and_journals_it() {
+        let state = crate::goals::tests::test_state().await;
+        let mut s: SessionRecord = serde_json::from_value(json!({
+            "id": Uuid::new_v4(), "agent": "billing", "agent_version": "v1",
+            "sandbox_id": Uuid::new_v4(), "status": "running",
+            "input": {"prompt": "x"},
+            "created_at": chrono::Utc::now(), "updated_at": chrono::Utc::now(),
+            "last_event_seq": 0, "guest_event_cursor": 0, "capability_token": "x"
+        }))
+        .unwrap();
+        let id = s.id;
+        state.store.save_session(s.clone()).await.unwrap();
+        state
+            .store
+            .append_event(id, "session.log", json!({"line": "x"}))
+            .await
+            .unwrap();
+        let dir = state.config.state_dir.join("sessions").join(id.to_string());
+        // Live: refused.
+        let err = purge_session(State(state.clone()), Path(id))
+            .await
+            .unwrap_err();
+        assert_eq!(err.status, StatusCode::CONFLICT);
+        // Ended but the sandbox is still held: refused.
+        s.status = SessionStatus::Completed;
+        s.sandbox_released = false;
+        state.store.save_session(s.clone()).await.unwrap();
+        let err = purge_session(State(state.clone()), Path(id))
+            .await
+            .unwrap_err();
+        assert_eq!(err.status, StatusCode::CONFLICT);
+        assert!(dir.exists() && state.store.get_session(id).await.is_some());
+        // Ended and released: gone from memory and disk, and journaled without text.
+        state
+            .store
+            .update_session(id, |s| s.sandbox_released = true)
+            .await
+            .unwrap();
+        let ok = purge_session(State(state.clone()), Path(id)).await.unwrap();
+        assert_eq!(ok, StatusCode::NO_CONTENT);
+        assert!(state.store.get_session(id).await.is_none());
+        assert!(!dir.exists(), "the session directory is removed");
+        let rows = state.store.audit.list(Some(id), 10).await.unwrap();
+        let row = rows
+            .iter()
+            .find(|r| r.action == "session.purged")
+            .expect("journaled");
+        assert!(!serde_json::to_string(row).unwrap().contains("\"prompt\""));
+        // Gone now: a second purge is a 404.
+        let err = purge_session(State(state.clone()), Path(id))
+            .await
+            .unwrap_err();
+        assert_eq!(err.status, StatusCode::NOT_FOUND);
     }
 }

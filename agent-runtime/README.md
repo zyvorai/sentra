@@ -573,7 +573,8 @@ POST   /v1/agents/{name}/warm-pool   # trigger one reconcile pass
 POST   /v1/sessions
 GET    /v1/sessions
 GET    /v1/sessions/{id}
-DELETE /v1/sessions/{id}
+DELETE /v1/sessions/{id}              # releases the sandbox; the record stays
+POST   /v1/sessions/{id}/purge        # operator: erases an ended, released session's record and events
 POST   /v1/sessions/{id}/steer
 POST   /v1/sessions/{id}/cancel
 POST   /v1/sessions/{id}/hibernate

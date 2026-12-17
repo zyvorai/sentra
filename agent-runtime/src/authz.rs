@@ -210,6 +210,8 @@ pub fn user_route(method: &Method, path: &str) -> UserRoute {
         ["v1", "sessions", _, "changesets", ..] => UserRoute::Denied,
         // Turning a run into a regression case changes what evals measure: an operator action.
         ["v1", "sessions", _, "save-as-eval"] => UserRoute::Denied,
+        // Erasing a session's record and event log is an operator action.
+        ["v1", "sessions", _, "purge"] => UserRoute::Denied,
         // A fork copies the cell's memory, secrets and open connections into a second running cell: an operator action.
         ["v1", "sessions", _, "fork"] => UserRoute::Denied,
         // An ephemeral agent is a new agent with its own budget, carved from the session's: an operator action.
@@ -558,6 +560,11 @@ mod tests {
             (
                 Method::POST,
                 format!("/v1/sessions/{sid}/fork"),
+                UserRoute::Denied,
+            ),
+            (
+                Method::POST,
+                format!("/v1/sessions/{sid}/purge"),
                 UserRoute::Denied,
             ),
             (
