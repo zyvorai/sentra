@@ -27,6 +27,12 @@ const SESSIONS = [
   { id: '3c9a7e12-0d44-4b8e-8f3a-6a1c2d9e7f02', agent: 'csv-clean', status: 'completed', user_id: 'ravi' },
   { id: '4d8b6f23-1e55-4c9f-9a4b-7b2d3eaf8003', agent: 'contract-clauses', status: 'failed', user_id: 'ravi', error: 'model budget reached for this run' },
   { id: '5e7c5a34-2f66-4daa-8b5c-8c3e4fb09004', agent: 'log-triage', status: 'cancelled', user_id: 'asha' },
+  // older runs of one agent, so the run list has a history to show
+  { id: '6f6d4b45-3a77-4ebb-9c6d-9d4f5ac1a005', agent: 'pdf-brief', status: 'completed', user_id: 'asha' },
+  { id: '7a5e3c56-4b88-4fcc-8d7e-ae5a6bd2b006', agent: 'pdf-brief', status: 'failed', user_id: 'asha', error: 'model budget reached for this run' },
+  { id: '8b4f2d67-5c99-40dd-9e8f-bf6b7ce3c007', agent: 'pdf-brief', status: 'completed', user_id: 'ravi' },
+  { id: '9c3a1e78-6daa-41ee-8f90-c07c8df4d008', agent: 'pdf-brief', status: 'cancelled', user_id: 'asha' },
+  { id: 'ad2b0f89-7ebb-42ff-90a1-d18d9e05e009', agent: 'pdf-brief', status: 'completed', user_id: 'asha' },
 ].map((s, i) => ({
   agent_version: '15ab785375eb',
   sandbox_id: `cb8190a9-86c2-4f43-88b3-07dec431bf3${i}`,

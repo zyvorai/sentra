@@ -7,11 +7,12 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import RunFamilies from './RunFamilies'
 import { Search } from 'lucide-react'
 import { listSessions, type SessionView } from '../api/agents'
-import { ago } from '../lib/agentOverview'
+import { ago, agentHistories } from '../lib/agentOverview'
 import { filterRuns, formatDuration, runDurationMs, type RunStatusFilter } from '../lib/runTrace'
 import { formatUserError } from '../utils/apiError'
 import { Notice, Pill, Segmented, type PillTone } from '../components/ui'
 import { displayStatus } from '../lib/runStatus'
+import { OutcomeDots } from '../components/OutcomeDots'
 
 const STATUSES: { value: RunStatusFilter; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -71,6 +72,7 @@ export default function Runs() {
   const toggle = (id: string) =>
     setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(-2)))
 
+  const histories = useMemo(() => agentHistories(sessions), [sessions])
   const agents = useMemo(() => [...new Set(sessions.map((s) => s.agent))].sort(), [sessions])
   const rows = useMemo(() => filterRuns(sessions, { status, agent, query }), [sessions, status, agent, query])
 
@@ -170,6 +172,7 @@ export default function Runs() {
                     {s.agent}
                   </Link>
                   <span className="sn-table-sub">v{s.agent_version.slice(0, 8)}</span>
+                  {histories.get(s.agent) ? <OutcomeDots history={histories.get(s.agent)!} /> : null}
                 </td>
                 <td>
                   <Pill tone={tone(s.status)}>{displayStatus(s)}</Pill>

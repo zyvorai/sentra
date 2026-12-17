@@ -149,3 +149,27 @@ export function approvalAges(approvals: ApprovalItem[], now: number = Date.now()
   }
   return out
 }
+
+export type DotOutcome = 'ok' | 'failed' | 'live' | 'stopped'
+
+export interface AgentHistory {
+  /** Oldest first, at most `n` of the agent's latest runs. */
+  dots: DotOutcome[]
+  completed: number
+  failed: number
+}
+
+/** The latest runs of every agent, as outcomes, for a reliability glance next to its name. */
+export function agentHistories(sessions: SessionView[], n = 8): Map<string, AgentHistory> {
+  const by = new Map<string, SessionView[]>()
+  for (const s of sessions) by.set(s.agent, [...(by.get(s.agent) ?? []), s])
+  const out = new Map<string, AgentHistory>()
+  for (const [agent, list] of by) {
+    const latest = list.sort((a, b) => ts(b.created_at) - ts(a.created_at)).slice(0, n).reverse()
+    const dots = latest.map((s): DotOutcome =>
+      s.status === 'completed' ? 'ok' : FAILED.includes(s.status) ? 'failed' : s.status === 'cancelled' ? 'stopped' : 'live',
+    )
+    out.set(agent, { dots, completed: dots.filter((d) => d === 'ok').length, failed: dots.filter((d) => d === 'failed').length })
+  }
+  return out
+}
