@@ -1,0 +1,541 @@
+{
+  "runtime": {
+    "ZYVOR_AGENT_API_TOKEN": {
+      "group": "Required",
+      "description": "Bearer token for the operator API. The runtime refuses to start without it unless ZYVOR_AGENT_ALLOW_NO_AUTH is set. When ZYVOR_AGENT_USER_TOKEN_SECRET is unset, the key that signs user tokens is derived from this token."
+    },
+    "ZYVOR_AGENT_ALLOW_NO_AUTH": {
+      "group": "Security and policy",
+      "description": "Lets the runtime start with no API token, in which case every caller is the operator. Any non-blank value turns it on, including 0; the README writes it as 1. Use it only when something else restricts access, such as a loopback bind."
+    },
+    "ZYVOR_AGENT_LISTEN": {
+      "group": "Networking",
+      "description": "Address of the public operator API."
+    },
+    "ZYVOR_AGENT_EGRESS_LISTEN": {
+      "group": "Networking",
+      "description": "Address of the egress broker, the one port the sandbox can reach. Firewall it so only sandbox networks can connect."
+    },
+    "ZYVOR_AGENT_PROXY_LISTEN": {
+      "group": "Networking",
+      "description": "Address of the HTTPS CONNECT proxy for browsers in the sandbox. The value `off` (any case) disables the proxy."
+    },
+    "ZYVOR_AGENT_PROXY_CONNECT_PORTS": {
+      "group": "Networking",
+      "description": "Comma-separated ports a CONNECT tunnel may target."
+    },
+    "ZYVOR_AGENT_EGRESS_ADVERTISE_HOST": {
+      "group": "Networking",
+      "description": "Host address the sandbox uses to reach the egress broker. When unset the runtime asks FluxVM for the sandbox's default gateway. Set it explicitly when that gateway is not the right address."
+    },
+    "ZYVOR_AGENT_MITM_CA_DIR": {
+      "group": "Security and policy",
+      "description": "Directory holding the TLS interception CA (`ca.pem`, `ca.key`), created on first use. Unset turns TLS interception off."
+    },
+    "ZYVOR_AGENT_EXTRA_CA_FILE": {
+      "group": "Security and policy",
+      "description": "Comma-separated PEM files of extra root certificates the broker trusts for upstream TLS, for private CAs."
+    },
+    "ZYVOR_AGENT_FLUXVM_URL": {
+      "group": "Networking",
+      "description": "Base URL of the FluxVM API that runs the sandboxes."
+    },
+    "ZYVOR_AGENT_FLUXVM_TOKEN": {
+      "group": "Security and policy",
+      "description": "Bearer token sent to the FluxVM API."
+    },
+    "ZYVOR_AGENT_FLUXVM_READ_TIMEOUT_SECS": {
+      "group": "Limits and timing",
+      "description": "Seconds a plain read (GET) to FluxVM may take. Values are clamped to 1 to 600; an unset or unparsable value gives the default.",
+      "default": "30"
+    },
+    "ZYVOR_AGENT_SANDBOX_CREATE_CONCURRENCY": {
+      "group": "Limits and timing",
+      "description": "How many sandboxes may be created at once. Values are clamped to 1 to 64; an unset or unparsable value gives the default. Running sandboxes are not affected.",
+      "default": "4"
+    },
+    "ZYVOR_AGENT_STATE_DIR": {
+      "group": "Storage",
+      "description": "Directory for deployments, sessions and event state."
+    },
+    "ZYVOR_AGENT_SNAPSHOT_DIR": {
+      "group": "Storage",
+      "description": "Directory for FluxVM hibernation snapshots. It cannot be under /home, because FluxVM's unit mounts /home read-only."
+    },
+    "ZYVOR_AGENT_THREAD_RETENTION_DAYS": {
+      "group": "Storage",
+      "description": "Forget conversation threads idle this many days. Unset or 0 keeps them until the user forgets them; the maximum is 3650."
+    },
+    "ZYVOR_AGENT_RECEIPT_RETENTION_DAYS": {
+      "group": "Storage",
+      "description": "Forget action receipts this many days old. Unset or 0 keeps them. A forgotten receipt no longer answers a repeat of its idempotency key, so keep this longer than any agent retries."
+    },
+    "ZYVOR_AGENT_SUGGESTION_RETENTION_DAYS": {
+      "group": "Storage",
+      "description": "Forget suggestions: undecided ones after this many days, decided ones this many days after the decision. Unset or 0 keeps them. A forgotten dismissal can be proposed again."
+    },
+    "ZYVOR_AGENT_MEMORY_PROPOSAL_RETENTION_DAYS": {
+      "group": "Storage",
+      "description": "Drop memory proposals nobody reviewed after this many days. Unset or 0 keeps them."
+    },
+    "ZYVOR_AGENT_EVENT_RETENTION_DAYS": {
+      "group": "Storage",
+      "description": "Delete the event log of sessions that ended this many days ago. Unset or 0 keeps it."
+    },
+    "ZYVOR_AGENT_CREDENTIALS_FILE": {
+      "group": "Model and credentials",
+      "description": "Path to the JSON file of credential descriptors that agents may be granted."
+    },
+    "ZYVOR_AGENT_MODEL_CHAINS_FILE": {
+      "group": "Model and credentials",
+      "description": "Path to the operator-written JSON file of fallback chains for the model step."
+    },
+    "ZYVOR_AGENT_MODEL_PRICES_FILE": {
+      "group": "Model and credentials",
+      "description": "Path to the operator-written JSON file of model prices and per-agent budgets. Without it a model call has no cost figure and cost-based alert rules are skipped."
+    },
+    "ZYVOR_AGENT_MODEL_CACHE_SECS": {
+      "group": "Model and credentials",
+      "description": "Seconds a use-case model reply may be reused for the same user, agent, endpoint and text. Unset or 0 turns the cache off; values above 86400 are capped at 86400."
+    },
+    "ZYVOR_AGENT_SKILL_SCOPES_FILE": {
+      "group": "Security and policy",
+      "description": "Path to a JSON policy naming which skill scopes each agent `skill_scope` may mount."
+    },
+    "FABRIC_AI_API_KEY": {
+      "group": "Model and credentials",
+      "description": "Optional bearer key sent for credentials of kind `fabric` when the inference endpoint requires one. Empty means no Authorization header."
+    },
+    "ZYVOR_AGENT_JUDGE_URL": {
+      "group": "Model and credentials",
+      "description": "OpenAI-compatible base URL of the model that grades `judge` eval checks; `/chat/completions` is appended. Unset means a judge check fails with a reason."
+    },
+    "ZYVOR_AGENT_JUDGE_MODEL": {
+      "group": "Model and credentials",
+      "description": "Model name for the judge. Required when ZYVOR_AGENT_JUDGE_URL is set."
+    },
+    "ZYVOR_AGENT_JUDGE_API_KEY": {
+      "group": "Model and credentials",
+      "description": "Optional bearer token sent to the judge."
+    },
+    "ZYVOR_AGENT_JUDGE_TIMEOUT_SECS": {
+      "group": "Limits and timing",
+      "description": "Seconds one grade may take."
+    },
+    "ZYVOR_AGENT_JUDGE_MAX_CALLS_PER_DAY": {
+      "group": "Limits and timing",
+      "description": "Judge calls allowed in any 24 hours; 0 means no cap. The count is in memory, so a restart resets it."
+    },
+    "ZYVOR_AGENT_JUDGE_TEMPERATURE": {
+      "group": "Model and credentials",
+      "description": "Sampling temperature sent with each grade: a number from 0 to 2, or `omit` to send none. Unset means 0. Use `omit` for models that refuse a fixed temperature.",
+      "default": "0"
+    },
+    "ZYVOR_AGENT_SENTINEL_URL": {
+      "group": "Security and policy",
+      "description": "Base URL of the reviewer model for `egress_mode: \"sentinel\"`; `/chat/completions` is appended. Unset means sentinel agents fall back to asking an operator."
+    },
+    "ZYVOR_AGENT_SENTINEL_MODEL": {
+      "group": "Security and policy",
+      "description": "Model name for the sentinel reviewer. Required when ZYVOR_AGENT_SENTINEL_URL is set."
+    },
+    "ZYVOR_AGENT_SENTINEL_API_KEY": {
+      "group": "Security and policy",
+      "description": "Optional bearer token sent to the sentinel reviewer."
+    },
+    "ZYVOR_AGENT_SENTINEL_TIMEOUT_SECS": {
+      "group": "Limits and timing",
+      "description": "Seconds one sentinel review may take."
+    },
+    "ZYVOR_AGENT_SENTINEL_CAN_ALLOW": {
+      "group": "Security and policy",
+      "description": "Set to 1 to let a sentinel `allow` verdict release a single request. Any other value treats `allow` as `escalate`. It never creates a session grant."
+    },
+    "ZYVOR_AGENT_GUARD_URL": {
+      "group": "Security and policy",
+      "description": "URL (http or https) of an operator-run service that may refuse any brokered request. Unset means no guard."
+    },
+    "ZYVOR_AGENT_GUARD_TOKEN": {
+      "group": "Security and policy",
+      "description": "Optional bearer token for the guard. Startup is refused unless the guard URL is https or a loopback host."
+    },
+    "ZYVOR_AGENT_GUARD_TIMEOUT_SECS": {
+      "group": "Limits and timing",
+      "description": "Seconds the guard may take, from 1 to 60. A value outside that range stops the start."
+    },
+    "ZYVOR_AGENT_CONFINE": {
+      "group": "Security and policy",
+      "description": "Set to 1 to force `confinement: strict` for every agent, whatever its manifest says."
+    },
+    "ZYVOR_AGENT_FORK": {
+      "group": "Optional features",
+      "description": "Set to 1 to turn on `POST /v1/sessions/{id}/fork`. Off by default because FluxVM fork is verified on one host only. It also turns on ZYVOR_AGENT_EGRESS_BIND_SOURCE."
+    },
+    "ZYVOR_AGENT_EGRESS_BIND_SOURCE": {
+      "group": "Security and policy",
+      "description": "Set to 1 to refuse an egress capability presented from any address other than the one FluxVM gave the session's sandbox. Always on when ZYVOR_AGENT_FORK is 1."
+    },
+    "ZYVOR_AGENT_MERION_MODE": {
+      "group": "Security and policy",
+      "description": "Set to 1 for Merion fail-closed mode: policy signers are required, unsigned policy and unsigned deployments are refused, and the security profile defaults to `measured`."
+    },
+    "ZYVOR_AGENT_KEEP_MODE": {
+      "group": "Security and policy",
+      "description": "Reading it logs a warning."
+    },
+    "ZYVOR_AGENT_POLICY_TRUSTED_SIGNERS": {
+      "group": "Security and policy",
+      "description": "Comma-separated hex Ed25519 public keys (32 bytes each) that may sign `merion.policy.yaml` and deployments. Required when Merion mode is on."
+    },
+    "ZYVOR_AGENT_POLICY_REQUIRE_SIGNATURE": {
+      "group": "Security and policy",
+      "description": "`1` or `0`. Ignored when Merion mode is on, where a signature is always required. Otherwise, when unset, a signature is required exactly when trusted signers are configured."
+    },
+    "ZYVOR_AGENT_SECURITY_PROFILE": {
+      "group": "Security and policy",
+      "description": "FluxVM security profile passed to sandbox create. Unset means FluxVM's own default, except in Merion mode where it is `measured`."
+    },
+    "ZYVOR_AGENT_RECOVER_KEY_A": {
+      "group": "Security and policy",
+      "description": "First of two keys needed for dual-key host recovery of a session. Both must be set and presented; confidential profiles never accept recovery."
+    },
+    "ZYVOR_AGENT_RECOVER_KEY_B": {
+      "group": "Security and policy",
+      "description": "Second of the two host-recovery keys. See ZYVOR_AGENT_RECOVER_KEY_A."
+    },
+    "ZYVOR_AGENT_MAX_VCPUS": {
+      "group": "Limits and timing",
+      "description": "Ceiling for a manifest's `resources.vcpus`; a manifest above it is rejected at deploy. Unset means FluxVM's own limits decide."
+    },
+    "ZYVOR_AGENT_MAX_MEMORY_MIB": {
+      "group": "Limits and timing",
+      "description": "Ceiling for a manifest's `resources.memory_mib`; a manifest above it is rejected at deploy. Unset means FluxVM's own limits decide."
+    },
+    "ZYVOR_AGENT_USER_TOKEN_SECRET": {
+      "group": "Security and policy",
+      "description": "Secret that signs user tokens. When unset the signing key is derived from ZYVOR_AGENT_API_TOKEN, so a shard needs no extra setting. Set it to rotate user tokens independently of the operator token."
+    },
+    "ZYVOR_AGENT_REQUIRE_DEVICE_SIGNATURE": {
+      "group": "Security and policy",
+      "description": "Set to 1 to require that every decision made with a user token is signed by an enrolled phone."
+    },
+    "ZYVOR_AGENT_APPROVAL_SIGN_TTL_SECONDS": {
+      "group": "Limits and timing",
+      "description": "Seconds a phone has to sign a decision after the approval opened. Clamped to 60 to 86400.",
+      "default": "3600"
+    },
+    "ZYVOR_AGENT_VAULT_UNWRAP_REQUIRED": {
+      "group": "Security and policy",
+      "description": "Set to 1 to require an `X-Merion-Unwrap-Token` header when a credential is resolved. This is a software gate; the secrets still come from the host environment."
+    },
+    "ZYVOR_AGENT_VAULT_USER_HELD": {
+      "group": "Security and policy",
+      "description": "Set to 1 to label the secret backend `user-held-pending`. This is a label only; the secrets are still host environment material."
+    },
+    "ZYVOR_AGENT_RECORDING_KEY": {
+      "group": "Security and policy",
+      "description": "32-byte Ed25519 seed as 64 hex characters. It signs session recordings, evidence packs and agent identity tokens; those features are off without it. A malformed value stops the start."
+    },
+    "ZYVOR_AGENT_IDENTITY_ISSUER": {
+      "group": "Security and policy",
+      "description": "Public https URL, with no trailing slash, that other services know this runtime by. With a recording key it lets an agent get an ES256 identity token whose `iss` is this URL. Unset leaves only the EdDSA token."
+    },
+    "ZYVOR_AGENT_IDENTITY_KEY_GENERATION": {
+      "group": "Security and policy",
+      "description": "Which ES256 key generation signs new identity tokens. Raise it to rotate."
+    },
+    "ZYVOR_AGENT_IDENTITY_PREVIOUS_GENERATIONS": {
+      "group": "Security and policy",
+      "description": "Comma-separated older key generations still listed in the key set, so tokens issued before a rotation keep checking until they expire."
+    },
+    "ZYVOR_AGENT_EVIDENCE_DIR": {
+      "group": "Optional features",
+      "description": "Directory where scheduled evidence packs are written. Off when unset, and also off without a recording key."
+    },
+    "ZYVOR_AGENT_EVIDENCE_EVERY_HOURS": {
+      "group": "Limits and timing",
+      "description": "Hours between scheduled evidence packs. 0 turns the schedule off."
+    },
+    "ZYVOR_AGENT_EVIDENCE_KEEP_DAYS": {
+      "group": "Limits and timing",
+      "description": "Scheduled evidence packs older than this many days are deleted. 0 keeps them all."
+    },
+    "ZYVOR_AGENT_SYNC_INTERVAL_MS": {
+      "group": "Limits and timing",
+      "description": "Interval of the guest event sync. The loops that use it never run faster than 50 ms or 250 ms."
+    },
+    "ZYVOR_AGENT_GUEST_START_TIMEOUT_SECS": {
+      "group": "Limits and timing",
+      "description": "Seconds to wait for the guest agent of a freshly created sandbox to accept commands before the start fails."
+    },
+    "ZYVOR_AGENT_IDLE_SCAN_INTERVAL_MS": {
+      "group": "Limits and timing",
+      "description": "Interval of the scan that auto-hibernates safe waiting sessions. Not faster than 250 ms."
+    },
+    "ZYVOR_AGENT_EXPIRY_SCAN_INTERVAL_MS": {
+      "group": "Limits and timing",
+      "description": "Interval of the runtime's session time-to-live scan. Not faster than 250 ms."
+    },
+    "ZYVOR_AGENT_WARM_POOL_RECONCILE_INTERVAL_MS": {
+      "group": "Limits and timing",
+      "description": "Interval of the warm-pool health and replenishment pass."
+    },
+    "ZYVOR_AGENT_WARM_POOL_MAX_CREATE_PER_TICK": {
+      "group": "Limits and timing",
+      "description": "Most standby sandboxes created per agent in one warm-pool pass."
+    },
+    "ZYVOR_AGENT_WARM_POOL_CLAIM_STALE_SECS": {
+      "group": "Limits and timing",
+      "description": "Seconds after which an abandoned durable warm-pool claim is cleaned up, for example after a crash."
+    },
+    "ZYVOR_AGENT_GOAL_TICK_MS": {
+      "group": "Limits and timing",
+      "description": "How often the goal worker looks at autorun goals. Not faster than 200 ms."
+    },
+    "ZYVOR_AGENT_GOAL_RETRY_BASE_SECS": {
+      "group": "Limits and timing",
+      "description": "First retry delay of a failed goal step; it doubles each time up to ten minutes."
+    },
+    "ZYVOR_AGENT_PLANNER_AGENT": {
+      "group": "Optional features",
+      "description": "Name of the agent that proposes plans for goals. A request may name another; when this is unset the request must name one."
+    },
+    "ZYVOR_AGENT_USER_MAX_RUNS_PER_DAY": {
+      "group": "Limits and timing",
+      "description": "Most sessions (use-case runs included) one user may start in 24 hours. Unset or 0 means no limit; over it the user gets HTTP 429."
+    },
+    "ZYVOR_AGENT_USER_MAX_ARTIFACTS": {
+      "group": "Limits and timing",
+      "description": "Most artifacts one user may keep. Unset or 0 means no limit; over it the user gets HTTP 429."
+    },
+    "ZYVOR_AGENT_USER_MAX_MODEL_CALLS_PER_DAY": {
+      "group": "Limits and timing",
+      "description": "Most model-step calls one user may make in 24 hours. Unset or 0 means no limit; over it the user gets HTTP 429."
+    },
+    "ZYVOR_AGENT_APPROVAL_WEBHOOK": {
+      "group": "Notifications",
+      "description": "URL that every new approval is POSTed to, signed with `x-zyvor-signature: sha256=<HMAC>`. Also receives run and alert events. Requires ZYVOR_AGENT_APPROVAL_WEBHOOK_SECRET."
+    },
+    "ZYVOR_AGENT_APPROVAL_WEBHOOK_SECRET": {
+      "group": "Notifications",
+      "description": "HMAC secret for the approval webhook. Required when ZYVOR_AGENT_APPROVAL_WEBHOOK is set; the start fails without it."
+    },
+    "ZYVOR_AGENT_APPROVAL_REMINDER_SECONDS": {
+      "group": "Notifications",
+      "description": "Seconds a pending approval waits before one `approval.reminder` event and chat line. Accepts 60 to 604800; any other value leaves reminders off."
+    },
+    "ZYVOR_AGENT_APPROVAL_ESCALATE_SECONDS": {
+      "group": "Notifications",
+      "description": "Seconds before a pending approval is announced to a second approver. Accepts 60 to 604800; any other set value stops the start."
+    },
+    "ZYVOR_AGENT_APPROVAL_AUTO_DENY_SECONDS": {
+      "group": "Notifications",
+      "description": "Seconds before a still-pending broker-held approval of a running session is closed as denied (`decided_by` `policy:auto-deny`). Accepts 60 to 604800 and must be greater than the escalate delay. Nothing is ever auto-approved."
+    },
+    "ZYVOR_AGENT_APPROVAL_ESCALATE_WEBHOOK": {
+      "group": "Notifications",
+      "description": "https URL (http only for loopback) of the second approver's signed `approval.escalated` webhook. Requires ZYVOR_AGENT_APPROVAL_ESCALATE_WEBHOOK_SECRET."
+    },
+    "ZYVOR_AGENT_APPROVAL_ESCALATE_WEBHOOK_SECRET": {
+      "group": "Notifications",
+      "description": "HMAC secret for the escalation webhook. Required when ZYVOR_AGENT_APPROVAL_ESCALATE_WEBHOOK is set."
+    },
+    "ZYVOR_AGENT_ESCALATE_SLACK_WEBHOOK": {
+      "group": "Notifications",
+      "description": "Slack incoming-webhook URL that receives a plain line when an approval is escalated. Never buttons."
+    },
+    "ZYVOR_AGENT_ESCALATE_TEAMS_WEBHOOK": {
+      "group": "Notifications",
+      "description": "Teams webhook URL that receives a plain line when an approval is escalated."
+    },
+    "ZYVOR_AGENT_ESCALATE_TELEGRAM_CHAT_ID": {
+      "group": "Notifications",
+      "description": "Telegram chat id that receives a plain line when an approval is escalated, sent by the same bot as ZYVOR_AGENT_TELEGRAM_BOT_TOKEN."
+    },
+    "ZYVOR_AGENT_RUN_WEBHOOK": {
+      "group": "Notifications",
+      "description": "https URL (http only for loopback) that receives signed run events such as `run.finished`. Needs ZYVOR_AGENT_RUN_WEBHOOK_SECRET. Events are spooled to disk and retried for up to a day."
+    },
+    "ZYVOR_AGENT_RUN_WEBHOOK_SECRET": {
+      "group": "Notifications",
+      "description": "HMAC secret for the run webhook. Without it the run webhook is off."
+    },
+    "ZYVOR_AGENT_PUSH_RELAYS": {
+      "group": "Notifications",
+      "description": "JSON object of push kind to relay URL (https, or http for loopback). A relay run by the vendor turns the signed message into a push on the person's phone."
+    },
+    "ZYVOR_AGENT_PUSH_RELAY_SECRET": {
+      "group": "Notifications",
+      "description": "Secret that signs what push relays receive. When unset the approval webhook secret is used; with neither, no notice is sent."
+    },
+    "ZYVOR_AGENT_PUSH_NOTICE_TEXT": {
+      "group": "Notifications",
+      "description": "Set to 1 to allow the person's own text in push notices."
+    },
+    "ZYVOR_AGENT_CONSOLE_URL": {
+      "group": "Notifications",
+      "description": "Base URL of the console. When set, chat messages about an approval link to `<base>/merion/cockpit#approval-<id>`. Must be https, or http for loopback."
+    },
+    "ZYVOR_AGENT_SLACK_WEBHOOK": {
+      "group": "Notifications",
+      "description": "Slack incoming-webhook URL that receives new approvals."
+    },
+    "ZYVOR_AGENT_SLACK_SIGNING_SECRET": {
+      "group": "Notifications",
+      "description": "Slack app signing secret, used to verify button clicks posted to `/v1/chatops/slack/interact`."
+    },
+    "ZYVOR_AGENT_SLACK_USERS": {
+      "group": "Notifications",
+      "description": "JSON object mapping Slack user ids to Merion user ids, for deciding approvals from Slack."
+    },
+    "ZYVOR_AGENT_TEAMS_WEBHOOK": {
+      "group": "Notifications",
+      "description": "Teams webhook URL that receives new approvals."
+    },
+    "ZYVOR_AGENT_TELEGRAM_BOT_TOKEN": {
+      "group": "Notifications",
+      "description": "Telegram bot token used to send approval messages."
+    },
+    "ZYVOR_AGENT_TELEGRAM_CHAT_ID": {
+      "group": "Notifications",
+      "description": "Telegram chat id that receives new approvals. Digits with an optional leading minus."
+    },
+    "ZYVOR_AGENT_TELEGRAM_USERS": {
+      "group": "Notifications",
+      "description": "JSON object mapping Telegram user ids (as strings) to Merion user ids."
+    },
+    "ZYVOR_AGENT_TELEGRAM_WEBHOOK_SECRET": {
+      "group": "Notifications",
+      "description": "Secret token set with Telegram `setWebhook`; it authenticates calls to `/v1/chatops/telegram/webhook`."
+    },
+    "ZYVOR_AGENT_TELEGRAM_API": {
+      "group": "Notifications",
+      "description": "Base URL of the Telegram Bot API, for a mirror or a test server."
+    },
+    "ZYVOR_AGENT_WHATSAPP_TOKEN": {
+      "group": "Notifications",
+      "description": "WhatsApp Cloud API access token used to send approval messages."
+    },
+    "ZYVOR_AGENT_WHATSAPP_PHONE_ID": {
+      "group": "Notifications",
+      "description": "WhatsApp phone number id the messages are sent from. Digits only."
+    },
+    "ZYVOR_AGENT_WHATSAPP_TO": {
+      "group": "Notifications",
+      "description": "WhatsApp number (digits, no plus) that receives new approvals."
+    },
+    "ZYVOR_AGENT_WHATSAPP_APP_SECRET": {
+      "group": "Notifications",
+      "description": "Meta app secret, used to verify the HMAC on calls to `/v1/chatops/whatsapp/webhook`."
+    },
+    "ZYVOR_AGENT_WHATSAPP_VERIFY_TOKEN": {
+      "group": "Notifications",
+      "description": "Token Meta presents in the one-time handshake when the webhook is registered."
+    },
+    "ZYVOR_AGENT_WHATSAPP_USERS": {
+      "group": "Notifications",
+      "description": "JSON object mapping WhatsApp numbers (digits) to Merion user ids."
+    },
+    "ZYVOR_AGENT_WHATSAPP_API": {
+      "group": "Notifications",
+      "description": "Base URL of the WhatsApp Cloud API, for a mirror or a test server."
+    },
+    "ZYVOR_AGENT_A2A_URL": {
+      "group": "Optional features",
+      "description": "Public base URL of this runtime for A2A. Unset turns the A2A server off. A trailing slash is removed."
+    },
+    "ZYVOR_AGENT_TEMPLATE_FETCH": {
+      "group": "Optional features",
+      "description": "Set to 1 to turn on `POST /v1/templates/deploy` and skill library imports, which download a commit from a public repository. Off by default."
+    },
+    "ZYVOR_AGENT_TEMPLATE_BASE": {
+      "group": "Optional features",
+      "description": "Host that template and skill library archives are fetched from; replace it to use a mirror. Only used when ZYVOR_AGENT_TEMPLATE_FETCH is 1.",
+      "default": "https://codeload.github.com"
+    },
+    "ZYVOR_AGENT_SECOND_OPINION": {
+      "group": "Optional features",
+      "description": "Set to 1 to ask the judge model for advice on each new approval. Advice only; it never approves or denies. Needs a judge (ZYVOR_AGENT_JUDGE_URL) and counts against its daily cap."
+    },
+    "ZYVOR_AGENT_CHANGESET_POLICY_DRYRUN_FILE": {
+      "group": "Optional features",
+      "description": "Path to a changeset auto-approval policy file. For each changeset the runtime journals whether the policy would have approved it; it never decides anything. The file is read on every call."
+    },
+    "ZYVOR_AGENT_WATCH_ROOT": {
+      "group": "Optional features",
+      "description": "Directory that folder triggers live under. Unset turns folder triggers off."
+    },
+    "ZYVOR_DEMO_TEMPLATE": {
+      "group": "Optional features",
+      "description": "FluxVM template used for built-in demo sessions."
+    },
+    "OTEL_EXPORTER_OTLP_ENDPOINT": {
+      "group": "Optional features",
+      "description": "Base URL for OTLP export of logs and traces. Must be https, or http on loopback; anything else leaves export off. Unset means no export."
+    },
+    "OTEL_EXPORTER_OTLP_PROTOCOL": {
+      "group": "Optional features",
+      "description": "Only `http/json` is supported; any other value turns OTLP export off."
+    },
+    "OTEL_EXPORTER_OTLP_HEADERS": {
+      "group": "Optional features",
+      "description": "Comma-separated `key=value` headers sent with each OTLP export request."
+    },
+    "OTEL_SERVICE_NAME": {
+      "group": "Optional features",
+      "description": "Service name reported in OTLP data."
+    },
+    "ZYVOR_AGENT_OTLP_INCLUDE_SUBJECT": {
+      "group": "Optional features",
+      "description": "Set to 1 to include the subject of each journal row in OTLP data. Off otherwise."
+    },
+    "ZYVOR_AGENT_OTLP_GENAI": {
+      "group": "Optional features",
+      "description": "Send model and MCP tool calls as GenAI spans. On unless set to 0.",
+      "default": "on"
+    },
+    "RUST_LOG": {
+      "group": "Optional features",
+      "description": "Log filter, in the `tracing` env-filter syntax, for example `info` or `sentra_agent_runtime=debug`."
+    }
+  },
+  "sentrad": {
+    "SENTRAD_CONFIG": {
+      "group": "Storage",
+      "description": "Path to the sentrad TOML file, tried before `/etc/sentrad/sentrad.toml`, `configs/sentrad.toml` and `sentrad.toml`. A file that cannot be read is skipped; with none found, built-in defaults apply."
+    },
+    "SENTRAD_LISTEN": {
+      "group": "Networking",
+      "description": "Overrides `daemon.listen`. Without a config file the built-in default is `127.0.0.1:9095`."
+    },
+    "SENTRAD_PUBLIC_URL": {
+      "group": "Networking",
+      "description": "Overrides `daemon.public_url`, the base URL clients use to reach the daemon. Surrounding spaces and a trailing slash are removed; a blank value is ignored. When unset the URL is derived from the listen address and TLS setting."
+    },
+    "SENTRAD_JWT_SECRET": {
+      "group": "Security and policy",
+      "description": "Secret that signs console login tokens. It is used only when `auth.jwt_secret` is absent from the config file. When neither is set the daemon generates a secret and persists it at `/var/lib/sentrad/.jwt_secret`, so tokens survive restarts. Startup fails on a known placeholder or a short secret unless SENTRAD_ALLOW_INSECURE_JWT_SECRET is set."
+    },
+    "SENTRAD_ALLOW_INSECURE_JWT_SECRET": {
+      "group": "Security and policy",
+      "description": "Set to `1` or `true` to allow a placeholder or short JWT secret. Development only; it logs a warning."
+    },
+    "SENTRAD_ADMIN_PASSWORD": {
+      "group": "Security and policy",
+      "description": "Password for the seeded admin account. It is used only when `auth.default_admin_password` is absent from the config file. When neither is set the daemon reuses `/var/lib/sentrad/.admin_password` if it exists, or generates a random password and writes it there."
+    },
+    "SENTRAD_AGENT_RUNTIME_TOKEN": {
+      "group": "Security and policy",
+      "description": "Bearer token the daemon sends to the agent runtime (the value of the runtime's ZYVOR_AGENT_API_TOKEN). Takes precedence over `agent_runtime.token` in the config file."
+    },
+    "SENTRAD_LOG_LEVEL": {
+      "group": "Optional features",
+      "description": "Log filter for the daemon, for example `info` or `debug`. When unset, RUST_LOG is used, then `info`. Noisy transport crates are held at `warn` either way."
+    },
+    "SENTRAD_LIBEXEC_DIR": {
+      "group": "Storage",
+      "description": "Directory the daemon's schedulers look in for their helper scripts. A script that is not installed there is skipped.",
+      "default": "/usr/libexec/sentrad"
+    }
+  }
+}
