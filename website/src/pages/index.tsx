@@ -39,12 +39,28 @@ const QUICK: Quick[] = [
     id: 'source',
     label: 'From source',
     blurb: 'Build, install, start the daemon, and create your first VM. Needs a Linux server with KVM.',
-    code: `git clone https://github.com/zyvorai/sentra.git && cd fabric
-make build && sudo make install
-sudo systemctl enable --now sentrad
+    code: `# Ubuntu / Debian: Node.js 22 first, if \`node -v\` is older
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs
+
+git clone https://github.com/zyvorai/sentra.git && cd sentra
+sudo ./setup.sh        # installs packages and Rust, builds, installs and starts sentrad
+
+# First sign-in: user admin, password from this file
+sudo cat /var/lib/sentrad/.admin_password
+
+# The CLI needs a token
+export SENTRA_TOKEN=$(curl -sk -X POST https://localhost:9095/api/auth/login \\
+  -H 'Content-Type: application/json' \\
+  -d "{\\"username\\":\\"admin\\",\\"password\\":\\"$(sudo cat /var/lib/sentrad/.admin_password)\\"}" | jq -r .token)
+
 sentractl create web-01 --image fedora-41 --cpus 2 --memory 4096 --tenant acme`,
-    expect: 'Console at https://localhost:9095/app',
-    needs: ['Linux with KVM', 'Ports 9095 (API and UI) and 7788 (FluxVM, localhost)'],
+    expect: 'Console at https://localhost:9095/app (self-signed certificate). The daemon listens on 127.0.0.1 only: use an SSH tunnel to reach it from another machine.',
+    needs: [
+      'Linux server with KVM and systemd (Fedora, RHEL, Rocky, AlmaLinux, CentOS, Ubuntu or Debian)',
+      'Node.js 22 or later (setup.sh does not upgrade it; Ubuntu 24.04 ships 18)',
+      'FluxVM on this host (port 7788) to create real VMs; the daemon runs without it',
+      'Ports 9095 (API and UI) and 7788 (FluxVM, localhost)',
+    ],
     href: '/docs/getting-started/Quick-Start',
     cta: 'Getting started',
   },

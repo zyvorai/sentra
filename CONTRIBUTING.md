@@ -7,7 +7,7 @@ Thank you for your interest in contributing to Sentra.
 1. Clone the repository:
 ```bash
 git clone https://github.com/zyvorai/sentra.git
-cd fabric
+cd sentra
 ```
 
 2. Build the backend:
