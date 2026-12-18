@@ -12,8 +12,17 @@
 #
 # Secrets are generated on first install into $SENTRA_HOME/secrets (mode 600) and never printed.
 # The admin password is read once by fabricd on its first start: `cat $SENTRA_HOME/secrets/admin_password`.
-# fabricd's FluxVM driver points at a dead address so it cannot act on a FluxVM on the same host; set
-# fluxvm_url in $SENTRA_HOME/fabricd.toml, and ZYVOR_AGENT_FLUXVM_URL/TOKEN in secrets/runtime.env, to attach one.
+# By default both services point FluxVM at a dead address (127.0.0.1:1) so a test deployment cannot act on a FluxVM
+# that runs on the same host. To attach one, give install these (all optional):
+#   SENTRA_FLUXVM_URL=http://127.0.0.1:7788   sets fluxvm_url in fabricd.toml and ZYVOR_AGENT_FLUXVM_URL in secrets/runtime.env
+#   SENTRA_FLUXVM_TOKEN_FILE=/path/to/token   copied to secrets/fluxvm_token (600), passed as ZYVOR_AGENT_FLUXVM_TOKEN
+# Settings read by `start` (all optional, defaults keep everything on loopback):
+#   SENTRA_EGRESS_HOST=127.0.0.1              address of the egress broker. A sandbox can only reach it on an address its
+#                                             network can route to (for example the bridge address, 10.42.0.1); on loopback
+#                                             a session starts but its model and brokered calls fail.
+#   SENTRA_EGRESS_ADVERTISE_HOST=<address>    address the guest is told to use for the broker (ZYVOR_AGENT_EGRESS_ADVERTISE_HOST)
+#   SENTRA_PROXY_LISTEN=127.0.0.1:18083       the runtime's forward proxy (ZYVOR_AGENT_PROXY_LISTEN, default 0.0.0.0:18083;
+#                                             set it, or `off`, when another runtime on this host already holds that port)
 # Hibernate needs ZYVOR_AGENT_SNAPSHOT_DIR (set it in secrets/runtime.env) to be a root-owned directory outside /home that FluxVM can
 # write, e.g. /var/lib/fluxvm/agent-snapshots; the default $SENTRA_HOME/snap works only for a FluxVM that can write under /home.
 set -euo pipefail
@@ -21,6 +30,7 @@ H="${SENTRA_HOME:-$HOME/sentra-run}"
 FABRICD_PORT="${SENTRA_PORT:-9195}"
 RUNTIME_PORT="${SENTRA_RUNTIME_PORT:-9096}"
 EGRESS_PORT="${SENTRA_EGRESS_PORT:-18082}"
+EGRESS_HOST="${SENTRA_EGRESS_HOST:-127.0.0.1}"
 
 secret() { # file, generator command...
   local f="$H/secrets/$1"; shift
@@ -39,6 +49,13 @@ install_cmd() {
   secret jwt_secret openssl rand -base64 32
   secret admin_password openssl rand -base64 18
   [[ -f "$H/secrets/runtime.env" ]] || { (umask 077; : > "$H/secrets/runtime.env"); }
+  local fluxvm_url="${SENTRA_FLUXVM_URL:-http://127.0.0.1:1}"
+  if [[ -n "${SENTRA_FLUXVM_URL:-}" ]]; then
+    grep -q '^ZYVOR_AGENT_FLUXVM_URL=' "$H/secrets/runtime.env" || echo "ZYVOR_AGENT_FLUXVM_URL=$SENTRA_FLUXVM_URL" >> "$H/secrets/runtime.env"
+  fi
+  if [[ -n "${SENTRA_FLUXVM_TOKEN_FILE:-}" ]]; then
+    (umask 077; cp "$SENTRA_FLUXVM_TOKEN_FILE" "$H/secrets/fluxvm_token"); chmod 600 "$H/secrets/fluxvm_token"
+  fi
   cat > "$H/fabricd.toml" <<TOML
 [daemon]
 listen = "127.0.0.1:$FABRICD_PORT"
@@ -61,8 +78,8 @@ backup_dir = "$H/data/backups"
 bridge = "br0"
 
 [driver]
-# Dead address on purpose: this deployment must not drive the FluxVM that may run on this host.
-fluxvm_url = "http://127.0.0.1:1"
+# Dead address unless SENTRA_FLUXVM_URL was given at install: a test deployment must not drive a FluxVM on this host.
+fluxvm_url = "$fluxvm_url"
 
 [agent_runtime]
 base_url = "http://127.0.0.1:$RUNTIME_PORT"
@@ -81,9 +98,12 @@ start_cmd() {
     ( set -a
       [[ -s "$H/secrets/runtime.env" ]] && . "$H/secrets/runtime.env"
       ZYVOR_AGENT_API_TOKEN="$(cat "$H/secrets/runtime_token")"
-      ZYVOR_AGENT_LISTEN="127.0.0.1:$RUNTIME_PORT" ZYVOR_AGENT_EGRESS_LISTEN="127.0.0.1:$EGRESS_PORT"
+      ZYVOR_AGENT_LISTEN="127.0.0.1:$RUNTIME_PORT" ZYVOR_AGENT_EGRESS_LISTEN="$EGRESS_HOST:$EGRESS_PORT"
       ZYVOR_AGENT_STATE_DIR="$H/state" ZYVOR_AGENT_SNAPSHOT_DIR="${ZYVOR_AGENT_SNAPSHOT_DIR:-$H/snap}"
       ZYVOR_AGENT_FLUXVM_URL="${ZYVOR_AGENT_FLUXVM_URL:-http://127.0.0.1:1}"
+      [[ -n "${SENTRA_EGRESS_ADVERTISE_HOST:-}" ]] && ZYVOR_AGENT_EGRESS_ADVERTISE_HOST="$SENTRA_EGRESS_ADVERTISE_HOST"
+      [[ -n "${SENTRA_PROXY_LISTEN:-}" ]] && ZYVOR_AGENT_PROXY_LISTEN="$SENTRA_PROXY_LISTEN"
+      [[ -s "$H/secrets/fluxvm_token" ]] && ZYVOR_AGENT_FLUXVM_TOKEN="$(cat "$H/secrets/fluxvm_token")"
       set +a
       cd "$H"; setsid nohup "$H/bin/sentra-agent-runtime" >> "$H/logs/runtime.log" 2>&1 &
       echo $! > "$H/run/runtime.pid" )
@@ -98,7 +118,12 @@ start_cmd() {
       cd "$H/backend"; setsid nohup "$H/bin/sentrad" >> "$H/logs/fabricd.log" 2>&1 &
       echo $! > "$H/run/fabricd.pid" )
   fi
-  sleep 2; status_cmd
+  sleep 3; status_cmd
+  local s bad=0
+  for s in runtime fabricd; do
+    running $s || { echo "$s did not stay up: see $H/logs/$( [[ $s == runtime ]] && echo runtime || echo fabricd ).log" >&2; bad=1; }
+  done
+  return $bad
 }
 
 stop_cmd() {
