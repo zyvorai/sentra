@@ -73,7 +73,14 @@ export default function Registry() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="sn-page-title">Registry</h1>
-          {isAdmin && <Link className="auth-link" to="/app/agents/pools">Agent warm pools</Link>}
+          {isAdmin && (
+            <nav className="flex flex-wrap gap-x-4 gap-y-1" aria-label="Agent administration">
+              <Link className="auth-link" to="/app/agents/pools">Agent warm pools</Link>
+              <Link className="auth-link" to="/app/agents/alerts">Alerts</Link>
+              <Link className="auth-link" to="/app/agents/remotes">A2A remotes</Link>
+              <Link className="auth-link" to="/app/agents/email">Email triggers</Link>
+            </nav>
+          )}
           <p className="sn-page-sub">Deployed agents, what each can reach, and how every version has actually performed.</p>
         </div>
         {canDeploy ? (

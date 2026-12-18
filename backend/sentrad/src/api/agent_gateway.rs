@@ -242,6 +242,12 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         (["schedules", id], "DELETE") if is_uuid(id) => {
             Some(rule(format!("/v1/schedules/{id}"), Access::Admin))
         }
+        // Inbound webhooks (email triggers are one kind). Listing, creating and deleting are admin only: creating returns
+        // the signing secret once. The public ingress `/v1/hooks/{id}` is signature-gated and deliberately not a console route.
+        (["webhooks"], "GET" | "POST") => Some(rule("/v1/webhooks".into(), Access::Admin)),
+        (["webhooks", id], "DELETE") if is_uuid(id) => {
+            Some(rule(format!("/v1/webhooks/{id}"), Access::Admin))
+        }
         // Tool servers can carry credentials: admin only, reads included.
         (["tool-servers"], "GET") => Some(rule("/v1/mcp/servers".into(), Access::Admin)),
         (["tool-servers", name], "GET") if valid_skill_name(name) => {
@@ -676,7 +682,10 @@ mod tests {
         assert_eq!(get("agents/reader/canary").unwrap().access, Access::Read);
         for m in [Method::POST, Method::DELETE] {
             let c = classify(&m, "agents/reader/canary").unwrap();
-            assert_eq!((c.access, c.upstream.as_str()), (Access::Admin, "/v1/agents/reader/canary"));
+            assert_eq!(
+                (c.access, c.upstream.as_str()),
+                (Access::Admin, "/v1/agents/reader/canary")
+            );
         }
         assert!(classify(&Method::POST, "agents/../canary").is_none());
         assert!(classify(&Method::PUT, "agents/reader/canary").is_none());
@@ -916,6 +925,27 @@ mod tests {
         assert!(classify(&Method::POST, "alert-rules").is_none());
         assert!(classify(&Method::DELETE, "alerts").is_none());
         assert!(classify(&Method::GET, "alerts/x").is_none());
+    }
+
+    #[test]
+    fn webhooks_are_admin_only_and_the_public_ingress_is_not_reachable() {
+        for (m, path) in [
+            (Method::GET, "webhooks".to_string()),
+            (Method::POST, "webhooks".to_string()),
+            (Method::DELETE, format!("webhooks/{ID}")),
+        ] {
+            let c = classify(&m, &path).unwrap_or_else(|| panic!("{m} {path}"));
+            assert_eq!(c.access, Access::Admin, "{m} {path}");
+            assert_eq!(c.upstream, format!("/v1/{path}"));
+        }
+        assert!(classify(&Method::POST, "hooks/x").is_none());
+        assert!(classify(&Method::POST, &format!("hooks/{ID}")).is_none());
+        assert!(classify(&Method::GET, &format!("webhooks/{ID}")).is_none());
+        assert!(classify(&Method::PUT, &format!("webhooks/{ID}")).is_none());
+        assert!(classify(&Method::PUT, "webhooks").is_none());
+        assert!(classify(&Method::DELETE, "webhooks").is_none());
+        assert!(classify(&Method::DELETE, "webhooks/not-a-uuid").is_none());
+        assert!(classify(&Method::POST, &format!("webhooks/{ID}")).is_none());
     }
 
     #[test]

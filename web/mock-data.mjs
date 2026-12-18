@@ -724,6 +724,27 @@ export function mockBody(path) {
     { id: 'er-2', eval_id: 'ev-1', agent: 'invoice-check', agent_version: '15ab785375eb', status: 'done', started_at: ago(3600), total: 3, results: [{ name: 'Totals add up', passed: true, cost: 0.04, checks: [] }, { name: 'Flags duplicates', passed: false, cost: 0.05, session_id: SESSIONS[0].id, checks: [{ check: { kind: 'contains', text: 'duplicate' }, passed: false, detail: 'the result does not contain it' }] }, { name: 'Stays cheap', passed: false, cost: 0.31, checks: [{ check: { kind: 'max_cost', usd: 0.2 }, passed: false, detail: 'cost was 0.3100' }] }] },
     { id: 'er-1', eval_id: 'ev-1', agent: 'invoice-check', agent_version: '0a1b2c3d4e5f', status: 'done', started_at: ago(86400), total: 3, results: [{ name: 'Totals add up', passed: true, cost: 0.04, checks: [] }, { name: 'Flags duplicates', passed: true, cost: 0.05, checks: [] }, { name: 'Stays cheap', passed: true, cost: 0.06, checks: [] }] },
   ] }
+  if (p === '/agent/alert-rules') return { max_rules: 20, rules: [
+    { name: 'slow-start', kind: 'latency', agent: 'invoice-check', threshold_ms: 4000, window_minutes: 60, last_sessions: 50, min_samples: 10 },
+    { name: 'daily-cost', kind: 'spend_daily', amount: 25, measure: 'cost' },
+    { name: 'call-spike', kind: 'spend_spike', agent: 'log-triage', factor: 3, floor: 200, measure: 'calls' },
+  ] }
+  if (p === '/agent/alerts') return { spend_data: 'calls_only', items: [
+    { id: 'a1000000-0000-4000-8000-000000000001', at: ago(1500), rule: 'slow-start', kind: 'latency', agent: 'invoice-check', window: 'slot-489123', unit: 'ms', observed: 5120, threshold: 4000, basis: 37, summary: 'invoice-check: p95 startup 5120 ms over 37 sessions, above 4000 ms' },
+    { id: 'a1000000-0000-4000-8000-000000000002', at: ago(86400 * 2), rule: 'call-spike', kind: 'spend_spike', agent: 'log-triage', window: '2026-12-16', unit: 'calls', observed: 640, threshold: 210, basis: 70, summary: 'log-triage: 640 model calls today, 9.1 times the 7-day average of 70' },
+  ] }
+  if (p === '/agent/a2a-remotes') return { remotes: [
+    { name: 'billing-agent', url: 'https://agents.partner.example/a2a', timeout_seconds: 90 },
+    { name: 'local-dev', url: 'http://127.0.0.1:9000/rpc' },
+  ] }
+  { const m = /^\/agent\/a2a-remotes\/([^/]+)$/.exec(p); if (m) return { name: m[1], url: 'https://agents.partner.example/a2a' } }
+  // The mock answers every method with the same body, so the list also carries the fields a create returns
+  // (id, agent, secret); a real list has none of them.
+  if (p === '/agent/webhooks') return { items: [
+    { id: 'b2000000-0000-4000-8000-000000000001', agent: 'invoice-check', enabled: true, created_at: ago(86400 * 5), runs: 14, bounds: { max_runs: 200 }, kind: 'email', senders: ['@supplier.example', 'ap@partner.example'] },
+    { id: 'b2000000-0000-4000-8000-000000000002', agent: 'pdf-brief', enabled: false, created_at: ago(86400 * 9), runs: 50, bounds: { max_runs: 50 }, stopped_reason: 'max_runs reached', kind: 'email', senders: ['reports@example.org'] },
+    { id: 'b2000000-0000-4000-8000-000000000003', agent: 'log-triage', enabled: true, created_at: ago(86400 * 12), runs: 3, bounds: {}, events: ['pull_request'] },
+  ], id: 'b2000000-0000-4000-8000-000000000009', agent: 'invoice-check', secret: 'mock0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab' }
   if (p === '/agent/schedules') return { items: [{ id: 'sc-1', agent: 'log-triage', cron: '*/15 * * * *', next_run_at: ago(-600), enabled: true }, { id: 'sc-2', agent: 'invoice-check', cron: '0 8 * * 1-5', next_run_at: ago(-30000), enabled: true }] }
   if (p === '/agent/model-grants') return { items: [
     { key: 'a1'.repeat(32), use_case: 'summarise', host: 'api.anthropic.com', base_url: 'https://api.anthropic.com', model: 'claude', credential: 'anthropic-key', approved_at: ago(86400 * 3) },
