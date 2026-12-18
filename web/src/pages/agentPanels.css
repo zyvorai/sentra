@@ -68,6 +68,13 @@
 .pn-table-wrap .sn-table td,
 .pn-table-wrap .sn-table th {
   min-width: 5rem;
+  vertical-align: top;
+}
+/* A header word is never split mid-word; the wrapper scrolls instead. */
+.pn-table-wrap .sn-table th {
+  min-width: 6.5rem;
+  overflow-wrap: normal;
+  word-break: keep-all;
 }
 .pn-table-wrap caption {
   text-align: left;
