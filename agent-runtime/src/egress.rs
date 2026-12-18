@@ -39,6 +39,10 @@ pub fn broker_router(state: Arc<AppState>) -> axum::Router {
             "/v1/mcp/{server}",
             axum::routing::post(crate::mcp_gateway::relay),
         )
+        .route(
+            "/v1/a2a-remote/{remote}",
+            axum::routing::post(crate::a2a_client::call),
+        )
         .with_state(state)
 }
 

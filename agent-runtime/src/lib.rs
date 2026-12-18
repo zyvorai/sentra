@@ -18,6 +18,7 @@ macro_rules! fs_checked {
 }
 
 pub mod a2a;
+pub mod a2a_client;
 pub mod advisor;
 pub mod agui;
 pub mod alerts;

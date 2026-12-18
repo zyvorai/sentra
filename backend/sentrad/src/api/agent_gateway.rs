@@ -279,6 +279,12 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         (["a2a", name], "POST") if is_agent_name(name) => {
             Some(rule(format!("/v1/a2a/{name}"), Access::Admin))
         }
+        // External A2A agents sessions may call (through the egress broker): the registry is admin only,
+        // reads included. Calling one is a sandbox-side request on the broker port, never a console route.
+        (["a2a-remotes"], "GET") => Some(rule("/v1/a2a-remotes".into(), Access::Admin)),
+        (["a2a-remotes", name], "GET" | "PUT" | "DELETE") if valid_skill_name(name) => {
+            Some(rule(format!("/v1/a2a-remotes/{name}"), Access::Admin))
+        }
         // A token makes the agent speak for itself to others: minting is admin. The public key is for checking.
         (["agents", name, "identity-token"], "POST") if is_agent_name(name) => Some(rule(
             format!("/v1/agents/{name}/identity-token"),
@@ -698,6 +704,21 @@ mod tests {
         assert_eq!(rpc.upstream, "/v1/a2a/code-fixer");
         assert!(get("a2a/code-fixer").is_none());
         assert!(classify(&Method::POST, "a2a/Bad Name").is_none());
+        // The remote registry is admin only (reads too); there is no console route that makes a call.
+        for (m, path) in [
+            (Method::GET, "a2a-remotes"),
+            (Method::GET, "a2a-remotes/peer"),
+            (Method::PUT, "a2a-remotes/peer"),
+            (Method::DELETE, "a2a-remotes/peer"),
+        ] {
+            let r = classify(&m, path).unwrap();
+            assert_eq!(r.access, Access::Admin, "{m} {path}");
+            assert_eq!(r.upstream, format!("/v1/{path}"));
+        }
+        assert!(classify(&Method::POST, "a2a-remotes").is_none());
+        assert!(classify(&Method::POST, "a2a-remotes/peer").is_none());
+        assert!(classify(&Method::POST, "a2a-remote/peer").is_none());
+        assert!(classify(&Method::GET, "a2a-remotes/.hidden").is_none());
         let tok = classify(&Method::POST, "agents/code-fixer/identity-token").unwrap();
         assert_eq!(tok.access, Access::Admin);
         assert_eq!(tok.upstream, "/v1/agents/code-fixer/identity-token");

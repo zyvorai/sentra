@@ -29,7 +29,7 @@ build, and the decisions only you can make, with my recommendation for each. Not
 | [Run webhooks](run-webhooks.md) | Can a run's end reach another system as a signed event that carries no content? |
 | [Agent identity](agent-identity.md) | Can an agent prove which agent and version it is to another service, with a token that expires in minutes? |
 | [Agent identity federation](agent-identity-federation.md) | How do I make AWS, Entra or Google trust an agent's token, and rotate the signing key without breaking tokens already issued? |
-| [A2A server](a2a.md) | Can other agents and tools call a Sentra agent over the A2A protocol, with the same approvals and audit as any session? |
+| [A2A server and client](a2a.md) | Can other agents and tools call a Sentra agent over the A2A protocol, and can a session call an external A2A agent, with the same approvals and audit as any session? |
 | [Security tests](redteam.md) | Can an agent version be attacked with a bundled set of prompt-injection and exfiltration attempts, on shadow sessions that cannot write, and the result be scored and alerted on? |
 | [UX pass](ux-pass.md) | What shared motion, focus and heading rules do the console and the site follow? |
 | [UX plan](ux-plan.md) | What comes after the shared pass to make the console and site feel like apple.com, in order, and how we will know? |

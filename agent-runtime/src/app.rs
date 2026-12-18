@@ -602,6 +602,13 @@ pub fn public_router(state: Arc<AppState>) -> Router {
                 .put(crate::mcp_gateway::put_server)
                 .delete(crate::mcp_gateway::delete_server),
         )
+        .route("/v1/a2a-remotes", get(crate::a2a_client::list_remotes))
+        .route(
+            "/v1/a2a-remotes/{name}",
+            get(crate::a2a_client::get_remote)
+                .put(crate::a2a_client::put_remote)
+                .delete(crate::a2a_client::delete_remote),
+        )
         .route("/v1/usage", get(usage_route))
         .route("/v1/inbox", get(inbox))
         .route("/v1/receipts", get(crate::receipts::list_receipts))

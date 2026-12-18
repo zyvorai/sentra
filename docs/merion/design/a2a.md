@@ -1,6 +1,6 @@
-# A2A server
+# A2A server and client
 
-An agent can be called by other agents and tools over the [A2A](https://a2a-protocol.org) protocol. This is the server side; the client side (an agent calling another through the egress broker, carrying its [identity token](agent-identity.md)) is not built yet.
+An agent can be called by other agents and tools over the [A2A](https://a2a-protocol.org) protocol. This page describes the server side first; the client side (a session calling an external A2A agent through the egress broker) is the last section.
 
 **Off by default.** Set `ZYVOR_AGENT_A2A_URL` to this runtime's public base URL (no trailing slash needed). Without it, the card is 404 and the endpoint answers a JSON-RPC error.
 
@@ -29,5 +29,17 @@ A task is visible only through the agent it was started on, and only if it was s
 
 - Streaming (`message/stream`), push notifications, `tasks/resubscribe`, `message/send` carrying an answer to an `input-required` task (the wait is for a person in Sentra), file parts and more than one data part (a file part is refused with `-32005`).
 - Per-user ownership of tasks: all callers share the admin gate.
-- A client helper: an agent calls another over A2A with ordinary brokered HTTP to `/v1/a2a/{name}` (egress allowlist, approvals and audit apply as for any request). List the peer's host in `identity_hosts` and the broker adds the caller's identity token ([agent-identity.md](agent-identity.md)). The runtime does not run the call or parse the card for the agent.
+- Fetching or checking a remote's agent card, streaming and push from a remote (see the client section).
 - The only end-to-end check so far is unit tests: no real FluxVM session was started over A2A.
+
+## Client: calling an external A2A agent
+
+An admin registers a remote: `PUT /v1/a2a-remotes/{name}` with `{"url": "https://agent.example/a2a", "timeout_seconds": 60}` (name `a-z0-9-`; `url` is the JSON-RPC endpoint from the remote's card, `https`, or `http` to a loopback address; `timeout_seconds` 1 to 600, default 120). There is no credential field. `GET /v1/a2a-remotes[/{name}]` and `DELETE` complete the registry; the gateway allows all of it to admins only.
+
+A session calls it on the broker port, with its usual `x-zyvor-session-id` and `x-zyvor-egress-capability` headers: `POST /v1/a2a-remote/{name}` with `{"message": "...", "context_id": "..."}` (sends `message/send`) or `{"task_id": "..."}` (sends `tasks/get`). The reply is `{remote, status, text, result, error}`: `result` and `error` are the remote's JSON-RPC members, `text` the text of its artifacts, status message or message parts. An HTTP error, a redirect, a reply over 1 MiB, a non-JSON-RPC body or a timeout is an error here (502 or 504), not a result.
+
+The request is handed to the ordinary egress broker, so a registry entry is necessary, not sufficient: the remote's host must be in the agent's `egress_allow_hosts` (or approved, per its egress mode), and DLP, the guard, guardrails, taint, `sequence.max_tool_calls` and the loop breaker apply as for any brokered request. The broker never follows redirects, refuses private and loopback addresses unless the agent has `allow_private_networks`, and sends nothing of the session or the vault. If the remote's host is in `identity_hosts`, the broker adds the agent's identity token as for any brokered request.
+
+Each call is journaled as `a2a.call` (subject: the remote) with `host`, `method`, `status`, `request_bytes` and `response_bytes`; never the message or the reply. Registry changes are `a2a.remote.set` and `a2a.remote.removed`.
+
+Not built: fetching or validating the remote's card, streaming, push notifications, answering a remote's `input-required`, file parts, a console page. Checked only by unit tests against an in-process A2A server.
