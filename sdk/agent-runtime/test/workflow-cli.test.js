@@ -234,3 +234,24 @@ test("reconcile recovers a lost admission without repeating the POST or reading 
   assert.equal(JSON.parse(done.stdout).applied, false);
   assert.equal(requests.length, count);
 });
+
+test("retry previews and prepares fresh work without session calls", async t => {
+  const { cwd, run, requests } = await setup(t, "failed");
+  await writeFile(join(cwd, "gate.json"), JSON.stringify({ maxActive: 1 }));
+  const args = ["plan.json", "original.json", "--policy", "gate.json"];
+  assert.equal((await run("run", ...args)).code, 2);
+  const count = requests.length;
+  const preview = await run("retry", ...args, "--step", "a");
+  assert.equal(preview.code, 0, preview.stderr);
+  assert.equal(JSON.parse(preview.stdout).sessions, 2);
+  assert.doesNotMatch(preview.stdout, /sensitive|local-fixture/);
+  const saved = await run("retry", ...args, "--out", "next.json", "--step", "a");
+  assert.equal(saved.code, 0, saved.stderr);
+  assert.equal(requests.length, count);
+  assert.equal((await run("retry", ...args, "--out", "next.json")).code, 1);
+  const status = JSON.parse((await run("status", "next.json")).stdout);
+  assert.equal(status.parentRunId, JSON.parse(preview.stdout).parentRunId);
+  assert.deepEqual(status.jobs.map(job => job.status), ["queued", "queued"]);
+  assert.equal((await run("resume", "plan.json", "next.json")).code, 1);
+  assert.equal(requests.length, count);
+});

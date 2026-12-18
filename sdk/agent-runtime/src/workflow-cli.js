@@ -1,7 +1,20 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { readFile } from "node:fs/promises";
 import { Fabric } from "./index.js";
-import { WorkflowPolicyError, reconcileWorkflow, analyzeWorkflow, preflightWorkflow, runWorkflow, validateWorkflow, workflowStatus } from "./workflow.js";
+import { retryWorkflow, WorkflowPolicyError, reconcileWorkflow, analyzeWorkflow, preflightWorkflow, runWorkflow, validateWorkflow, workflowStatus } from "./workflow.js";
+
+function retryOptions(args) {
+  const options = {};
+  for (let i = 3; i < args.length; i += 2) {
+    const flag = args[i], value = args[i + 1];
+    if (!value || value.startsWith("--")) throw new Error("expected a retry option value");
+    if (flag === "--step") (options.steps ??= []).push(value);
+    else if (flag === "--out" && !options.destination) options.destination = value;
+    else if (flag === "--policy" && !options.policyFile) options.policyFile = value;
+    else throw new Error("invalid or duplicate retry option");
+  }
+  return options;
+}
 
 export async function workflowCommand(args) {
   const [command, file, checkpoint] = args;
@@ -10,6 +23,7 @@ export async function workflowCommand(args) {
     print(workflowStatus(file));
     return 0;
   }
+  const retry = command === "retry" && args.length >= 3 ? retryOptions(args) : null;
   const reconcile = command === "reconcile";
   const apply = reconcile && args.length > 3 && args.at(-1) === "--apply";
   const count = args.length - Number(apply);
@@ -18,16 +32,16 @@ export async function workflowCommand(args) {
   const analyze = command === "analyze" && [2, 3].includes(args.length);
   const validate = command === "validate";
   const preflight = command === "preflight";
-  if (!analyze && !((validate || preflight) && args.length === 2) &&
+  if (!retry && !analyze && !((validate || preflight) && args.length === 2) &&
       !((execute || reconcile) && (count === 3 || guarded))) {
-    throw new Error("expected analyze PLAN [POLICY], validate|preflight PLAN, status CHECKPOINT or run|resume|reconcile PLAN CHECKPOINT [--policy FILE] (reconcile accepts --apply last)");
+    throw new Error("expected retry PLAN CHECKPOINT [--step ID] [--out FILE] [--policy FILE], analyze PLAN [POLICY], validate|preflight PLAN, status CHECKPOINT or run|resume|reconcile PLAN CHECKPOINT [--policy FILE] (reconcile accepts --apply last)");
   }
   let source;
   const text = await readFile(file, "utf8");
   try { source = JSON.parse(text); } catch { throw new Error("invalid workflow JSON"); }
   let policy;
-  if (guarded || (analyze && args.length === 3)) {
-    const data = await readFile(guarded ? args[4] : checkpoint, "utf8");
+  if (retry?.policyFile || guarded || (analyze && args.length === 3)) {
+    const data = await readFile(retry?.policyFile ?? (guarded ? args[4] : checkpoint), "utf8");
     try { policy = JSON.parse(data); } catch { throw new Error("invalid workflow policy JSON"); }
   }
   if (analyze) {
@@ -51,6 +65,13 @@ export async function workflowCommand(args) {
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   try {
+    if (retry) {
+      const report = retryWorkflow(client, source, {
+        checkpoint, policy, steps: retry.steps, destination: retry.destination,
+      });
+      print(report);
+      return report.sessions ? 0 : 2;
+    }
     if (preflight) {
       const report = await preflightWorkflow(client, source, { signal: controller.signal });
       print(report);

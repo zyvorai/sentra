@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 export { analyzeWorkflow } from "./workflow-analysis.js";
 export { preflightWorkflow } from "./workflow-preflight.js";
+import { prepareRetry, retryState } from "./workflow-retry.js";
 import { inspectInventory } from "./workflow-reconcile.js";
 import { evaluatePolicy } from "./workflow-analysis.js";
 import { randomUUID } from "node:crypto";
@@ -26,8 +27,8 @@ export function validateWorkflow(source) {
 }
 
 export function workflowStatus(path) {
-  const { runId, jobs, policyHash } = readState(path);
-  return { runId, ...(policyHash && { policyHash }), jobs: jobs.map(({ id, agent, status, sessionId, blockedBy }) =>
+  const { runId, jobs, policyHash, parentRunId } = readState(path);
+  return { runId, ...(parentRunId && { parentRunId }), ...(policyHash && { policyHash }), jobs: jobs.map(({ id, agent, status, sessionId, blockedBy }) =>
     ({ id, agent, status, sessionId, blockedBy })) };
 }
 
@@ -49,6 +50,33 @@ function openRun(path, plan, endpoint, resume, policyHash) {
   const state = { version: 1, runId: randomUUID(), fingerprint, jobs, policyHash };
   save(path, state);
   return state;
+}
+
+// No session calls. A new checkpoint needs an explicit resume to start work.
+export function retryWorkflow(client, source, { checkpoint, destination, steps, policy }) {
+  const plan = compile(source);
+  const evaluation = policy === undefined ? undefined : evaluatePolicy(plan, policy);
+  if (evaluation && !evaluation.report.passed) throw new WorkflowPolicyError(evaluation.report);
+  const path = resolve(checkpoint);
+  const target = destination === undefined ? undefined : resolve(destination);
+  if (target === path) throw new Error("retry requires a separate checkpoint");
+  const release = target ? lock(path) : undefined;
+  try {
+    const state = openRun(path, plan, client.baseUrl, true, evaluation?.report.policyHash);
+    const { report, actions } = prepareRetry(plan, state, steps);
+    if (!target) return report;
+    if (!report.sessions) throw new Error("no steps selected for retry");
+    const unlock = lock(target);
+    try {
+      const next = retryState(plan, state, actions);
+      save(target, next, true);
+      return { ...report, runId: next.runId };
+    } finally {
+      unlock();
+    }
+  } finally {
+    release?.();
+  }
 }
 
 function requestFor(step, jobs, runId) {

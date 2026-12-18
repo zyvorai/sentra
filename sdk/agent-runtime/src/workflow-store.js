@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
-import { closeSync, fsyncSync, lstatSync, openSync, readFileSync, renameSync,
+import { closeSync, fsyncSync, linkSync, lstatSync, openSync, readFileSync, renameSync,
   unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -29,7 +29,7 @@ export function lock(path) {
   return () => unlinkSync(name);
 }
 
-export function save(path, state) {
+export function save(path, state, exclusive = false) {
   const temp = path + "." + randomUUID() + ".tmp";
   const fd = openSync(temp, "wx", 0o600);
   try {
@@ -39,7 +39,13 @@ export function save(path, state) {
     } finally {
       closeSync(fd);
     }
-    renameSync(temp, path);
+    if (exclusive) {
+      // Publish a fully synced checkpoint without replacing a racing writer.
+      linkSync(temp, path);
+      unlinkSync(temp);
+    } else {
+      renameSync(temp, path);
+    }
   } catch (error) {
     try { unlinkSync(temp); } catch { /* preserve the original error */ }
     throw error;
