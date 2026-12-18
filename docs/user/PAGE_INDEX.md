@@ -4,7 +4,7 @@ Marketing: `/`, `/product`, `/platform`, `/security`, `/sign-in`.
 
 Console routes under `/app` — every primary navigable ops route.
 
-_Generated: 2026-09-11 · 88 routes_
+_Generated: 2026-12-18 · 88 routes_
 
 Regenerate: `node scripts/user-docs/generate-page-index.mjs`
 

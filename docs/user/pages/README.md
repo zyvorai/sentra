@@ -92,7 +92,7 @@ Every route is also listed in the [complete page index](../PAGE_INDEX.md).
 
 | Page | What it covers |
 |------|----------------|
-| [Agents](operations/agents.md) | Deploy and list TypeScript agents via Sentra’s agent-runtime proxy (`/api/agents`); 503 unless `[agent_runtime]` is configured. Start sessions from a row. |
+| [Agents](operations/agents.md) | Deploy and list agents via Sentra’s agent-runtime proxy (`/api/agents`); 503 unless `[agent_runtime]` is configured. An agent is either a JavaScript worker or a `claude`, `codex`, or `gemini` harness. Start sessions from a row. |
 | [Autoscale](operations/autoscale.md) | Autoscale — define per-VM policies that automatically grow or shrink a VM's vCPUs and memory within set bounds based on load, and review the history of scaling actions that were triggered. |
 | [Backups](operations/backups.md) | Backups & Restore — create full or incremental VM backups, track running backup/restore jobs, and restore a VM from a completed backup, either in place or as a new VM. |
 | [Bulk Operations](operations/bulk-operations.md) | Bulk Operations — select any number of VMs and start, stop, restart, or snapshot them together, with a per-VM progress log for the batch. |

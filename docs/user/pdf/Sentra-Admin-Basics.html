@@ -22,9 +22,9 @@ th,td{border:1px solid #e5e7eb;padding:6px 8px;text-align:left;vertical-align:to
 hr{border:none;border-top:1px solid #e5e7eb;margin:1.2em 0}
 </style></head><body>
 <section class="cover"><div class="kicker">ZyvorAI Labs · User Documentation</div>
-<h1>Zyvor <span>Fabric</span></h1>
+<h1>Sen<span>tra</span></h1>
 <div class="sub">Admin Basics</div>
-<div class="badge">2026-09-11</div>
+<div class="badge">2026-12-18</div>
 <div class="foot">zyvor.dev · Zyvor Production Licence v2.0</div></section>
 <main><p>Operator reference for ports, auth, remote deploy, TLS, and the FluxVM dependency. For the first-hour UI path, see <a href="getting-started.md">Getting Started</a>.</p>
 <h2>Ports / access</h2>
@@ -41,7 +41,7 @@ hr{border:none;border-top:1px solid #e5e7eb;margin:1.2em 0}
 </tr>
 <tr>
 <td><strong>7788</strong></td>
-<td>FluxVM (node-local VM engine; Fabric proxies it)</td>
+<td>FluxVM (node-local VM engine; Sentra proxies it)</td>
 </tr>
 <tr>
 <td><strong>5173</strong></td>
@@ -82,9 +82,9 @@ hr{border:none;border-top:1px solid #e5e7eb;margin:1.2em 0}
 sudo cat /var/lib/sentrad/.admin_password
 ./sentrad-ctl password --lab-reset [PASSWORD]   # reseed (lab only)
 </code></pre>
-<p>Set <code>SENTRAD_ADMIN_PASSWORD</code> (or <code>FABRIC_ADMIN_PASSWORD</code>) <strong>before first start</strong> if you want a known value from day one — once persisted, the file wins even if the env var is later unset.</p>
+<p>Set <code>SENTRAD_ADMIN_PASSWORD</code> (or <code>SENTRA_ADMIN_PASSWORD</code>) <strong>before first start</strong> if you want a known value from day one — once persisted, the file wins even if the env var is later unset.</p>
 <h2>Deploy (local and remote)</h2>
-<p>From a Fabric checkout:</p>
+<p>From a Sentra checkout:</p>
 <table>
 <thead>
 <tr>
@@ -109,20 +109,20 @@ sudo cat /var/lib/sentrad/.admin_password
 <td><code>./scripts/deploy k8s USER@HOST</code></td>
 </tr>
 </tbody></table>
-<p>Remote bare-metal install opens <code>0.0.0.0:9095</code> (HTTPS with a self-signed cert by default). Admin password is generated on deploy unless you set <code>FABRIC_ADMIN_PASSWORD</code> / <code>SENTRAD_ADMIN_PASSWORD</code>, or <code>FABRIC_LAB_DEFAULTS=1</code> for a convenient lab default. Force reseed: <code>FORCE_ADMIN_RESET=1 ./scripts/deploy remote USER@HOST --quick</code>.</p>
+<p>Remote bare-metal install opens <code>0.0.0.0:9095</code> (HTTPS with a self-signed cert by default). Admin password is generated on deploy unless you set <code>SENTRA_ADMIN_PASSWORD</code> / <code>SENTRAD_ADMIN_PASSWORD</code>, or <code>SENTRA_LAB_DEFAULTS=1</code> for a convenient lab default. Force reseed: <code>FORCE_ADMIN_RESET=1 ./scripts/deploy remote USER@HOST --quick</code>.</p>
 <p>Useful ctl commands after install: <code>status</code>, <code>logs</code>, <code>verify</code>, <code>doctor</code>, <code>restart</code>.</p>
 <h2>TLS</h2>
 <pre><code class="language-bash">./sentrad-ctl tls    # generate self-signed server cert (auto-sudo)
 </code></pre>
 <p>Enable the paths the ctl prints in <code>/etc/sentrad/sentrad.toml</code> (typically under <code>/etc/sentrad/tls/</code>). Browsers will warn on self-signed certs in lab — replace with a real cert for production. For local HTTP-only testing, <code>http://127.0.0.1:9095</code> is fine when TLS is off.</p>
 <h2>FluxVM dependency</h2>
-<p>Fabric does <strong>not</strong> run QEMU itself. It orchestrates VMs through a local <a href="https://github.com/zyvorai/fluxvm">FluxVM</a> instance on <code>127.0.0.1:7788</code> (lifecycle, disks, console/VNC, cgroups, per-VM netns, Network Fabric eBPF).</p>
+<p>Sentra does <strong>not</strong> run QEMU itself. It orchestrates VMs through a local <a href="https://github.com/zyvorai/fluxvm">FluxVM</a> instance on <code>127.0.0.1:7788</code> (lifecycle, disks, console/VNC, cgroups, per-VM netns, Network Fabric eBPF).</p>
 <ul>
 <li>Dashboard <strong>VM driver</strong> / readiness must show FluxVM reachable (<code>fluxvm.ok</code> on <code>/readyz</code>).</li>
 <li>VM Dataplane (schema v4) and Edge Maglev Services (Service Fabric v6) require FluxVM dataplane features enabled — see <a href="pages/infrastructure/dataplane.md">VM Dataplane</a> and <a href="pages/infrastructure/edge-dataplane.md">Edge Dataplane</a>.</li>
 <li>If FluxVM auth is enabled, set <code>driver.fluxvm_token</code> in <code>sentrad.toml</code>.</li>
 </ul>
-<p>Sibling checkouts of FluxVM (and GuestKit for image tooling) are expected for full image builds; see the product <a href="../../README.md">README</a>.</p>
+<p>Sibling checkouts of FluxVM (and GuestKit for image tooling) are expected for full image builds; see the product <a href="https://github.com/zyvorai/sentra/blob/main/README.md">README</a>.</p>
 <h2>Install sketch</h2>
 <ol>
 <li>Deploy locally or <code>./scripts/deploy remote USER@HOST</code>.</li>
