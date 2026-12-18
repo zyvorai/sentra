@@ -123,7 +123,7 @@ curl -sf -o /dev/null "http://127.0.0.1:$API_PORT/healthz" || { echo "the runtim
 API="http://127.0.0.1:$API_PORT"
 
 for a in gmail-triage mail-compose calendar-agent; do
-  FABRIC_AGENT_URL="$API" FABRIC_AGENT_TOKEN="$OP_TOKEN" node "$ROOT/sdk/agent-runtime/src/cli.js" pack deploy "$ROOT/examples/merion-agents/$a" >"$WORK/$a.out" 2>&1 \
+  SENTRA_AGENT_URL="$API" SENTRA_AGENT_TOKEN="$OP_TOKEN" node "$ROOT/sdk/agent-runtime/src/cli.js" pack deploy "$ROOT/examples/merion-agents/$a" >"$WORK/$a.out" 2>&1 \
     || { echo "could not deploy $a:"; tail -5 "$WORK/$a.out"; exit 1; }
 done
 
