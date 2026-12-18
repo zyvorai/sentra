@@ -10,6 +10,8 @@ import { previewContext } from '../lib/memoryReview'
 import { splitMemory } from '../lib/triggers'
 import { agentShape, compareEvidence, finished, missions, proposal, rehearse, roles, shortlist,
   signals, waves, type Shape } from '../lib/operationsLab'
+import CutoverRehearsal from './CutoverRehearsal'
+import { advisory, lifetime, type Assessment } from '../lib/cutover'
 import ArenaTrials from './ArenaTrials'
 import { prepareTrial, type Trial } from '../lib/arenaTrials'
 import './operationsLab.css'
@@ -122,6 +124,10 @@ export default function OperationsLab() {
   const [notes, remember] = useState<{ id: string; text: string; session?: string }[]>([])
   const [query, search] = useState('')
   const launchLock = useRef(false)
+  const confirmation = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (pending.length) confirmation.current?.scrollIntoView?.({ block: 'start' })
+  }, [pending])
   const team = selected.flatMap(name => agents.filter(agent => agent.name === name))
   const simulation = snapshot && rehearse(snapshot, logs, target)
 
@@ -167,10 +173,10 @@ export default function OperationsLab() {
     notify('New cold branch selected. Enter the revised objective and review the new input.')
   }
 
-  function prepare(trial?: Trial) {
+  function prepare(trial?: Trial, cutover?: Assessment) {
     const group = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
     try {
-      const tickets = trial ? prepareTrial(trial, team, group) : team.map((agent, i) => proposal(agent, group, i, {
+      const tickets = trial ? prepareTrial(trial, team, group) : team.map((agent, i) => proposal(agent, group, i, cutover ? advisory(cutover) : {
         objective: objective.trim(), assignment: missions[mission],
         role: specialize ? roles[i] : 'Independent proposal',
         constraint: 'Propose changes only. Do not mutate infrastructure or contact external systems.',
@@ -184,6 +190,16 @@ export default function OperationsLab() {
 
   async function launch(tickets: Ticket[]) {
     if (launchLock.current) return
+    if (tickets.some(({ request }) => {
+      const input = request.input as { plan?: Assessment }
+      if (input.plan?.schema !== 'sentra.cutover.v1') return false
+      const stamp = input.plan.capturedAtMs
+      return stamp === null || Date.now() < stamp || Date.now() - stamp >= lifetime
+    })) {
+      preview([])
+      notify('Migration evidence expired. Refresh the rehearsal and review a new request. Check earlier sessions first.')
+      return
+    }
     launchLock.current = true
     lock(true)
     preview([])
@@ -254,7 +270,9 @@ export default function OperationsLab() {
     </fieldset>
     <ArenaTrials team={team} history={history} update={setHistory} review={prepare}
       disabled={busy || !!pending.length || !!source}/>
-    {!!pending.length && <section><h2>Confirm {pending.length} cold start(s)</h2>
+    <CutoverRehearsal disabled={!team.length || busy || !!pending.length || !!source}
+      review={plan => prepare(undefined, plan)}/>
+    {!!pending.length && <section ref={confirmation}><h2>Confirm {pending.length} cold start(s)</h2>
       <p>Each session may incur costs. Agents retain their deployed permissions. The proposal instruction is advisory. Use restricted deployments.</p>
       <pre>{JSON.stringify(pending, null, 2)}</pre>
       <div className="lab-actions"><button onClick={() => preview([])}>Edit</button>

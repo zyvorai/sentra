@@ -24,7 +24,7 @@ Open **Agents → Operations Lab** at `/app/operations-lab`. Use a deployment wi
 | Agent Swarm | Up to three independent specialist assignments | Inter-agent handoffs |
 | Enterprise Knowledge Brain | Search eligible saved memory and follow source links | Cross-source retrieval |
 | Agent Live Studio | Polled status, event counts and existing live view | Synchronized playback |
-| Autonomous Migration Agent | Migration mission and local CPU/memory waves | Storage, network and cutover automation |
+| Autonomous Migration Agent | Migration waves, live readiness checks, downtime stress tests and agent review | Destination verification and cutover automation |
 | Private AI Factory | CPU, memory and GPU placement estimates | Inventory-backed reservation and provisioning |
 
 The capacity planner uses manually entered limits per wave. It places each workload in the first wave with enough room and lists blocked workloads separately. Plans stay in the browser and reserve no resources.
@@ -48,3 +48,24 @@ From `web/`, run `npm run typecheck`, `npm test -- --maxWorkers=3` and `npm run 
 7. Grade each response against the three criteria. A partial review stays incomplete. Download the JSON before switching runs, comparing again, refreshing or leaving. Ratings live only in the current view. The download includes session identifiers, deployment names and versions, timings, counts, criteria and ratings. It omits task inputs, raw host check labels and logs.
 
 Operators can compare deployments with different policies and resources. Review those differences before attributing a change to the agent version. The console neither ranks agents automatically nor promotes deployments.
+
+## Rehearse a live migration
+
+Expand **Live migration rehearsal** and choose **Refresh migration evidence**. This reads the VM inventory, host readiness, migration records and runtime capabilities. Select the running VM and the backend you have verified on both hosts. A capability listing alone does not establish which backend serves a VM. Evidence expires after five minutes. Refreshing clears the manual confirmations.
+
+### Estimate the window
+
+Replace the example inputs with measured values. Enter whole MiB, MiB/s and seconds. Use effective payload throughput after protocol overhead. Include freeze, switching, startup and validation in the fixed overhead.
+
+- During pre-copy the backlog falls by transfer speed minus the dirty data rate each second, down to zero.
+- At freeze, writes stop. Estimated downtime equals fixed overhead plus the remaining data divided by transfer speed, rounded up to whole seconds.
+- The stress case reduces transfer speed by the selected percentage. A positive pre-copy window with no net progress yields no downtime estimate. A zero window models freezing immediately.
+- Minimum pre-copy time is the shortest whole-second lead that fits the downtime budget under constant rates. This simplified model excludes bursts, page churn after catch-up, device state and unexpected retries. Measure those separately and allow margin.
+
+For example, with 92,160 MiB remaining, 128 MiB/s throughput, 16 MiB/s dirtying and 600 seconds of pre-copy, 24,960 MiB remain. With 60 seconds of overhead, downtime is 255 seconds. A 20% throughput reduction raises the estimate to 454 seconds. A five-minute budget puts this rehearsal on hold.
+
+### Review a decision
+
+Check the assumptions, then confirm a tested restore, destination compatibility, backend, competing operations and rollback ownership. The ordinary migration inventory cannot rule out native or external jobs. Verify those independently. Missing host evidence, warnings, incompatible capabilities, active jobs or an infeasible stress window keep the rehearsal on hold. Even a clear result requires operator review.
+
+Download the local JSON or select up to three restricted deployments in Agent Arena and choose **Review with selected agents**. Hold cases can be reviewed too. The request includes the model, timing, capability flags, blockers and manual attestations. It omits VM names, host addresses and raw API responses. Inspect the preview before confirming a paid or privileged agent run. The instruction to avoid tools is advisory. The planner itself starts no migration, reserves no capacity and changes no VM.
