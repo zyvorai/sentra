@@ -2,7 +2,16 @@
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-19
+
+### Changed
+
+- **Fabric is now Sentra throughout.** The docs, SDK, scripts, workflows, web console and Rust code use the Sentra name. The old names keep working: `fabric-agent` is an alias of `sentra-agent`, `FABRIC_*` environment variables are read when the matching `SENTRA_*` one is unset, `FABRIC_AGENT_URL`/`FABRIC_AGENT_TOKEN` still work in the SDK, and the Python and TypeScript `Fabric` client classes remain as aliases. Wire and storage names are unchanged on purpose (`fabric.zyvor.dev/*` labels, the `fabric` credential kind, `x-fabric-*` headers, the JWT audience `fabric-inference`, the SCIM URN, and the Helm and Kubernetes `fabricd*` names), so nothing stored or sent by existing clients needs migrating.
+- **`setup.sh` now requires Rust 1.100**, the version the Dockerfile and the lab host build with (it accepted 1.80 before).
+
 ### Added
+
+- **End-user documentation for the agent platform** under `docs/agents/`: a guide index by role, an operator install guide and generated environment-variable reference, developer guides (first agent, triggers, tokens and roles, evals and the CI gate, integrations), a generated HTTP API reference, approver and auditor guides, and a console tour. Each guide says what was run to check it and what was not.
 
 - **`sentra-userland.sh install` keeps the FluxVM address on re-install.** Found by trying an upgrade: running `install` again without `SENTRA_FLUXVM_URL` reset the gateway's `fluxvm_url` in `fabricd.toml` to the dead default while `runtime.env` still held the real address, so the two halves disagreed. `install` now keeps the address already in `runtime.env`, and a new `SENTRA_FLUXVM_URL` replaces it in both files (it used to keep the first one in `runtime.env`). Checked in a scratch home: fresh, with a setting, re-install without it, and with a different one. Upgrade and rollback were tried between two real builds (agent, webhook, eval set, token and audit chain all kept).
 - **`sentra-userland.sh` settings for FluxVM, the egress broker and the proxy.** Found by installing from a fresh clone: with the old script a first session failed with `error sending request for url (http://127.0.0.1:1/...)`, a second runtime on the same host died with "Address already in use" while `start` still printed `running`, and a sandbox could not reach a loopback-only egress broker. `install` now reads `SENTRA_FLUXVM_URL` and `SENTRA_FLUXVM_TOKEN_FILE`; `start` reads `SENTRA_EGRESS_HOST`, `SENTRA_EGRESS_ADVERTISE_HOST` and `SENTRA_PROXY_LISTEN`. Defaults are unchanged (dead FluxVM address, everything on loopback). `start` now waits three seconds, then exits 1 and names the log when a service did not stay up. Checked on the lab host in a separate home: install, a refused start without the proxy setting, a start with the settings, and a session whose sandbox reached the broker (no `sandbox.broker_unreachable` event). Not checked: `SENTRA_FLUXVM_TOKEN_FILE` against a FluxVM that requires a token.
@@ -31,15 +40,11 @@
 
 - **Controls map.** `GET /v1/controls` (admin) lists 14 per-agent controls (egress allowlist, per-host rules, approvals, secret scan, taint, response guardrails, run caps, credential broker, sandbox confinement, pinned skills, agent identity, `may_call`, named owner, memory consent) and the emergency stop and audit chain, each mapped to published risks: OWASP Top 10 for Agentic Applications 2026 (ASI01 to ASI10), EU AI Act articles 9, 12, 14 and 15, and the NIST AI RMF functions. Each deployed agent gets a status per control (on, partly on, off, not used), read only from its deployed manifest. The same report is added to the signed evidence pack, so it is signed with it. The report says plainly that it is Sentra's own mapping, not a certification or legal advice. The console shows it on the Governance page, with a per-agent list. ISO/IEC 42001 is not mapped yet.
 
-### Added
-
 - **A run started with "Run again" now links back to the run it came from.** `POST /v1/sessions` takes an optional `rerun_of` (a session id). The runtime accepts it only for a run that exists, has finished and belongs to the same agent (400 for an unknown run or another agent's, 409 for one still running), stores it on the new session, shows it in the session view and records it in `session.created`. The gateway checks it is a UUID and that a non-admin owns the run it names. The run page shows "Started again from run …" with a link. It is not a fork: the new run still starts cold and does not inherit memory or files.
 
 ### Fixed
 
 - **Showing a toast no longer reloads the page behind it.** The toast context handed out a new object on every render, which re-created each page's load function and re-ran its fetch whenever any toast appeared. After erasing a session record this also raised a false "session not found" error (#838 did not fix that: it only changed the order of the toast and the redirect). Seen on the lab host with Chrome. Not re-checked live yet; there is no unit test, as the web tests here are static renders.
-
-### Fixed
 
 - **Erasing a session record no longer shows a false error.** After "Session record erased" the console also raised "Failed to load sessions: session not found", because the page reloaded the session that was just erased. Found on the lab host with the first live erase; the record itself was erased correctly. Not re-checked live yet.
 

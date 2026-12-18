@@ -3164,7 +3164,7 @@ dependencies = [
 
 [[package]]
 name = "sentra-agent-runtime"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "async-stream",
