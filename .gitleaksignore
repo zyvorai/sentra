@@ -66,5 +66,7 @@ b67f7a966cb3eb54a1e86f92943b3af533b9d64f:backend/zyvor-fabricd/tests/config_hist
 # docs example command, no real key
 96de2b19618fd0250fac4f13111c3cab3201f1d8:docs/merion/MODELS.md:generic-api-key:108
 e36e93eaf0f16a7079404cb76616fcb0770aa6f8:docs/merion/MODELS.md:generic-api-key:108
-# test fixture: an obviously fake AWS-shaped key (AKIAABCDEFGHIJKLMNOP) used to test the model-input personal-data scan
+# test fixture: an obviously fake AWS-shaped key (a placeholder alphabet string) used to test the model-input personal-data scan
 1f9b4b06a78ca1d9b2d561b9c87f17fade4fc170:agent-runtime/src/guardrails.rs:aws-access-token:598
+# the earlier comment on the entry above quoted the fixture itself; that commit's line is flagged too
+2490a5e49e7db48eeee03e0b0c95da37c4395aa0:.gitleaksignore:aws-access-token:69
