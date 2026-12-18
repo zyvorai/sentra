@@ -1,0 +1,49 @@
+name: Sentra agent eval gate
+description: Run a saved Sentra evaluation against an agent and fail the job when the result is below the gate.
+author: Zyvor AI Labs
+inputs:
+  eval:
+    description: Id or exact name of the saved evaluation.
+    required: true
+  url:
+    description: Sentra Agent Runtime URL, reachable from the runner.
+    required: true
+  token:
+    description: Bearer token for the runtime. Pass it from a secret.
+    required: true
+  min-pass-rate:
+    description: Lowest accepted share of passing cases, 0 to 1.
+    default: "1"
+  max-cost:
+    description: Highest accepted total cost of the run in USD. Empty means no limit.
+    default: ""
+  baseline:
+    description: Set to "latest" to also compare with the previous finished run.
+    default: ""
+  max-regressions:
+    description: Cases allowed to pass in the baseline and fail now (with baseline).
+    default: "0"
+  timeout:
+    description: Seconds to wait for the run.
+    default: "600"
+runs:
+  using: composite
+  steps:
+    - name: Run the evaluation
+      shell: bash
+      env:
+        # Inputs reach the script only as environment variables, never spliced into the command text.
+        FABRIC_AGENT_URL: ${{ inputs.url }}
+        FABRIC_AGENT_TOKEN: ${{ inputs.token }}
+        EVAL_TARGET: ${{ inputs.eval }}
+        EVAL_MIN_PASS_RATE: ${{ inputs.min-pass-rate }}
+        EVAL_MAX_COST: ${{ inputs.max-cost }}
+        EVAL_BASELINE: ${{ inputs.baseline }}
+        EVAL_MAX_REGRESSIONS: ${{ inputs.max-regressions }}
+        EVAL_TIMEOUT: ${{ inputs.timeout }}
+      run: |
+        set -euo pipefail
+        args=(run "$EVAL_TARGET" --min-pass-rate "$EVAL_MIN_PASS_RATE" --max-regressions "$EVAL_MAX_REGRESSIONS" --timeout "$EVAL_TIMEOUT")
+        if [ -n "$EVAL_MAX_COST" ]; then args+=(--max-cost "$EVAL_MAX_COST"); fi
+        if [ -n "$EVAL_BASELINE" ]; then args+=(--baseline "$EVAL_BASELINE"); fi
+        node "${{ github.action_path }}/../src/eval-bin.js" "${args[@]}"

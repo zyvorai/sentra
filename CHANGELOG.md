@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Gate a release on an evaluation.** `fabric-agent eval run <id or name>` starts a saved evaluation, waits for it and checks it against `--min-pass-rate`, `--max-cost` and, with `--baseline latest`, `--max-regressions` (the same policy as the SDK's `evaluateRun`). It exits 0 when the gate passes, 2 when it fails and 1 on an error, prints the failed case names (no prompts or output), supports `--json`, and writes the result to the GitHub job summary. `sdk/agent-runtime/action/action.yml` wraps it as a composite GitHub Action that needs no `npm install`; its inputs reach the script only as environment variables. Tested against a stub runtime, not yet against a real evaluation in a pipeline.
+
 - **Controls map.** `GET /v1/controls` (admin) lists 14 per-agent controls (egress allowlist, per-host rules, approvals, secret scan, taint, response guardrails, run caps, credential broker, sandbox confinement, pinned skills, agent identity, `may_call`, named owner, memory consent) and the emergency stop and audit chain, each mapped to published risks: OWASP Top 10 for Agentic Applications 2026 (ASI01 to ASI10), EU AI Act articles 9, 12, 14 and 15, and the NIST AI RMF functions. Each deployed agent gets a status per control (on, partly on, off, not used), read only from its deployed manifest. The same report is added to the signed evidence pack, so it is signed with it. The report says plainly that it is Sentra's own mapping, not a certification or legal advice. The console shows it on the Governance page, with a per-agent list. ISO/IEC 42001 is not mapped yet.
 
 ### Added

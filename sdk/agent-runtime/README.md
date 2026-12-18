@@ -291,6 +291,31 @@ Use `runtime.evals.runs({ evalId })` to recover a previous run by ID. Aborting t
 
 See the [evaluation guide](../EVALUATIONS.md) for baseline comparisons and reported cost limits.
 
+### Gate a release from CI
+
+`fabric-agent eval run <id or name>` starts the saved evaluation against the agent's live version, waits for it and checks the result with the same policy as `evaluateRun`. It exits 0 when the gate passes, 2 when it fails and 1 on an error, so a pipeline can stop a release:
+
+```sh
+FABRIC_AGENT_URL=https://sentra.example.com FABRIC_AGENT_TOKEN=... \
+  fabric-agent eval run basics --min-pass-rate 0.9 --max-cost 0.50 --baseline latest --max-regressions 0
+```
+
+`--baseline latest` also compares with the most recent earlier finished run, and `--json` prints the full report (case names and counts, no prompts or output). Inside GitHub Actions the result is also written to the job summary. It starts real sessions, so it costs what the evaluation costs.
+
+The same gate is a GitHub Action in `sdk/agent-runtime/action`:
+
+```yaml
+- uses: zyvorai/sentra/sdk/agent-runtime/action@main
+  with:
+    eval: basics
+    url: ${{ vars.SENTRA_URL }}
+    token: ${{ secrets.SENTRA_TOKEN }}
+    min-pass-rate: "0.9"
+    baseline: latest
+```
+
+The runtime URL must be reachable from the runner (a Sentra host that listens only on loopback needs a tunnel or a self-hosted runner). Pin the action to a tag or commit instead of `@main` in a real pipeline.
+
 ## Recurring agents
 
 [Preview UTC schedules, set run and cost limits, and review overlapping starts](../SCHEDULES.md).
