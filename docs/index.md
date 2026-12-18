@@ -508,6 +508,7 @@ Standalone component: durable agent sessions in a FluxVM sandbox, or on a GitHub
 
 | Document | Description |
 |----------|-------------|
+| [Agent platform guides](agents/index.md) | Install, first agent, triggers, tokens, evals, approvals, auditing: one guide per role |
 | [agent-runtime/README.md](https://github.com/zyvorai/sentra/blob/main/agent-runtime/README.md) | Deploy/run, harness, schedules, MCP, HTTP API, warm pools, session CI |
 | [Tutorial 11](tutorials/11-agent-runtime-quickstart.md) | Build a Node.js FluxVM template and drive a session |
 | [Tutorial 13](tutorials/13-deploy-agent-from-console.md) | Build a bundle and deploy it from the web console |

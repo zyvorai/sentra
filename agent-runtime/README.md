@@ -1,5 +1,7 @@
 # Sentra Agent Runtime
 
+> Guides by role (install, first agent, triggers, tokens, evals, approvals, auditing) are in [`docs/agents/`](../docs/agents/index.md). This file is the reference for the runtime itself.
+
 Deploy JavaScript/TypeScript agents like serverless functions while giving every session its own durable FluxVM Linux sandbox.
 
 ## Capabilities
@@ -589,7 +591,7 @@ Port 443 is always allowed for HTTPS. Any other credential-bearing port must be 
 
 ## HTTP API
 
-This is a partial list of the most used routes. For now the complete list is the route table in [`src/app.rs`](src/app.rs).
+This is a partial list of the most used routes. The complete list, with who may call each one, is generated from the code: [API reference](https://zyvorai.github.io/sentra/docs/agents/developer/api-reference) (source: `docs/agents/developer/api-reference.md`, regenerate with `python3 scripts/docs/agent_routes.py`).
 
 ```text
 POST   /v1/agents
