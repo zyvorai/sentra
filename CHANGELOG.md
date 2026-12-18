@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Approval reminders.** Set `ZYVOR_AGENT_APPROVAL_REMINDER_SECONDS` (60 to 604800) and each approval still pending after that long is announced once more: a signed `approval.reminder` event to the approval webhook (the first notice's body, marked `reminder` with the minutes waited) and one plain line to Slack, Teams and Telegram. Journaled as `approval.reminder`. Off unless set. It only reminds: it never decides, reassigns or cancels, and each approval's own timeout still applies. Reminded approvals are tracked in memory, so a restart can remind a still-pending one a second time. Unit-tested; not sent to a real webhook or chat. Reassigning to a second approver and email are not part of this change.
+
 - **Project budget alerts.** When a project's shared tool-call budget passes 80%, and again when it is used up, the operator is told once per budget window (a daily budget re-arms each day; changing the budget re-arms it). The alert is journaled as `project.budget_alert`, sent to the approval webhook as event `project.budget` (same signature, with project, level, used and limit), and posted as one plain line to Slack, Teams and Telegram when those are set up. Nothing new to configure. Unit-tested; not yet sent to a real webhook or chat. Latency and spend alerts are not part of this change.
 
 - **Version diff and eval trend.** Each version in the Registry's version list now opens to the manifest fields it changed against the version deployed before it, and a line above the list shows the eval pass rate version by version. Console only; it reads data the runtime already returns.

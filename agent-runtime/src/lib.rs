@@ -80,6 +80,7 @@ pub mod proxy;
 pub mod receipts;
 pub mod recording;
 pub mod redteam;
+pub mod reminders;
 pub mod retention;
 pub mod run_events;
 pub mod run_report;
