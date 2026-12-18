@@ -298,3 +298,31 @@ test("workflow usage reads only session metadata and audits and gates cost", asy
   assert.equal(requests.slice(count).length, 8);
   assert.ok(requests.slice(count).every(line => /^GET \/v1\/(sessions\/\d+$|audit\?)/.test(line)));
 });
+
+test("fund-retry reserves for downstream work and only writes with explicit --out", async t => {
+  const { cwd, run, requests, sessions } = await setup(t, "failed");
+  assert.equal((await run("run", "plan.json", "original.json")).code, 2);
+  for (const session of sessions.values()) session.status = "failed";
+  const count = requests.length;
+  const args = ["fund-retry", "plan.json", "settings.json", "original.json"];
+  const file = join(cwd, "settings.json");
+  const priceFile = { currency: "USD", prices: { demo: { input_per_mtok: 1, output_per_mtok: 1 } } };
+  const spend = { priceFile, limitMicros: 2999, reserveMicros: 1000 };
+  await writeFile(file, JSON.stringify({ spend }));
+  const denied = await run(...args, "--out", "retry.json");
+  assert.equal(denied.code, 2, denied.stderr);
+  assert.equal(JSON.parse(denied.stdout).reservedMicros, 2000);
+  spend.limitMicros = 3000;
+  await writeFile(file, JSON.stringify({ spend }));
+  const preview = await run(...args);
+  assert.equal(preview.code, 0, preview.stderr);
+  assert.equal(JSON.parse(preview.stdout).status, "preview");
+  const hash = JSON.parse(preview.stdout).reviewHash;
+  const stale = await run(...args, "--out", "retry.json", "--expect", "0".repeat(64));
+  assert.equal(stale.code, 2);
+  assert.deepEqual(JSON.parse(stale.stdout).reasons, ["review_changed"]);
+  const saved = await run(...args, "--expect", hash, "--out", "retry.json");
+  assert.equal(saved.code, 0, saved.stderr);
+  assert.equal(JSON.parse(saved.stdout).status, "prepared");
+  assert.ok(requests.slice(count).every(line => line.startsWith("GET ")));
+});
