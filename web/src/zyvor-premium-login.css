@@ -672,7 +672,7 @@ a.login-cta-secondary:active {
   margin-bottom: 0.25rem;
 }
 
-/* Instance identity — which Fabric / host / deploy mode you're signing into */
+/* Instance identity — which Sentra / host / deploy mode you're signing into */
 .login-instance-meta {
   display: flex;
   flex-wrap: wrap;

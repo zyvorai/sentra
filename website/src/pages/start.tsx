@@ -23,7 +23,7 @@ const LEARN: Doc[] = [
   ['Networking', 'Bridges, VLANs, bonds, port forwarding and network policies.', '/docs/tutorials/networking'],
   ['Snapshots and backups', 'Snapshots, backup policies and restore.', '/docs/tutorials/snapshots-backups'],
   ['Security hardening', 'Lock down sign-in, RBAC, audit and encryption.', '/docs/tutorials/security-hardening'],
-  ['Clustering', 'Run Fabric across more than one host.', '/docs/tutorials/clustering'],
+  ['Clustering', 'Run Sentra across more than one host.', '/docs/tutorials/clustering'],
   ['All tutorials', 'The full numbered list.', '/docs/tutorials/'],
 ];
 
@@ -33,7 +33,7 @@ const REFERENCE: Doc[] = [
   ['Production deployment', 'Sizing, hardening and the systemd service.', '/docs/deployment/production'],
   ['Architecture', 'How the daemon, dataplane and storage fit together.', '/docs/architecture'],
   ['FAQ', 'Short answers to the questions that come up first.', '/docs/quick-reference/faq'],
-  ['Glossary', 'The terms Fabric and Merion use.', '/docs/quick-reference/glossary'],
+  ['Glossary', 'The terms Sentra and Merion use.', '/docs/quick-reference/glossary'],
 ];
 
 function Cards({docs, four}: {docs: Doc[]; four?: boolean}): ReactNode {
@@ -64,7 +64,7 @@ export default function Start(): ReactNode {
           eyebrow="Documentation"
           title="Everything you need."
           accent="Nothing you don’t."
-          sub="Install Fabric, learn it by doing, then look things up. Press / anywhere to search."
+          sub="Install Sentra, learn it by doing, then look things up. Press / anywhere to search."
           buttons={
             <>
               <Link className="button button--primary button--lg" to="/docs/getting-started/Quick-Start">

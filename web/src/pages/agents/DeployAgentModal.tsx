@@ -135,7 +135,7 @@ export default function DeployAgentModal({ open, onClose, onDeployed }: DeployAg
           </div>
           <div>
             <h2 className="text-lg font-bold text-[var(--zf-ink)]">Deploy agent</h2>
-            <p className="text-xs text-[var(--zf-muted)]">Upload a bundle built with `fabric-agent build`</p>
+            <p className="text-xs text-[var(--zf-muted)]">Upload a bundle built with `sentra-agent build`</p>
           </div>
         </div>
         {!submitting && (
@@ -200,7 +200,7 @@ export default function DeployAgentModal({ open, onClose, onDeployed }: DeployAg
             {file ? `${file.name} (${formatBytes(file.size)})` : 'Choose bundle file…'}
           </button>
           <p className="text-xs text-[var(--zf-muted)] mt-1">
-            Build one with <code>fabric-agent build agent.ts --out agent.bundle.mjs</code>. Keep it well under
+            Build one with <code>sentra-agent build agent.ts --out agent.bundle.mjs</code>. Keep it well under
             ~1.5MB — the request body is capped at 2MB.
           </p>
         </div>

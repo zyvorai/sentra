@@ -12,7 +12,7 @@ interface Props {
 }
 
 /**
- * "Deploy a pack": upload a `.merionpack.json` made with `fabric-agent pack bundle`.
+ * "Deploy a pack": upload a `.merionpack.json` made with `sentra-agent pack bundle`.
  * The author signs it on their own machine; the console only uploads the file,
  * so the signing seed never reaches the browser.
  */
@@ -38,7 +38,7 @@ export default function DeployPack({ status, onDeployed, onError }: Props) {
     }
     if (status?.signature_required && !s.signed) {
       setProblem(
-        'This runtime is in Merion mode and needs a signed pack. Run: MERION_POLICY_SEED=<seed> fabric-agent pack bundle <dir>',
+        'This runtime is in Merion mode and needs a signed pack. Run: MERION_POLICY_SEED=<seed> sentra-agent pack bundle <dir>',
       )
     }
     setText(body)

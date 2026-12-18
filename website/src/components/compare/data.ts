@@ -279,12 +279,12 @@ export MERION_TOKEN=…   # agent-runtime token
     blurb: 'Deploy a packaged agent, create a goal, and watch the fix step wait for your approval.',
     code: `export MERION_API=http://127.0.0.1:9096
 export MERION_TOKEN=…        # agent-runtime token
-export FABRIC_API_TOKEN=…  # fabricd JWT (infra-ops)
+export SENTRA_API_TOKEN=…  # sentrad JWT (infra-ops)
 ./scripts/merion-pack-demo.sh infra-ops`,
     expect: 'Incident-timeline artifact; the fix stays blocked until POST /v1/approvals/{id}',
     needs: [
       'FluxVM template node22-agent (or agent-node)',
-      'fabricd reachable over HTTPS',
+      'sentrad reachable over HTTPS',
       'Or pick migration-op / deploy-op',
     ],
     href: '/docs/tutorials/merion-workstation',

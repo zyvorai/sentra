@@ -374,7 +374,7 @@ export default function MerionHome() {
               <h2 className="text-base font-semibold text-[var(--zf-ink)]">{t('home.deployPackTitle')}</h2>
               <p className="text-sm text-[var(--zf-muted)] mt-1">
                 For a TypeScript agent that needs its own code. Bundle it on your machine with{' '}
-                <code className="font-mono text-[12px]">fabric-agent pack bundle &lt;dir&gt;</code>,
+                <code className="font-mono text-[12px]">sentra-agent pack bundle &lt;dir&gt;</code>,
                 then upload the file. It is signed with your key, which never reaches the browser.
                 {status?.merion_mode ? ' This runtime is in Merion mode: only signed packs deploy.' : ''}
               </p>

@@ -67,9 +67,9 @@ sentractl create web-01 --image fedora-41 --cpus 2 --memory 4096 --tenant acme`,
   {
     id: 'ship',
     label: 'Ship to a host',
-    blurb: 'One command puts FluxVM and Fabric on a remote bare-metal host.',
+    blurb: 'One command puts FluxVM and Sentra on a remote bare-metal host.',
     code: './scripts/ship USER@HOST',
-    expect: 'Fabric and FluxVM running under systemd',
+    expect: 'Sentra and FluxVM running under systemd',
     needs: ['SSH access to the host', 'Linux with KVM'],
     href: '/docs/deploy',
     cta: 'Deploy guide',
@@ -135,7 +135,7 @@ export default function Home(): ReactNode {
               ))}
             </ul>
             <p className={styles.note}>
-              Fabric decides what should exist. <a href="https://github.com/zyvorai/zyvor-fluxvm">FluxVM</a> makes it
+              Sentra decides what should exist. <a href="https://github.com/zyvorai/zyvor-fluxvm">FluxVM</a> makes it
               exist. <a href="https://github.com/zyvorai/zyvor-guestkit">GuestKit</a> prepares the disk.
             </p>
           </Section>
@@ -183,7 +183,7 @@ export default function Home(): ReactNode {
             id="clusters"
             eyebrow="Fleets"
             title="Every cluster. One view."
-            lede="Register your other Fabric daemons and see their hosts, VMs and health together. A host that is down never breaks the list, and maintenance runs on the target host’s own API with your own permissions."
+            lede="Register your other Sentra daemons and see their hosts, VMs and health together. A host that is down never breaks the list, and maintenance runs on the target host’s own API with your own permissions."
             tint>
             <Link className={styles.more} to="/docs/federation">
               Federation guide ›

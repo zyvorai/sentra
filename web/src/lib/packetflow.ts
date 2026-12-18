@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-/** Hubble-style packet path for Fabric's Edge Dataplane console. */
+/** Hubble-style packet path for Sentra's Edge Dataplane console. */
 
 export type FlowTheme = 'color' | 'normal'
 

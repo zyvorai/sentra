@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Bot, Cpu, KeyRound, Layers, Radio, Server } from 'lucide-react'
 import {
-  FabricGpuView,
+  SentraGpuView,
   InferenceApiKey,
   InferenceDeployment,
   InferenceEndpoint,
@@ -33,7 +33,7 @@ export default function AiWorkloads() {
   const [deployments, setDeployments] = useState<InferenceDeployment[]>([])
   const [endpoints, setEndpoints] = useState<InferenceEndpoint[]>([])
   const [keys, setKeys] = useState<InferenceApiKey[]>([])
-  const [gpus, setGpus] = useState<FabricGpuView[]>([])
+  const [gpus, setGpus] = useState<SentraGpuView[]>([])
   const [nodes, setNodes] = useState<InferenceNode[]>([])
   const [capacity, setCapacity] = useState<Record<string, unknown> | null>(null)
   const { loading, loadError, run } = usePageLoader('Failed to load AI workloads')
@@ -55,7 +55,7 @@ export default function AiWorkloads() {
       setDeployments(Array.isArray(d) ? d : [])
       setEndpoints(Array.isArray(e) ? e : [])
       setKeys(Array.isArray(k) ? k : [])
-      const gItems = Array.isArray(g) ? g : (g as { items?: FabricGpuView[] }).items ?? []
+      const gItems = Array.isArray(g) ? g : (g as { items?: SentraGpuView[] }).items ?? []
       setGpus(gItems)
       const nItems = Array.isArray(n) ? n : (n as { items?: InferenceNode[] }).items ?? []
       setNodes(nItems)

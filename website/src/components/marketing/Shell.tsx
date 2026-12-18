@@ -9,7 +9,7 @@ import Reveal from '@site/src/components/Reveal';
 import styles from './Shell.module.css';
 
 /**
- * Shared building blocks for the Fabric marketing pages (homepage and /keep):
+ * Shared building blocks for the Sentra marketing pages (homepage and /keep):
  * one set of tokens, one hero, one section rhythm, one closing pair of black bands.
  */
 

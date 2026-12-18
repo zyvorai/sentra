@@ -305,7 +305,7 @@ export default function DataplanePanel({ vmName }: { vmName: string }) {
         <p className="text-sm text-[var(--zf-muted)]">{error}</p>
         <p className="text-xs text-[var(--zf-muted)]">
           Requires FluxVM with <code className="font-mono">[sandbox.dataplane] mode = &quot;ebpf&quot;</code>.
-          Separate from Security → Network Policies (Fabric SDN).
+          Separate from Security → Network Policies (Sentra SDN).
         </p>
         <button type="button" onClick={() => { setLoading(true); void load() }} className="zf-btn zf-btn-ghost zf-btn-sm">
           <RefreshCw className="w-3.5 h-3.5" /> Retry
@@ -324,7 +324,7 @@ export default function DataplanePanel({ vmName }: { vmName: string }) {
           <div>
             <h3 className="text-sm font-semibold text-[var(--zf-ink)]">VM edge dataplane (FluxVM)</h3>
             <p className="text-xs text-[var(--zf-muted)]">
-              Per-VM TC/eBPF policy. Schema version is whatever FluxVM reports (11 on a current attach) — not Fabric SDN.
+              Per-VM TC/eBPF policy. Schema version is whatever FluxVM reports (11 on a current attach) — not Sentra SDN.
               Service Fabric is not attached to bridge-less direct taps.
             </p>
           </div>

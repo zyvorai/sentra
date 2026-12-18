@@ -82,7 +82,7 @@ export function HubVisual() {
       ))}
       <circle cx="120" cy="85" r="30" fill="var(--zf-surface)" stroke="var(--zf-brand)" strokeWidth="2.5" />
       <text x="120" y="83" textAnchor="middle" fontSize="9" fontWeight="600" fill="var(--zf-ink)">zyvor-</text>
-      <text x="120" y="95" textAnchor="middle" fontSize="9" fontWeight="600" fill="var(--zf-ink)">fabricd</text>
+      <text x="120" y="95" textAnchor="middle" fontSize="9" fontWeight="600" fill="var(--zf-ink)">sentrad</text>
       {spokes.map((s) => (
         <g key={s.label}>
           <rect x={s.x - 30} y={s.y - 12} width="60" height="24" rx="12" fill="var(--zf-surface)" stroke="var(--zf-hairline)" strokeWidth="1.5" />
