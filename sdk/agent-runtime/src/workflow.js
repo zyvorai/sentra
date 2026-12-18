@@ -3,6 +3,7 @@ export { workflowHistory } from "./workflow-history.js";
 export { analyzeWorkflow } from "./workflow-analysis.js";
 export { preflightWorkflow } from "./workflow-preflight.js";
 import { prepareRetry, retryState } from "./workflow-retry.js";
+import { collectWorkflowUsage } from "./workflow-usage.js";
 import { inspectInventory } from "./workflow-reconcile.js";
 import { evaluatePolicy } from "./workflow-analysis.js";
 import { randomUUID } from "node:crypto";
@@ -78,6 +79,15 @@ export function retryWorkflow(client, source, { checkpoint, destination, steps, 
   } finally {
     release?.();
   }
+}
+
+export async function workflowUsage(client, source, { checkpoints, policy, priceFile, budget, signal }) {
+  signal?.throwIfAborted();
+  const plan = compile(source);
+  const evaluation = policy === undefined ? undefined : evaluatePolicy(plan, policy);
+  if (evaluation && !evaluation.report.passed) throw new WorkflowPolicyError(evaluation.report);
+  const load = path => openRun(path, plan, client.baseUrl, true, evaluation?.report.policyHash);
+  return collectWorkflowUsage(client, plan, checkpoints, load, requestFor, { priceFile, budget, signal });
 }
 
 function requestFor(step, jobs, runId) {

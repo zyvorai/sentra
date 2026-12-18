@@ -32,6 +32,13 @@ async function setup(t, mode) {
       return json({ name: req.url.split("/").at(-1), digest_sha256: "a".repeat(64),
         version: "a".repeat(12), manifest: { secret: "private-setting" } });
     }
+    if (req.method === "GET" && req.url.startsWith("/v1/audit?")) {
+      const params = new URL(req.url, "http://localhost").searchParams;
+      return json({ chain: { chain_ok: true }, items: [{
+        session_id: params.get("session_id"), seq: 1, action: "model.call", phase: "performed",
+        detail: { model: "demo", prompt_tokens: 1000, completion_tokens: 0 },
+      }] });
+    }
     const verified = req.url === "/v1/sessions/verified";
     if (req.method === "POST" && (verified || req.url === "/v1/sessions")) {
       let body = "";
@@ -272,4 +279,22 @@ test("history checks limits offline and returns separate errors for incomplete a
   assert.equal(JSON.parse(over.stdout).violations[0].actual, 1);
   assert.equal((await run("history", "next.json")).code, 1);
   assert.equal(requests.length, count);
+});
+
+test("workflow usage reads only session metadata and audits and gates cost", async t => {
+  const { cwd, run, requests, sessions } = await setup(t);
+  assert.equal((await run("run", "plan.json", "original.json")).code, 0);
+  for (const session of sessions.values()) session.status = "completed";
+  const count = requests.length;
+  const args = ["usage", "plan.json", "prices.json", "original.json"];
+  const priceFile = { prices: { demo: { input_per_mtok: 1, output_per_mtok: 1 } } };
+  await writeFile(join(cwd, "prices.json"), JSON.stringify({ priceFile, budget: 1 }));
+  const report = await run(...args);
+  assert.equal(report.code, 0, report.stderr);
+  assert.equal(JSON.parse(report.stdout).totals.knownCost, 0.002);
+  assert.doesNotMatch(report.stdout, /sensitive|local-fixture|sessionId/);
+  await writeFile(join(cwd, "prices.json"), JSON.stringify({ priceFile, budget: 0.001 }));
+  assert.equal((await run(...args)).code, 2);
+  assert.equal(requests.slice(count).length, 8);
+  assert.ok(requests.slice(count).every(line => /^GET \/v1\/(sessions\/\d+$|audit\?)/.test(line)));
 });

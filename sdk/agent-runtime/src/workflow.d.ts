@@ -550,3 +550,34 @@ export interface WorkflowHistoryReport {
 }
 export declare function workflowHistory(paths: string[],
   limits?: Partial<Record<WorkflowHistoryMetric, number>>): WorkflowHistoryReport;
+
+export interface WorkflowUsageReport {
+  rootRunId: string;
+  settled: boolean;
+  partial: boolean;
+  currency: string;
+  totals: BriefUsageCounters;
+  /** Already included in totals. */
+  retries: BriefUsageCounters;
+  agents: Array<MissionUsageGroup & { agent: string }>;
+  runs: Array<MissionUsageGroup & { runId: string }>;
+  steps: Array<MissionUsageGroup & { step: string }>;
+  models: BriefUsageReport["models"];
+  budget?: BriefUsageReport["budget"];
+  sessions: Array<{
+    runId: string;
+    agent: string;
+    step: string;
+    retry: boolean;
+    status?: string;
+    usage: BriefUsageCounters;
+    issues: BriefUsageReport["sessions"][number]["issues"];
+  }>;
+}
+export declare function workflowUsage(client: Fabric, plan: Workflow, options: {
+  checkpoints: string[];
+  policy?: WorkflowAnalysisOptions;
+  priceFile?: { currency?: string; prices?: Record<string, { input_per_mtok: number; output_per_mtok: number }> };
+  budget?: number;
+  signal?: AbortSignal;
+}): Promise<WorkflowUsageReport>;
