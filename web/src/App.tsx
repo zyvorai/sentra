@@ -20,6 +20,7 @@ import MerionPage from './pages/marketing/MerionPage'
 import SecurityPage from './pages/marketing/Security'
 
 const Dashboard = lazy(() => import('./pages/Dashboard'))
+const OperationsLab = lazy(() => import('./pages/OperationsLab'))
 const AgentsOverview = lazy(() => import('./pages/AgentsOverview'))
 const Runs = lazy(() => import('./pages/Runs'))
 const FeedbackReview = lazy(() => import('./pages/FeedbackReview'))
@@ -189,6 +190,7 @@ function ConsoleRoutes() {
         <Suspense fallback={<PageSkeleton />}>
           <Routes>
             <Route index element={<AgentsOverview />} />
+            <Route path="operations-lab" element={<OperationsLab />} />
             <Route path="infrastructure" element={<Dashboard />} />
             <Route path="runs" element={<Runs />} />
             <Route path="runs/compare" element={<RunCompare />} />

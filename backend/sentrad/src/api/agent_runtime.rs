@@ -336,8 +336,54 @@ pub async fn list_sessions(
 pub async fn create_session(
     RequireWrite(claims): RequireWrite,
     State(state): State<Arc<AppState>>,
-    Json(mut body): Json<Value>,
+    Json(body): Json<Value>,
 ) -> Response {
+    start_scoped_session(state, claims, body, None).await
+}
+
+// Use a distinct route so older gateways cannot silently discard a deployment pin.
+pub async fn create_verified_session(
+    RequireWrite(claims): RequireWrite,
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Some((request, digest)) = verified_request(body) else {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({ "error": "expected a session request and lowercase SHA-256 digest" }),
+        );
+    };
+    start_scoped_session(state, claims, request, Some(digest)).await
+}
+
+fn verified_request(mut body: Value) -> Option<(Value, String)> {
+    let object = body.as_object_mut()?;
+    let digest = object.remove("expected_digest_sha256")?.as_str()?.to_owned();
+    let request = object.remove("request")?;
+    if !object.is_empty()
+        || digest.len() != 64
+        || !digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        || request.get("agent")?.as_str()?.trim().is_empty()
+    {
+        return None;
+    }
+    Some((request, digest))
+}
+
+async fn start_scoped_session(
+    state: Arc<AppState>,
+    claims: Claims,
+    mut body: Value,
+    digest: Option<String>,
+) -> Response {
+    if !body.is_object() {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({ "error": "expected session object" }),
+        );
+    }
     if let Some(agent) = body.get("agent").and_then(|v| v.as_str()) {
         body["agent"] = Value::String(scope_agent_name(&claims, agent));
     }
@@ -364,7 +410,14 @@ pub async fn create_session(
         // Admin runs without user_id unless the agent requires per-user home.
         // Leave absent; runtime will 400 if required.
     }
-    match proxy_json(&state, Method::POST, "/v1/sessions", None, Some(body)).await {
+    let (path, payload) = match digest {
+        Some(expected) => (
+            "/v1/sessions/verified",
+            json!({ "request": body, "expected_digest_sha256": expected }),
+        ),
+        None => ("/v1/sessions", body),
+    };
+    match proxy_json(&state, Method::POST, path, None, Some(payload)).await {
         Ok((status, value)) => json_response(status, value),
         Err(resp) => resp,
     }
@@ -1641,6 +1694,28 @@ mod tests {
         for bad in ["", ".hidden", "a/b", "..", "a b", "a?x=1", "a#b", "%2e%2e"] {
             assert!(!valid_skill_name(bad), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn verified_envelope_never_downgrades_an_invalid_pin() {
+        let request = json!({"agent": "triage", "input": {"a": 1}});
+        for bad in [
+            json!(null),
+            json!("a".repeat(63)),
+            json!("A".repeat(64)),
+            json!("z".repeat(64)),
+        ] {
+            let body = json!({"request": request, "expected_digest_sha256": bad});
+            assert!(verified_request(body).is_none());
+        }
+        let digest = "a".repeat(64);
+        assert!(verified_request(json!({"request": [], "expected_digest_sha256": digest})).is_none());
+        let extra = json!({"agent": "other", "request": request, "expected_digest_sha256": digest});
+        assert!(verified_request(extra).is_none());
+        assert_eq!(
+            verified_request(json!({"request": request, "expected_digest_sha256": digest})),
+            Some((request, digest))
+        );
     }
 
     #[test]

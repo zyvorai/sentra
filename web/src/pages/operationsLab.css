@@ -1,0 +1,28 @@
+/* SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0 */
+.ops-lab { display: grid; gap: 1rem; max-width: 1380px; margin: auto; overflow-wrap: anywhere }
+.ops-lab header { padding: clamp(1rem, 3vw, 2.5rem); border-radius: 1.25rem; background: linear-gradient(115deg,#11263e,#114c65); color: white }
+.ops-lab .lab-kicker { text-transform: uppercase; letter-spacing: .16em; font-size: .72rem; color: #8fe2ef }
+.ops-lab h1 { font-size: clamp(2rem, 4vw, 3.1rem); letter-spacing: -.045em; line-height: 1.25; font-weight: 650 }
+.ops-lab h2 { font-size: 1.2rem; font-weight: 650; letter-spacing: -.02em; margin-bottom: .75rem }
+.ops-lab h3 { font-size: 1rem; font-weight: 650 }
+.ops-lab p, .ops-lab li { font-size: .91rem; line-height: 1.6; margin-block: .45rem }
+.ops-lab fieldset, .ops-lab section, .ops-lab article { min-width: 0 }
+.ops-lab section, .ops-lab article { padding: 1.25rem; border-radius: 1rem; border: 1px solid color-mix(in srgb,currentColor 17%,transparent); background: color-mix(in srgb,currentColor 2%,transparent) }
+.ops-lab .lab-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 20rem),1fr)); gap: 1rem }
+.ops-lab .lab-actions { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; margin-block: .65rem }
+.ops-lab label, .ops-lab summary { display: block; font-size: .87rem; font-weight: 550; margin-block: .6rem }
+.ops-lab summary { cursor: pointer; display: list-item }
+.ops-lab input:not([type=checkbox]), .ops-lab button, .ops-lab select, .ops-lab textarea {
+  font: inherit; color: inherit; background: transparent; border: 1px solid color-mix(in srgb,currentColor 27%,transparent);
+  padding: .55rem .75rem; border-radius: .65rem; max-width: 100%
+}
+.ops-lab input:not([type=checkbox]), .ops-lab select, .ops-lab textarea { display: block; width: 100%; margin-top: .3rem }
+.ops-lab input[type=number] { max-width: 9rem }
+.ops-lab button, .ops-lab a { font-size: .87rem; font-weight: 600; cursor: pointer }
+.ops-lab button:hover:enabled { border-color: #168ab8 }
+.ops-lab button:disabled { opacity: .5; cursor: default }
+.ops-lab button.lab-primary, .ops-lab button[aria-pressed=true] { color: white; background: #036894; border-color: transparent }
+.ops-lab a { text-decoration: underline; text-underline-offset: .22rem }
+.ops-lab pre, .ops-lab .lab-list { max-height: 18rem; overflow: auto; padding: .5rem; font-size: .85rem }
+.ops-lab pre { white-space: pre-wrap; overflow-wrap: anywhere }
+.ops-lab [role=alert] { border-inline-start: 3px solid #e28539; padding-inline-start: .75rem }

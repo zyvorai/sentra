@@ -1311,6 +1311,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             get(api::agent_runtime::list_sessions).post(api::agent_runtime::create_session),
         )
         .route(
+            "/sessions/verified",
+            post(api::agent_runtime::create_verified_session),
+        )
+        .route(
             "/sessions/{id}",
             get(api::agent_runtime::get_session).delete(api::agent_runtime::delete_session),
         )
