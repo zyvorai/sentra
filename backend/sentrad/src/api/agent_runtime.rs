@@ -358,7 +358,10 @@ pub async fn create_verified_session(
 
 fn verified_request(mut body: Value) -> Option<(Value, String)> {
     let object = body.as_object_mut()?;
-    let digest = object.remove("expected_digest_sha256")?.as_str()?.to_owned();
+    let digest = object
+        .remove("expected_digest_sha256")?
+        .as_str()?
+        .to_owned();
     let request = object.remove("request")?;
     if !object.is_empty()
         || digest.len() != 64
@@ -1709,7 +1712,9 @@ mod tests {
             assert!(verified_request(body).is_none());
         }
         let digest = "a".repeat(64);
-        assert!(verified_request(json!({"request": [], "expected_digest_sha256": digest})).is_none());
+        assert!(
+            verified_request(json!({"request": [], "expected_digest_sha256": digest})).is_none()
+        );
         let extra = json!({"agent": "other", "request": request, "expected_digest_sha256": digest});
         assert!(verified_request(extra).is_none());
         assert_eq!(
