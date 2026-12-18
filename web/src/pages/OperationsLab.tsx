@@ -10,6 +10,8 @@ import { previewContext } from '../lib/memoryReview'
 import { splitMemory } from '../lib/triggers'
 import { agentShape, compareEvidence, finished, missions, proposal, rehearse, roles, shortlist,
   signals, waves, type Shape } from '../lib/operationsLab'
+import ArenaTrials from './ArenaTrials'
+import { prepareTrial, type Trial } from '../lib/arenaTrials'
 import './operationsLab.css'
 
 function LiveRun({ initial, branch }: { initial: SessionView; branch: (run: SessionView) => void }) {
@@ -165,10 +167,10 @@ export default function OperationsLab() {
     notify('New cold branch selected. Enter the revised objective and review the new input.')
   }
 
-  function prepare() {
+  function prepare(trial?: Trial) {
     const group = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
     try {
-      const tickets = team.map((agent, i) => proposal(agent, group, i, {
+      const tickets = trial ? prepareTrial(trial, team, group) : team.map((agent, i) => proposal(agent, group, i, {
         objective: objective.trim(), assignment: missions[mission],
         role: specialize ? roles[i] : 'Independent proposal',
         constraint: 'Propose changes only. Do not mutate infrastructure or contact external systems.',
@@ -246,10 +248,12 @@ export default function OperationsLab() {
               <Link to={'/app/runs/' + encodeURIComponent(n.session)}>Source</Link>}</p>)}
           </details>
           <button className="lab-primary" disabled={!team.length || !objective.trim() || (!!snapshot &&
-            [target.cpus, target.memory].some(v => !Number.isSafeInteger(v) || v < 1))} onClick={prepare}>Review launch</button>
+            [target.cpus, target.memory].some(v => !Number.isSafeInteger(v) || v < 1))} onClick={() => prepare()}>Review launch</button>
         </section>
       </div>
     </fieldset>
+    <ArenaTrials team={team} history={history} update={setHistory} review={prepare}
+      disabled={busy || !!pending.length || !!source}/>
     {!!pending.length && <section><h2>Confirm {pending.length} cold start(s)</h2>
       <p>Each session may incur costs. Agents retain their deployed permissions. The proposal instruction is advisory. Use restricted deployments.</p>
       <pre>{JSON.stringify(pending, null, 2)}</pre>
@@ -265,7 +269,7 @@ export default function OperationsLab() {
     </section>}
     <Capacity agents={team} vms={vms}/>
     <section><h2>Previous lab runs</h2><p>Start a cold branch with a revised task. The previous VM and memory are not restored.</p>
-      {history.length === 0 && <p>No earlier runs visible at page load.</p>}
+      {history.length === 0 && <p>No earlier runs visible.</p>}
       <div className="lab-list">{history.map(run => <div className="lab-actions" key={run.id}>
         <Link to={'/app/runs/' + encodeURIComponent(run.id)}>{run.agent} · {run.status} · {new Date(run.created_at).toLocaleString()}</Link>
         {finished(run.status) && <button disabled={busy || !!pending.length} onClick={() => branch(run)}>New branch</button>}
