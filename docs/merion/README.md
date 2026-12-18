@@ -17,7 +17,7 @@ while you hold the policy, the credentials and the approvals. Source-available, 
 [**Try it in 60 seconds**](#try-it-in-60-seconds) ·
 [How it works](#how-merion-works) ·
 [Docs](MERION.md) ·
-[Website](https://zyvorai.github.io/fabric/merion)
+[Website](https://zyvorai.github.io/sentra/merion)
 
 </div>
 
@@ -29,13 +29,13 @@ while you hold the policy, the credentials and the approvals. Source-available, 
 
 ## Proven, not promised
 
-<p align="center"><img src="../assets/merion/proven.png" alt="533 runtime tests, 85 of 85 end-to-end checks, 14 of 14 live signing checks, 0 outbound connections from the sealed cell" width="860"></p>
+<p align="center"><img src="../assets/merion/proven.png" alt="533 runtime tests as of 2026-10-16, 85 of 85 end-to-end checks, 14 of 14 live signing checks, 0 outbound connections from the sealed cell" width="860"></p>
 
 Checked on a real host after the Keep → Merion rename, and every line has a command behind it ([the full table](VERIFICATION.md#after-the-keep--merion-rename-2026-10-16)):
 
 | | |
 |---|---|
-| **533** runtime tests, **85/85** end-to-end checks | `cargo test` · `./scripts/merion-e2e.sh` |
+| **533** runtime tests (run 2026-10-16; about 920 test functions in the source now), **85/85** end-to-end checks | `cargo test` · `./scripts/merion-e2e.sh` |
 | **0 outbound connections** from a sealed cell on the redeployed host | the CSV cleanup smoke test in `deploy-merion.sh` |
 | **Unsigned, flipped or forged approvals: refused.** Valid ones: accepted once | 14 of 14 live signing checks, both signature formats |
 | **The agent can't approve its own work** | speculate holds a diff until a person decides; a deny is never applied |
@@ -155,7 +155,7 @@ More: [sentinel/README.md](sentinel/README.md).
 
 Real credentials live in the vault on the host. The egress broker injects a secret **after** the allowlist check, so it never appears in a tool result or in the model's context. A secret is released only when the request matches the whole descriptor: credential, host, method, path, port and user. For TLS hosts a surrogate token (`zy_sur_…`) can stand in and is swapped for the real secret only at the approved exit. Password fill in the browser is done by the host and never returned to the model.
 
-> **Honest limit.** A credential's secret comes from the **host process environment**, or from a file or HashiCorp Vault that the credential's `source` names. In every case it is in the host process's memory while it is used, so the operator of the host can read it. The vault protects secrets from the agent, not from the host's operator. A source changes where the secret is kept and who can rotate or revoke it, not that. The file and Vault sources have been tested against fakes only: **no real Vault has been tried**. Sealing secrets to a key only you hold is a hardware-gated goal (see [KEEP-0.2.md](MERION-0.2.md)).
+> **Honest limit.** A credential's secret comes from the **host process environment**, or from a file or HashiCorp Vault that the credential's `source` names. In every case it is in the host process's memory while it is used, so the operator of the host can read it. The vault protects secrets from the agent, not from the host's operator. A source changes where the secret is kept and who can rotate or revoke it, not that. The file and Vault sources have been tested against fakes only: **no real Vault has been tried**. Sealing secrets to a key only you hold is a hardware-gated goal (see [MERION-0.2.md](MERION-0.2.md)).
 
 More: [vault/README.md](vault/README.md) (including [credentials from a file or Vault](vault/README.md#credentials-from-a-file-source)).
 
@@ -205,7 +205,7 @@ The cockpit reports `egress_connects` from Merion's own audit journal, and the d
 **See what the use cases give you, on this laptop, with no KVM, Docker or root** (a macOS or Linux machine with Python, Node 20 and Rust):
 
 ```bash
-git clone https://github.com/zyvorai/sentra && cd fabric
+git clone https://github.com/zyvorai/sentra && cd sentra
 ./scripts/merion-demo-local.sh            # prints a token and a first command; Ctrl-C stops it and deletes its state
 ```
 
@@ -217,7 +217,7 @@ on Linux with KVM. Do not feed the simulator files you would not run a script on
 **Or the developer path.** No KVM needed for the first two steps.
 
 ```bash
-git clone https://github.com/zyvorai/sentra && cd fabric
+git clone https://github.com/zyvorai/sentra && cd sentra
 
 # 1. Unit tests for the runtime (Sentinel, vault, egress, approvals)
 cargo test --manifest-path agent-runtime/Cargo.toml --lib
@@ -357,7 +357,7 @@ Start with [VENDORS.md](VENDORS.md); it lists what is built, what is reference c
 - [Tutorial 16 — Merion workstation](../tutorials/16-merion-workstation.md) · [17 — PDF brief](../tutorials/17-merion-pdf-brief.md) · [18 — use cases](../tutorials/18-merion-use-cases.md) · [19 — your own use case](../tutorials/19-build-your-own-use-case.md)
 - [MACOS-APP.md](MACOS-APP.md) — Solvor, the native Mac client for Merion
 - [RECIPES.md](RECIPES.md) — calling Merion from Siri Shortcuts, macOS, Windows and other agents
-- [VENDORS.md](VENDORS.md) — offering Merion to many users, as a phone vendor might · [picture version](https://zyvorai.github.io/fabric/merion/phones)
+- [VENDORS.md](VENDORS.md) — offering Merion to many users, as a phone vendor might · [picture version](https://zyvorai.github.io/sentra/merion/phones)
 - [PRODUCTION.md](PRODUCTION.md) — production checklist · [STATUS.md](STATUS.md) — what ships today
 - [Fabric](../../README.md) — the control plane Merion runs on
 

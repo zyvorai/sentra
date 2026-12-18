@@ -25,7 +25,7 @@ Canonical JSON: [contracts/fabric-fluxvm-readyz.json](contracts/fabric-fluxvm-re
 3. **Prod** — snapshot (`scripts/upgrade-rollback.sh snapshot`) → `FABRIC_ADMIN_PASSWORD=… ./scripts/ship sus@HOST --prod` → keep snapshot.
 
 A push to `main` also deploys the lab host from GitHub Actions
-([`.github/workflows/lab-deploy.yml`](../.github/workflows/lab-deploy.yml)).
+([`.github/workflows/lab-deploy.yml`](https://github.com/zyvorai/sentra/blob/main/.github/workflows/lab-deploy.yml)).
 The job runs `./scripts/deploy-remote.sh 80.79.5.173 sus --quick --e2e --verify-apis`
 and authenticates with the `LAB_DEPLOY_KEY` repository secret (an ed25519 key
 for `sus`, not a personal key). You can start the same job with
@@ -67,7 +67,7 @@ ZYVOR_DEVOPS_LIVE=1 ./scripts/test-devops-gate.sh
 ## Security and format scans in CI
 
 - **Trivy** (`.github/workflows/security.yml`) scans the tree for vulnerabilities and secrets at
-  HIGH and CRITICAL. [`trivy-secret.yaml`](../trivy-secret.yaml) at the repo root is Trivy's secret
+  HIGH and CRITICAL. [`trivy-secret.yaml`](https://github.com/zyvorai/sentra/blob/main/trivy-secret.yaml) at the repo root is Trivy's secret
   config; it allows only the fake `ghp_…` tokens in `agent-runtime/src/memory.rs` (the memory
   redaction tests need a token-shaped value). Every other path is still scanned. Add a new allow
   rule there only for a test fixture, with a `path` limited to that file.
@@ -93,4 +93,4 @@ Do not mix writers on the same VM name.
 
 ## Examples
 
-See [examples/devops/README.md](../examples/devops/README.md).
+See [examples/devops/README.md](https://github.com/zyvorai/sentra/blob/main/examples/devops/README.md).

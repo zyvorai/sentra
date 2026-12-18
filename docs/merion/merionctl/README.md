@@ -1,6 +1,6 @@
 # merionctl (Fabric)
 
-Binary: [`scripts/merionctl`](../../../scripts/merionctl)
+Binary: [`scripts/merionctl`](https://github.com/zyvorai/sentra/blob/main/scripts/merionctl)
 
 ```bash
 export MERION_API=http://127.0.0.1:9096

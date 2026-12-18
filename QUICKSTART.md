@@ -5,14 +5,14 @@
 - A current stable Rust toolchain (`rustup`; CI builds on stable and the workspace pins no minimum version)
 - Node.js 22 or later and npm (CI builds the web UI with Node 24)
 - On Linux: `make`, a C/C++ compiler, `pkg-config`, libclang, and the OpenSSL and PAM development headers (`setup.sh` installs these)
-- [FluxVM](https://github.com/zyvorai/fluxvm) running (`fluxvm serve`) for actual VM management — optional for building/running the daemon itself, but needed to create/manage VMs
+- [FluxVM](https://github.com/zyvorai/fluxvm) running (`fluxvm serve`, or the `fluxvm.service` unit) for actual VM management — optional for building/running the daemon itself, but needed to create/manage VMs
 
 ## Build Everything
 
 ```bash
 # Clone the repository
-git clone https://github.com/zyvorai/sentra.git fabric
-cd fabric
+git clone https://github.com/zyvorai/sentra.git
+cd sentra
 
 # Build backend (Rust)
 cd backend
@@ -106,7 +106,7 @@ sentractl list
 
 ## Run on Kubernetes
 
-Privileged `hostNetwork` DaemonSets (fabricd + FluxVM). Full guide: [docs/KUBERNETES.md](docs/KUBERNETES.md).
+Privileged `hostNetwork` DaemonSets (sentrad + FluxVM). Full guide: [docs/KUBERNETES.md](docs/KUBERNETES.md).
 
 ```bash
 # Lab k3s — build + import + apply on the remote node
@@ -214,11 +214,11 @@ curl -X POST http://localhost:9095/api/vms/test-vm/start \
 ## Directory Structure
 
 ```
-fabric/
+sentra/
 ├── backend/              # Rust backend (daemon, CLI, drivers, enterprise)
-├── web/                  # React web UI (baked into fabricd image)
+├── web/                  # React web UI (baked into sentrad image)
 ├── k8s/base/             # Kubernetes manifests (DaemonSets + NodePort)
-├── charts/sentra/  # Platform Helm chart (fabricd + FluxVM)
+├── charts/sentra/  # Platform Helm chart (sentrad + FluxVM)
 ├── operator/             # Kubernetes operator (CRDs → Sentra API)
 ├── terraform-provider/   # Terraform provider
 ├── docs/                 # Documentation (see docs/KUBERNETES.md)

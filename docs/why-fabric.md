@@ -1,6 +1,6 @@
 # Why Sentra
 
-What Fabric is, the problems it answers, and whether it fits you. Back to the [README](../README.md).
+What Fabric is, the problems it answers, and whether it fits you. Back to the [README](https://github.com/zyvorai/sentra/blob/main/README.md).
 
 ## What is Sentra?
 
@@ -28,7 +28,7 @@ Fabric doesn't implement VM execution itself — that's a deliberate design choi
 | Inference needs a second control plane | **AI Workloads (Beta)** — models, Maglev backends, OpenAI gateway, Janus lab GPU or real NVIDIA VMs |
 | Guest images ship without your tooling | Offline image customization via [GuestKit](https://github.com/zyvorai/guestkit) |
 
-Full capability tour and metrics: **[docs/PRODUCT_OVERVIEW.md](PRODUCT_OVERVIEW.md)**. Every feature, exhaustively: **[FEATURES.md](../FEATURES.md)**.
+Full capability tour and metrics: **[docs/PRODUCT_OVERVIEW.md](PRODUCT_OVERVIEW.md)**. Every feature, exhaustively: **[FEATURES.md](https://github.com/zyvorai/sentra/blob/main/FEATURES.md)**.
 
 ---
 

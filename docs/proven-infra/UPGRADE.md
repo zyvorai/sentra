@@ -1,6 +1,6 @@
 # Upgrade / rollback (N → N+1)
 
-Issue #16. Contract implemented by [`scripts/upgrade-rollback.sh`](../../scripts/upgrade-rollback.sh).
+Issue #16. Contract implemented by [`scripts/upgrade-rollback.sh`](https://github.com/zyvorai/sentra/blob/main/scripts/upgrade-rollback.sh).
 
 ## What is covered
 

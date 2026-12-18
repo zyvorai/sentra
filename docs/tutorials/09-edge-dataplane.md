@@ -46,7 +46,7 @@ echo "Using VM=$VM"
 ```
 
 Enable edge on FluxVM if needed — see
-[`configs/fluxvm-dataplane.toml`](../../configs/fluxvm-dataplane.toml).
+[`configs/fluxvm-dataplane.toml`](https://github.com/zyvorai/sentra/blob/main/configs/fluxvm-dataplane.toml).
 
 ---
 

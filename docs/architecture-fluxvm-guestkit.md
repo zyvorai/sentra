@@ -1,6 +1,6 @@
 # Architecture: FluxVM + GuestKit
 
-How Fabric composes the FluxVM engine and GuestKit disk tooling. The wider design is in [architecture.md](architecture.md). Back to the [README](../README.md).
+How Fabric composes the FluxVM engine and GuestKit disk tooling. The wider design is in [architecture.md](architecture.md). Back to the [README](https://github.com/zyvorai/sentra/blob/main/README.md).
 
 ## Architecture: FluxVM + GuestKit
 

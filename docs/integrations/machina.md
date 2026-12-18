@@ -66,7 +66,7 @@ Use the in-repo SDK for early prototypes:
 sentra-sdk = { path = "../sentra/backend/sentra-sdk" }
 ```
 
-Or HTTP directly against [OpenAPI](../../backend/api-docs/openapi.yaml).
+Or HTTP directly against [OpenAPI](https://github.com/zyvorai/sentra/blob/main/backend/api-docs/openapi.yaml).
 
 ---
 

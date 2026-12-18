@@ -59,7 +59,7 @@ Keeping `sentrad` as the daemon name avoids breaking installs, Ansible roles, an
 - HA clustering, DRS, fault tolerance, replication, site recovery
 - Distributed storage backends (local, NFS, LVM, ZFS, Ceph)
 - Kubernetes operator + Terraform provider
-- 90+ web pages, security hardening (31-round audit, 194 issues found and fixed, 0 outstanding — [report](SECURITY_AUDIT_REPORT.md)), audit logging, compliance tooling
+- 140+ web pages, security hardening (31-round audit, 194 issues found and fixed, 0 outstanding — [report](SECURITY_AUDIT_REPORT.md)), audit logging, compliance tooling
 
 Fabric isn't the right fit for every case. See **[Is this for you?](why-fabric.md#is-this-for-you)** for the current limits: multi-host live migration at scale, existing deep libvirt/XML tooling investments, and first-class Windows guest support.
 
@@ -141,7 +141,7 @@ Then use the appropriate name for context (product in prose, `sentrad` in comman
 
 ## License & Support
 
-Zyvor Production Licence v2.0 (SPDX: LicenseRef-Zyvor-Production-2.0), applied to the entire repository. A 30-day trial is available on request from sales@zyvor.dev (a paid evaluation Order at no charge); production and any other use needs a paid Order under the Zyvor Production Licence v2.0. Production support, SLAs, and Zyvor Enterprise products are licensed and sold separately — contact [sales@zyvor.dev](mailto:sales@zyvor.dev). Full text: [README.md — License](../README.md#license-and-support).
+Zyvor Production Licence v2.0 (SPDX: LicenseRef-Zyvor-Production-2.0), applied to the entire repository. A 30-day trial is available on request from sales@zyvor.dev (a paid evaluation Order at no charge); production and any other use needs a paid Order under the Zyvor Production Licence v2.0. Production support, SLAs, and Zyvor Enterprise products are licensed and sold separately — contact [sales@zyvor.dev](mailto:sales@zyvor.dev). Full text: [README.md — License](https://github.com/zyvorai/sentra/blob/main/README.md#license-and-support).
 
 ---
 

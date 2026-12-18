@@ -66,7 +66,7 @@ Latest archived run: [pilot-runs/20260924T182930Z](pilot-runs/20260924T182930Z/)
 (**Firecracker** `node22-fc` / `flux-vm`, `guest_worker=ok`). Prior QEMU:
 [20260924T141927Z](pilot-runs/20260924T141927Z/),
 [20260924T154950Z](pilot-runs/20260924T154950Z/). Bake FC with
-[`scripts/merion-bake-fc-rootfs.sh`](../../scripts/merion-bake-fc-rootfs.sh);
+[`scripts/merion-bake-fc-rootfs.sh`](https://github.com/zyvorai/sentra/blob/main/scripts/merion-bake-fc-rootfs.sh);
 pilot gate prefers `node22-fc` when registered.
 
 ## Merion 0.1 — live proof (lab release gate)
@@ -113,7 +113,7 @@ being treated as policy-verified; signing does not retroactively attest them.
 | Full pack metadata | `merionctl pack` → policy, agent pin, vault **names** (no raw secrets) |
 | Phone approvals | Webhook `ui.actions` + `channel: out_of_band` |
 | Runtime control-plane e2e | `agent-runtime/scripts/e2e-no-fluxvm.sh` |
-| Goals / artifacts / packs | `/v1/goals`, `/v1/artifacts`; [`examples/merion-agents/`](../../examples/merion-agents/); [`docs/merion/goals/README.md`](goals/README.md) |
+| Goals / artifacts / packs | `/v1/goals`, `/v1/artifacts`; [`examples/merion-agents/`](https://github.com/zyvorai/sentra/tree/main/examples/merion-agents); [`docs/merion/goals/README.md`](goals/README.md) |
 
 ## Still not a TEE claim (Merion 0.2 + hardware)
 

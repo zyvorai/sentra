@@ -18,7 +18,7 @@ Node 20+ for the CLI, `cd sdk/agent-runtime && npm ci` once.
 
 ## What you get
 
-For an export like [`sample.txt`](../../examples/merion-agents/inbox-digest/sample.txt) (a made-up mailbox,
+For an export like [`sample.txt`](https://github.com/zyvorai/sentra/blob/main/examples/merion-agents/inbox-digest/sample.txt) (a made-up mailbox,
 `example.com` addresses only), the run produces `inbox-digest.md`. This is real output from the
 runtime, trimmed:
 
@@ -79,7 +79,7 @@ curl -sf -X POST -F "file=@my-mail-september.txt" "$MERION_API/v1/demos/inbox-di
 
 ## Step 4: tune it to your mail
 
-The rules are in [`pack.json`](../../examples/merion-agents/inbox-digest/pack.json). Each section is a
+The rules are in [`pack.json`](https://github.com/zyvorai/sentra/blob/main/examples/merion-agents/inbox-digest/pack.json). Each section is a
 `keyword_sections` rule: a title, a list of keywords (case-insensitive), and how many lines to show.
 
 ```json

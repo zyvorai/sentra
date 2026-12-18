@@ -4,7 +4,7 @@
 
 Sentra is a complete Rust control plane giving you VM-platform and KubeVirt-style capabilities without a heavyweight stack. Manage the same infrastructure four ways — CLI, web dashboard, Kubernetes operator, or Terraform — over a single daemon exposing 780+ REST endpoints and live WebSocket channels. VM lifecycle runs through [FluxVM](https://github.com/zyvorai/fluxvm), a disposable-VM engine with no systemd dependency of its own (`driver.fluxvm_url` in `sentrad.toml`). There are no custom hypervisor patches or kernel modules to maintain, and the daemon itself runs fine under systemd or any other supervisor — it's no longer a hard requirement.
 
-**780+** REST API endpoints · **4** management interfaces · **54** Rust backend crates · **6** storage backends · **90+** web dashboard pages · **1** binary, one config, one service
+**780+** REST API endpoints · **4** management interfaces · **54** Rust backend crates · **6** storage backends · **140+** web dashboard pages · **1** binary, one config, one service
 
 This is the user-facing onboarding guide — how to access the product, your first workflows, and how to use every feature. A print-ready PDF of the same content sits alongside this file.
 
@@ -266,7 +266,7 @@ _Datacenter hierarchy, resource pools, chargeback, and lifecycle compliance at s
 4. **Open your interface of choice** — Open the web dashboard at http://localhost:9095 to manage the fleet.
 5. **Verify and monitor** — Run ./sentrad-ctl verify and ./sentrad-ctl health, then scrape /metrics into Prometheus and import the bundled Grafana dashboard.
 
-> **Good to know:** Sentra requires Linux with systemd 256+ (Fedora, Ubuntu, Debian, RHEL, or SUSE) and KVM; it is not a hosted or Windows-server product. Some enterprise capabilities carry environmental prerequisites — swtpm for vTPM, an etcd cluster and shared/replicated storage for HA and live migration, and matching hardware/IOMMU for GPU passthrough. Multi-node HA is designed for 3+ nodes; single-server deployments run standalone. The published endpoint and page counts (780+ REST endpoints, 90+ web pages) reflect current documentation and may vary by release, and the macOS Machina workbench is a separate desktop product that consumes the Sentra API rather than part of this daemon.
+> **Good to know:** Sentra requires Linux with systemd 256+ (Fedora, Ubuntu, Debian, RHEL, or SUSE) and KVM; it is not a hosted or Windows-server product. Some enterprise capabilities carry environmental prerequisites — swtpm for vTPM, an etcd cluster and shared/replicated storage for HA and live migration, and matching hardware/IOMMU for GPU passthrough. Multi-node HA is designed for 3+ nodes; single-server deployments run standalone. The published endpoint and page counts (780+ REST endpoints, 140+ web pages; the page count is the distinct page components routed in web/src/App.tsx) reflect current documentation and may vary by release, and the macOS Machina workbench is a separate desktop product that consumes the Sentra API rather than part of this daemon.
 
 ---
 _Sentra is developed by ZyvorAI Labs. Contact **info@zyvor.dev** · Zyvor Production Licence v2.0._

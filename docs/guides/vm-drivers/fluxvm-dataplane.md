@@ -40,7 +40,7 @@ Fabric-side diagrams (control plane, packet path, modes):
 
 ## Enable on the FluxVM side
 
-Ship [`configs/fluxvm-dataplane.toml`](../../../configs/fluxvm-dataplane.toml)
+Ship [`configs/fluxvm-dataplane.toml`](https://github.com/zyvorai/sentra/blob/main/configs/fluxvm-dataplane.toml)
 (compose/k8s already mount it as `/etc/fluxvm.toml`):
 
 ```toml

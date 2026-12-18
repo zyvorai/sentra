@@ -4,14 +4,14 @@ Pick the row that sounds like your problem. Each links to the page that gets you
 
 | You want to… | Use | Start here |
 |---|---|---|
-| Give an AI agent a computer without giving it your network | **Merion**: a sealed FluxVM microVM per run, egress rules the host sets, approvals only a person can give | [Merion](merion/README.md) |
-| Let an agent try a change and have a person approve it | **Merion speculate**: the command runs in an isolated copy of the cell; its file changes wait behind an approval | [Merion](merion/README.md), `merionctl speculate`; a bounded class can skip the click with an operator-set policy (`merionctl changeset-policy`, off by default) |
-| Merion an API key out of the agent's reach | **Merion credentials**: secrets from a file or Vault, injected by the host; optionally handed to FluxVM's broker as a grant | [Merion credentials](merion/README.md) |
-| Run a private cloud on Linux servers you own | **Fabric**: VMs, networking, storage and security from one daemon | [Quickstart](../README.md#quickstart) |
+| Give an AI agent a computer without giving it your network | **Merion**: a sealed FluxVM microVM per run, egress rules the host sets, approvals only a person can give | [Merion](https://github.com/zyvorai/sentra/blob/main/docs/merion/README.md) |
+| Let an agent try a change and have a person approve it | **Merion speculate**: the command runs in an isolated copy of the cell; its file changes wait behind an approval | [Merion](https://github.com/zyvorai/sentra/blob/main/docs/merion/README.md), `merionctl speculate`; a bounded class can skip the click with an operator-set policy (`merionctl changeset-policy`, off by default) |
+| Merion an API key out of the agent's reach | **Merion credentials**: secrets from a file or Vault, injected by the host; optionally handed to FluxVM's broker as a grant | [Merion credentials](https://github.com/zyvorai/sentra/blob/main/docs/merion/README.md) |
+| Run a private cloud on Linux servers you own | **Fabric**: VMs, networking, storage and security from one daemon | [Quickstart](https://github.com/zyvorai/sentra/blob/main/README.md#quickstart) |
 | Manage VMs from Kubernetes | The Fabric operator and its `VirtualMachine` CRDs | [Kubernetes](KUBERNETES.md) |
 | Drive the same cloud from Terraform or the CLI | The same REST API behind `sentractl`, the console, the operator and Terraform | [API](api.md) |
 | Serve models next to your VMs | OpenAI-compatible inference on the same daemon (single-cluster Beta) | [AI Workloads](ai-workloads.md) |
-| Run agents on Macs | **Solvor**, the native Mac client for Merion | [Solvor](../integrations/macos-merion) |
+| Run agents on Macs | **Solvor**, the native Mac client for Merion | [Solvor](https://github.com/zyvorai/sentra/tree/main/integrations/macos-merion) |
 | See what a VM really costs in memory | `sentractl memory <vm>` shows PSS; `sentractl balloon` (Beta) reclaims guest memory | [Boundary doc](FLUXVM-FABRIC-BOUNDARY.md) |
 
 ## What each piece rests on

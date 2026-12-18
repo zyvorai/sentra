@@ -13,8 +13,8 @@ measured security profile.
 > marketed as “the operator cannot read this.” See [docs/merion/MERION.md](../merion/MERION.md).
 
 GitHub Actions runs the unit/policy suite + stub e2e without KVM:
-[`.github/workflows/merion.yml`](../../.github/workflows/merion.yml).  
-Lab live FluxVM gate: [`./scripts/merion-live-lab.sh`](../../scripts/merion-live-lab.sh) · [PRODUCTION.md](../merion/PRODUCTION.md).
+[`.github/workflows/merion.yml`](https://github.com/zyvorai/sentra/blob/main/.github/workflows/merion.yml).  
+Lab live FluxVM gate: [`./scripts/merion-live-lab.sh`](https://github.com/zyvorai/sentra/blob/main/scripts/merion-live-lab.sh) · [PRODUCTION.md](../merion/PRODUCTION.md).
 
 ---
 
@@ -32,7 +32,7 @@ Lab live FluxVM gate: [`./scripts/merion-live-lab.sh`](../../scripts/merion-live
 ## Step 0 — Run the CI suite locally
 
 ```bash
-cd fabric
+cd sentra
 cargo test --manifest-path agent-runtime/Cargo.toml --lib
 cargo test --manifest-path agent-runtime/Cargo.toml policy -- --nocapture
 ./scripts/merion-e2e.sh
@@ -114,7 +114,7 @@ Use Tutorial 11’s deploy JSON shape, and add Merion fields:
 
 `model_socket` is the BYO brain — swap Grok / local GGUF / vLLM without rebuilding the cell.  
 `cell_backend: firecracker` records the Merion 0.1 intent (agent kernel ≠ host kernel); the live sandbox still follows FluxVM’s sandbox API today.  
-Console UX: marketing `/keep` → **Open Agents** when signed in.
+Console UX: marketing `/merion` → **Open Agents** when signed in.
 
 ---
 
@@ -244,7 +244,7 @@ CI syntax check: `./scripts/merion-bake-browser-smoke.sh`.
 
 ## Appendix — Packaged agents (infra, migration, deploy)
 
-Merion ships Fabric-facing packs under [`examples/merion-agents/`](../../examples/merion-agents/):
+Merion ships Fabric-facing packs under [`examples/merion-agents/`](https://github.com/zyvorai/sentra/tree/main/examples/merion-agents):
 
 | Pack | Reads | Writes (ask) | Artifact |
 |---|---|---|---|

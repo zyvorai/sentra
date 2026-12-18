@@ -49,7 +49,7 @@ const config: Config = {
       attributes: {
         rel: 'apple-touch-icon',
         sizes: '180x180',
-        href: '/fabric/img/apple-touch-icon.png',
+        href: '/sentra/img/apple-touch-icon.png',
       },
     },
   ],
@@ -85,7 +85,7 @@ const config: Config = {
           showLastUpdateTime: true,
           editUrl: 'https://github.com/zyvorai/sentra/tree/main/docs/',
           // docs/merion/README.md is the GitHub landing page for Merion. The site
-          // already has /keep and docs/merion/MERION.md (the folder index), so
+          // already has /merion and docs/merion/MERION.md (the folder index), so
           // keep the README out of the docs build to avoid a duplicate route.
           exclude: [
             '**/_*.{js,jsx,ts,tsx,md,mdx}',

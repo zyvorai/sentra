@@ -328,7 +328,7 @@ VM console/VNC access is Web/REST-only (`GET /ws/console/:name`, `/ws/vnc/:name`
 | [Docker / Podman](DOCKER.md) | Local eval with compose (`hostNetwork` + KVM) |
 | Single Server | One-node deployment for development and small teams |
 | Multi-Node Cluster | HA deployment with shared storage and etcd |
-| Kubernetes Operator | VMs as CRDs with the sentrad operator ([operator/](../operator/)) |
+| Kubernetes Operator | VMs as CRDs with the sentrad operator ([operator/](https://github.com/zyvorai/sentra/tree/main/operator)) |
 | Terraform Provider | Declarative provisioning with plan/apply |
 | Edge Deployment | Lightweight single-node deployment for edge locations |
 | Air-Gapped Install | Offline installation without internet access |
@@ -493,26 +493,26 @@ optional Janus stand-in when the host has no NVIDIA GPU. Console: `/app/ai`.
 |----------|-------------|
 | [ai-workloads.md](ai-workloads.md) | Full reference: REST, CLI, Janus, PCI MIG, admit, Raft, runtimes |
 | [Tutorial 15](tutorials/15-ai-workloads.md) | Operator how-to: model → chat → MIG |
-| [scripts/bake-ai-vllm-image.sh](../scripts/bake-ai-vllm-image.sh) | Bake CUDA + vLLM qcow2 |
-| [scripts/smoke-ai-janus-lab.sh](../scripts/smoke-ai-janus-lab.sh) | Lab smoke: health, chat, MIG, admit |
-| [terraform-provider/examples/ai-workloads](../terraform-provider/examples/ai-workloads/) | Terraform model/profile/deployment/endpoint |
-| [operator/examples/ai-inference-deployment.yaml](../operator/examples/ai-inference-deployment.yaml) | ModelArtifact + InferenceDeployment CRs |
-| [operator chart admissionWebhook](../operator/charts/sentra-operator/values.yaml) | Opt-in ValidatingWebhook for InferenceDeployment |
-| [Agent Runtime ↔ Fabric](../agent-runtime/README.md#fabric-managed-inference-phase-6) | `kind: fabric` credentials for on-prem models |
+| [scripts/bake-ai-vllm-image.sh](https://github.com/zyvorai/sentra/blob/main/scripts/bake-ai-vllm-image.sh) | Bake CUDA + vLLM qcow2 |
+| [scripts/smoke-ai-janus-lab.sh](https://github.com/zyvorai/sentra/blob/main/scripts/smoke-ai-janus-lab.sh) | Lab smoke: health, chat, MIG, admit |
+| [terraform-provider/examples/ai-workloads](https://github.com/zyvorai/sentra/tree/main/terraform-provider/examples/ai-workloads) | Terraform model/profile/deployment/endpoint |
+| [operator/examples/ai-inference-deployment.yaml](https://github.com/zyvorai/sentra/blob/main/operator/examples/ai-inference-deployment.yaml) | ModelArtifact + InferenceDeployment CRs |
+| [operator chart admissionWebhook](https://github.com/zyvorai/sentra/blob/main/operator/charts/sentra-operator/values.yaml) | Opt-in ValidatingWebhook for InferenceDeployment |
+| [Agent Runtime ↔ Fabric](https://github.com/zyvorai/sentra/blob/main/agent-runtime/README.md#fabric-managed-inference-phase-6) | `kind: fabric` credentials for on-prem models |
 
 ---
 
 ## Agent Runtime
 
-Standalone component: durable agent sessions in a FluxVM sandbox, or on a GitHub runner through a FluxVM stand-in. A session runs a JavaScript worker or a `claude`, `codex`, or `gemini` CLI. Provider keys stay on the host egress broker. The crate also accepts cron schedules, signed webhooks, bounded loops, operator approvals, agent-to-agent delegation, and a small MCP server. Lives in `agent-runtime/` (Rust daemon), `sdk/agent-runtime/` (SDK + `fabric-agent` CLI), and `examples/agent-runtime/` — outside the `backend/` Cargo workspace.
+Standalone component: durable agent sessions in a FluxVM sandbox, or on a GitHub runner through a FluxVM stand-in. A session runs a JavaScript worker or a `claude`, `codex`, `gemini`, or `opencode` CLI. Provider keys stay on the host egress broker. The crate also accepts cron schedules, signed webhooks, bounded loops, operator approvals, agent-to-agent delegation, and a small MCP server. Lives in `agent-runtime/` (Rust daemon), `sdk/agent-runtime/` (SDK + `fabric-agent` CLI), and `examples/agent-runtime/` — outside the `backend/` Cargo workspace.
 
 | Document | Description |
 |----------|-------------|
-| [agent-runtime/README.md](../agent-runtime/README.md) | Deploy/run, harness, schedules, MCP, HTTP API, warm pools, session CI |
+| [agent-runtime/README.md](https://github.com/zyvorai/sentra/blob/main/agent-runtime/README.md) | Deploy/run, harness, schedules, MCP, HTTP API, warm pools, session CI |
 | [Tutorial 11](tutorials/11-agent-runtime-quickstart.md) | Build a Node.js FluxVM template and drive a session |
 | [Tutorial 13](tutorials/13-deploy-agent-from-console.md) | Build a bundle and deploy it from the web console |
 | [Tutorial 14](tutorials/14-interacting-with-agents.md) | Use cases: ops, coding, research, cron, webhook, loop, approval, handoff, IDE chat, fan-out |
-| [examples/agent-runtime/README.md](../examples/agent-runtime/README.md) | Ops health check, hello-go, warm pool, and fan-out |
+| [examples/agent-runtime/README.md](https://github.com/zyvorai/sentra/blob/main/examples/agent-runtime/README.md) | Ops health check, hello-go, warm pool, and fan-out |
 
 ---
 
@@ -521,7 +521,7 @@ Standalone component: durable agent sessions in a FluxVM sandbox, or on a GitHub
 - [integrations/README.md](integrations/README.md) — Machina, Terraform, operator, Ansible, OpenStack-compat
 - [openstack-compat.md](openstack-compat.md) — drive Fabric with `openstack` / Terraform OpenStack / Ansible `os_*`
 - [DEVOPS.md](DEVOPS.md) — CI/CD, GitOps, Terraform, probes, promotion with FluxVM
-- [examples/devops/](../examples/devops/README.md) — copy-paste pipelines and gates
+- [examples/devops/](https://github.com/zyvorai/sentra/blob/main/examples/devops/README.md) — copy-paste pipelines and gates
 - [NAMING.md](NAMING.md) — Clone URL and product naming
 
 ## Product Positioning

@@ -19,7 +19,7 @@ project, from setting up your development environment to submitting pull request
 ```bash
 # Clone the repository
 git clone https://github.com/zyvorai/sentra.git
-cd fabric
+cd sentra
 
 # Build all backend crates
 cd backend && cargo build

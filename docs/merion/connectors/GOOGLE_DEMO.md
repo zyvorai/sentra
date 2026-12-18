@@ -41,7 +41,7 @@ The downloaded file holds the client secret in plain text: keep it out of the re
   A test message.
   ```
   The chat shows "Waiting for your phone" with the recipients, subject and text. The terminal shows the same and asks; answer `y`. The draft appears in your Gmail Drafts. Nothing is sent. Use `send` in place of `draft` to send it, and try answering `n` to see that a denied send never reaches Google.
-- **Calendar:** in the third address say `agenda`, or add an event (the [agent README](../../../examples/merion-agents/calendar-agent/README.md) has the format). Guests are only emailed if you say `notify: yes`.
+- **Calendar:** in the third address say `agenda`, or add an event (the [agent README](https://github.com/zyvorai/sentra/blob/main/examples/merion-agents/calendar-agent/README.md) has the format). Guests are only emailed if you say `notify: yes`.
 
 Ctrl-C stops everything and deletes the temporary state. **Revoke access** any time at <https://myaccount.google.com/permissions>. The consent step writes `google-refresh-token.env` in the directory you ran it from (mode 0600): delete it when you are done. It is listed in `.gitignore` (with `microsoft-refresh-token.env` and `client_secret_*.json`) so `git add -A` cannot pick it up; GitHub's push protection also refused a push that had it in a commit.
 

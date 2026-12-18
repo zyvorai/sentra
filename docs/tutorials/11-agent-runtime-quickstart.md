@@ -21,11 +21,11 @@ running and reachable, Rust toolchain, Node.js 20+ locally (for the SDK/CLI),
 > deploy) all work today and are worth doing on their own — they're the
 > actual undocumented gap. Step 4 (running a full session to completion)
 > currently depends on that upstream fix landing; see
-> [agent-runtime/README.md](../../agent-runtime/README.md#host-requirements)
+> [agent-runtime/README.md](https://github.com/zyvorai/sentra/blob/main/agent-runtime/README.md#host-requirements)
 > for the latest status before assuming it will complete.
 
 GitHub Actions does not have KVM or FluxVM. The agent-runtime workflow
-still runs a full session there: [`agent-runtime/tests/session-ci.sh`](../../agent-runtime/tests/session-ci.sh)
+still runs a full session there: [`agent-runtime/tests/session-ci.sh`](https://github.com/zyvorai/sentra/blob/main/agent-runtime/tests/session-ci.sh)
 stores guest files and starts the Node worker on the runner. That covers
 the ops agent, MCP, schedules, webhooks, loops, delegation, a harness
 approval, and the hello-go agent. It is not a substitute for Step 4 on a
@@ -220,6 +220,6 @@ FluxVM daemon's own log for the guest boot state.
 
 ## Next Steps
 
-1. Reference: [agent-runtime/README.md](../../agent-runtime/README.md) — full HTTP API, warm pools, hibernation, security model
+1. Reference: [agent-runtime/README.md](https://github.com/zyvorai/sentra/blob/main/agent-runtime/README.md) — full HTTP API, warm pools, hibernation, security model
 2. Fan-out and idempotency: `request_id` and `sessions.createMany()` in the README's "Reliable retries and fan-out" section
 3. Container workloads on the same FluxVM host: [Container Groups](../container-groups.md)

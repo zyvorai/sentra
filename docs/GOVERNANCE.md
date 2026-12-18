@@ -15,12 +15,12 @@ If you later want protection again, Settings → Rules → Rulesets (or
 so owners can always merge.
 
 ```bash
-gh api repos/zyvorai/fabric/rulesets --jq '.[].name'
+gh api repos/zyvorai/sentra/rulesets --jq '.[].name'
 ```
 
 ## CODEOWNERS
 
-See [`.github/CODEOWNERS`](../.github/CODEOWNERS). Code owners are
+See [`.github/CODEOWNERS`](https://github.com/zyvorai/sentra/blob/main/.github/CODEOWNERS). Code owners are
 advisory only while branch protection is disabled.
 
 ## Releases

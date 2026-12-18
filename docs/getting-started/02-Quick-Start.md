@@ -15,10 +15,12 @@ sudo systemctl start sentrad
 Verify it is listening:
 
 ```bash
-curl -sf http://127.0.0.1:9095/health
-curl -sf http://127.0.0.1:9095/readyz | jq '{ok, store, fluxvm_ok: .fluxvm.ok}'
-curl -s http://127.0.0.1:9095/api/vms | jq .
+curl -skf https://127.0.0.1:9095/health
+curl -skf https://127.0.0.1:9095/readyz | jq '{ok, store, fluxvm_ok: .fluxvm.ok}'
+curl -sk https://127.0.0.1:9095/api/vms | jq .
 ```
+
+`sentrad` serves HTTPS by default with a self-signed certificate, so the examples in this guide use `https://` and `curl -k`. With a certificate from your own CA, drop the `-k`.
 
 Expected `/readyz` includes `"ok": true` when the store and FluxVM are ready.
 Expected VM list (may require auth depending on config):
@@ -49,7 +51,7 @@ sudo cat /var/lib/sentrad/.admin_password
 Log in to get a JWT token:
 
 ```bash
-TOKEN=$(curl -s http://127.0.0.1:9095/api/auth/login \
+TOKEN=$(curl -sk https://127.0.0.1:9095/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{"username": "admin", "password": "<your-password>"}' \
   | jq -r '.token')
@@ -69,7 +71,7 @@ You need a bootable disk image in qcow2 format. You can download a cloud image o
 
 ```bash
 # Download a Fedora cloud image via the API
-curl -s -X POST http://127.0.0.1:9095/api/images/cloud/download \
+curl -sk -X POST https://127.0.0.1:9095/api/images/cloud/download \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d '{"distro": "fedora", "version": "41"}'
@@ -90,7 +92,7 @@ sudo cp /path/to/your-image.qcow2 /var/lib/sentrad/images/
 Create a virtual machine with 2 CPUs, 2 GB RAM, and 20 GB disk:
 
 ```bash
-curl -s -X POST http://127.0.0.1:9095/api/vms \
+curl -sk -X POST https://127.0.0.1:9095/api/vms \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d '{
@@ -136,7 +138,7 @@ When FluxVM has bearer auth enabled, set `driver.fluxvm_token` in Fabric config.
 ## Step 5: Start the VM
 
 ```bash
-curl -s -X POST http://127.0.0.1:9095/api/vms/my-first-vm/start \
+curl -sk -X POST https://127.0.0.1:9095/api/vms/my-first-vm/start \
   -H "Authorization: Bearer $TOKEN" | jq .
 ```
 
@@ -151,7 +153,7 @@ Response:
 The VM starts asynchronously. Check its state:
 
 ```bash
-curl -s http://127.0.0.1:9095/api/vms/my-first-vm \
+curl -sk https://127.0.0.1:9095/api/vms/my-first-vm \
   -H "Authorization: Bearer $TOKEN" | jq .state
 ```
 
@@ -162,7 +164,7 @@ Once started, the state will be `"running"`.
 You can pass `VMStartOptions` to configure KVM, TPM, networking, and more:
 
 ```bash
-curl -s -X POST http://127.0.0.1:9095/api/vms/my-first-vm/start \
+curl -sk -X POST https://127.0.0.1:9095/api/vms/my-first-vm/start \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d '{
@@ -180,7 +182,7 @@ curl -s -X POST http://127.0.0.1:9095/api/vms/my-first-vm/start \
 Open your browser and navigate to:
 
 ```
-http://127.0.0.1:9095
+https://127.0.0.1:9095
 ```
 
 Log in with:
@@ -202,7 +204,7 @@ From the web dashboard, click the **Console** button on any running VM to open a
 Connect to the WebSocket console endpoint:
 
 ```
-ws://127.0.0.1:9095/api/ws/console/{vm-name}?token=<your-jwt-token>
+wss://127.0.0.1:9095/api/ws/console/{vm-name}?token=<your-jwt-token>
 ```
 
 ---
@@ -210,7 +212,7 @@ ws://127.0.0.1:9095/api/ws/console/{vm-name}?token=<your-jwt-token>
 ## Step 8: View VM Metrics
 
 ```bash
-curl -s http://127.0.0.1:9095/api/vms/my-first-vm/metrics \
+curl -sk https://127.0.0.1:9095/api/vms/my-first-vm/metrics \
   -H "Authorization: Bearer $TOKEN" | jq .
 ```
 
@@ -221,7 +223,7 @@ Response includes CPU usage, memory usage, disk usage, and network I/O.
 ## Step 9: Stop the VM
 
 ```bash
-curl -s -X POST http://127.0.0.1:9095/api/vms/my-first-vm/stop \
+curl -sk -X POST https://127.0.0.1:9095/api/vms/my-first-vm/stop \
   -H "Authorization: Bearer $TOKEN" | jq .
 ```
 
@@ -230,7 +232,7 @@ curl -s -X POST http://127.0.0.1:9095/api/vms/my-first-vm/stop \
 ## Step 10: Delete the VM
 
 ```bash
-curl -s -X DELETE http://127.0.0.1:9095/api/vms/my-first-vm \
+curl -sk -X DELETE https://127.0.0.1:9095/api/vms/my-first-vm \
   -H "Authorization: Bearer $TOKEN"
 ```
 

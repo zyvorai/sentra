@@ -182,7 +182,7 @@ Kubernetes API --> Controller (watches VirtualMachine CRs) --> Sentra REST API -
 
 The operator continuously reconciles desired state with actual VM state, handling creation, updates, deletion, and status reporting.
 
-See [operator/README.md](../operator/README.md) for full documentation.
+See [operator/README.md](https://github.com/zyvorai/sentra/blob/main/operator/README.md) for full documentation.
 
 ---
 
@@ -215,7 +215,7 @@ resource "sentra_vm" "web" {
 
 Features: full CRUD lifecycle, import existing VMs, plan/apply workflow with diffs, cloud-init/TPM/VNC/tags support.
 
-See [terraform-provider/README.md](../terraform-provider/README.md) for full documentation.
+See [terraform-provider/README.md](https://github.com/zyvorai/sentra/blob/main/terraform-provider/README.md) for full documentation.
 
 ---
 

@@ -1,11 +1,11 @@
 # Getting started
 
-Install, start the daemon, pick a deploy path and verify it. Back to the [README](../README.md).
+Install, start the daemon, pick a deploy path and verify it. Back to the [README](https://github.com/zyvorai/sentra/blob/main/README.md).
 
 ## Quick start
 
 ```bash
-git clone https://github.com/zyvorai/sentra.git fabric && cd fabric
+git clone https://github.com/zyvorai/sentra.git && cd sentra
 # Fedora, RHEL, Ubuntu or Debian: installs packages and Rust, builds, installs and starts the daemon
 sudo ./setup.sh
 
@@ -30,12 +30,12 @@ sentractl create web-01 --image fedora-41 --cpus 2 --memory 4096 --tenant acme
 | Bare-metal remote host | `./scripts/deploy remote USER@HOST` |
 | **Kubernetes (k3s lab / Helm)** | [`./scripts/deploy k8s USER@HOST`](deploy.md#run-on-kubernetes) → [docs/KUBERNETES.md](KUBERNETES.md) |
 | **AI inference (Beta)** | [Tutorial 15](tutorials/15-ai-workloads.md) · [docs/ai-workloads.md](ai-workloads.md) · console `/app/ai` |
-| **Merion** (agent workstation) | [Tutorial 16](tutorials/16-merion-workstation.md) · [Tutorial 17](tutorials/17-merion-pdf-brief.md) · [docs/merion/MERION.md](merion/MERION.md) · `./scripts/merion-live-lab.sh` · console `/keep` · [Pages](https://zyvorai.github.io/sentra/merion/) · `./scripts/merionctl` |
+| **Merion** (agent workstation) | [Tutorial 16](tutorials/16-merion-workstation.md) · [Tutorial 17](tutorials/17-merion-pdf-brief.md) · [docs/merion/MERION.md](merion/MERION.md) · `./scripts/merion-live-lab.sh` · console `/app/merion` · [Pages](https://zyvorai.github.io/sentra/merion/) · `./scripts/merionctl` |
 | Declarative VMs | `sentractl apply -f config.yaml` |
-| Terraform | [terraform-provider/](../terraform-provider/) |
-| K8s operator (CRDs → API) | [operator/](../operator/) |
-| Ansible | [ansible/](../ansible/) |
-| Dev on a laptop | [QUICKSTART.md](../QUICKSTART.md) |
+| Terraform | [terraform-provider/](https://github.com/zyvorai/sentra/tree/main/terraform-provider) |
+| K8s operator (CRDs → API) | [operator/](https://github.com/zyvorai/sentra/tree/main/operator) |
+| Ansible | [ansible/](https://github.com/zyvorai/sentra/tree/main/ansible) |
+| Dev on a laptop | [QUICKSTART.md](https://github.com/zyvorai/sentra/blob/main/QUICKSTART.md) |
 
 Default ports: **9095** (API + UI), **7788** (FluxVM on localhost).
 
