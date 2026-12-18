@@ -621,3 +621,36 @@ export declare function fundWorkflowRetry(client: Fabric, plan: Workflow, option
     priceFile: { currency: string; prices: Record<string, { input_per_mtok: number; output_per_mtok: number }> };
   };
 }): Promise<WorkflowRetryFunding>;
+
+export interface WorkflowSettlementTotals {
+  reservedMicros: number;
+  previousMicros: number | null;
+  limitMicros: number | null;
+  knownMicros: number;
+  actualMicros: number | null;
+  varianceMicros: number | null;
+  remainingMicros: number | null;
+  overReserve: boolean;
+  overLimit: boolean;
+}
+export interface WorkflowSettlement {
+  runId: string;
+  reviewHash: string;
+  currency: string;
+  complete: boolean;
+  passed: boolean;
+  totals: WorkflowSettlementTotals;
+  agents: Array<WorkflowSettlementTotals & { agent: string }>;
+  steps: Array<{
+    id: string; agent: string; status: WorkflowJob["status"];
+    reservedMicros: number; actualMicros: number | null;
+    issues: Array<BriefUsageReport["sessions"][number]["issues"][number] |
+      "queued" | "pending_replay" | "incomplete_audit" | "cost_overflow">;
+  }>;
+}
+export declare function settleWorkflowRetry(client: Fabric, plan: Workflow, options: {
+  checkpoint: string;
+  policy?: WorkflowAnalysisOptions;
+  priceFile: { currency: string; prices: Record<string, { input_per_mtok: number; output_per_mtok: number }> };
+  signal?: AbortSignal;
+}): Promise<WorkflowSettlement>;

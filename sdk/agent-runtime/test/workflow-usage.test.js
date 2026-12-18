@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { workflowStatus, fundWorkflowRetry, retryWorkflow, runWorkflow, workflowUsage } from "@zyvor/sentra-agent/workflow";
+import { settleWorkflowRetry, workflowStatus, fundWorkflowRetry, retryWorkflow, runWorkflow, workflowUsage } from "@zyvor/sentra-agent/workflow";
 
 const plan = { steps: [
   { id: "source", agent: "reader", input: "secret", user_id: "alice" },
@@ -232,4 +232,72 @@ test("spending settings are stable across asynchronous audit reads", async t => 
   const promise = fundWorkflowRetry(client, plan, { checkpoint: root, policy, spend: settings });
   settings.agentLimitsMicros.writer = 999999;
   assert.deepEqual((await promise).reasons, ["agent_limit"]);
+});
+
+async function funded(t, settings = spend) {
+  const { client, root, records, calls } = await fixture(t);
+  const checkpoint = root + ".funded";
+  await fundWorkflowRetry(client, plan, { checkpoint: root, destination: checkpoint, policy, spend: settings });
+  const settle = overrides => settleWorkflowRetry(client, plan, { checkpoint, policy, priceFile, ...overrides });
+  const resume = () => runWorkflow(client, plan, { checkpoint, policy, resume: true });
+  calls.length = 0;
+  return { checkpoint, settle, resume, client, calls, records };
+}
+
+test("settlement reads only new attempts and compares actual charges to each approved limit", async t => {
+  const { settle, resume, calls, checkpoint } = await funded(t, {
+    ...spend, agentLimitsMicros: { writer: 750000, reader: 500000 },
+  });
+  const preview = await settle();
+  assert.equal(preview.complete, false);
+  assert.equal(preview.totals.remainingMicros, null);
+  assert.deepEqual(preview.steps[0].issues, ["queued"]);
+  assert.deepEqual(calls, []);
+  await resume();
+  const before = readFileSync(checkpoint);
+  const result = await settle();
+  assert.deepEqual(calls, ["private-2"]);
+  assert.equal(result.complete, true);
+  assert.equal(result.passed, false);
+  assert.equal(result.totals.actualMicros, 500000);
+  assert.equal(result.totals.varianceMicros, 250000);
+  assert.equal(result.totals.remainingMicros, -250000);
+  assert.equal(result.totals.overLimit, true);
+  assert.equal(result.agents.find(a => a.agent === "writer").overLimit, true);
+  assert.equal(result.agents.find(a => a.agent === "reader").actualMicros, 0);
+  assert.doesNotMatch(JSON.stringify(result), /private-|secret|alice|sessionId/);
+  assert.deepEqual(readFileSync(checkpoint), before);
+});
+
+test("exact reserve passes, missing audit cannot imply savings, foreign input fails closed", async t => {
+  const { settle, resume, client, records } = await funded(t, {
+    ...spend, limitMicros: 1500000, agents: {},
+  });
+  await resume();
+  const result = await settle();
+  assert.equal(result.passed, true);
+  assert.equal(result.totals.remainingMicros, 0);
+  client.evidence.audit = async () => ({ chain: { chain_ok: true }, items: [] });
+  const unknown = await settle();
+  assert.equal(unknown.passed, false);
+  assert.equal(unknown.totals.varianceMicros, null);
+  assert.deepEqual(unknown.steps[0].issues, ["empty_audit"]);
+  records.get("private-2").input.results.source = "changed";
+  await assert.rejects(settle(), /identity mismatch/);
+});
+
+test("price drift, missing receipt details and changed allocations fail before runtime reads", async t => {
+  const { settle, calls, checkpoint, resume } = await funded(t);
+  await resume();
+  await assert.rejects(settle({ priceFile: { ...priceFile, prices: {} } }), /original price/);
+  await assert.rejects(settle({ policy: undefined }), /policy/);
+  await assert.rejects(settle({ signal: AbortSignal.abort() }), /abort/i);
+  const state = JSON.parse(readFileSync(checkpoint));
+  state.fundingReview.details.allocations[0].reservedMicros++;
+  writeFileSync(checkpoint, JSON.stringify(state));
+  await assert.rejects(settle(), /invalid retry funding/);
+  delete state.fundingReview.details;
+  writeFileSync(checkpoint, JSON.stringify(state));
+  await assert.rejects(settle(), /step allocations/);
+  assert.deepEqual(calls, []);
 });
