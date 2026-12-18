@@ -56,6 +56,8 @@ async fn main() -> Result<()> {
     tokio::spawn(app::auto_hibernate_loop(state.clone()));
     tokio::spawn(app::expiry_loop(state.clone()));
     tokio::spawn(sentra_agent_runtime::canary::canary_loop(state.clone()));
+    // a bad escalation setting stops the start, so nobody believes it is on
+    sentra_agent_runtime::reminders::Schedule::from_env().map_err(anyhow::Error::msg)?;
     tokio::spawn(sentra_agent_runtime::reminders::reminder_loop(
         state.clone(),
     ));
