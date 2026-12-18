@@ -275,7 +275,7 @@ fn progress_of(events: &[SessionEvent], previous: Option<&Value>) -> (bool, f64)
     (progressed, cost)
 }
 
-async fn admit(
+pub(crate) async fn admit(
     state: &Arc<AppState>,
     agent: &str,
     input: Value,
@@ -428,6 +428,28 @@ pub(crate) async fn create_webhook(
     };
     crate::app::check_session_user(&agent, req.user_id.as_deref())?;
     let events = clean_events(&req.events).map_err(ApiError::bad_request)?;
+    let kind = req.kind.trim().to_ascii_lowercase();
+    let senders = match kind.as_str() {
+        "" => {
+            if !req.senders.is_empty() {
+                return Err(ApiError::bad_request(
+                    "senders only applies to kind \"email\"",
+                ));
+            }
+            Vec::new()
+        }
+        "email" => {
+            if !events.is_empty() {
+                return Err(ApiError::bad_request("an email webhook takes no events"));
+            }
+            crate::mail::clean_senders(&req.senders).map_err(ApiError::bad_request)?
+        }
+        other => {
+            return Err(ApiError::bad_request(format!(
+                "unknown webhook kind '{other}' (only \"email\")"
+            )))
+        }
+    };
     let secret = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let record = WebhookRecord {
         id: Uuid::new_v4(),
@@ -441,6 +463,8 @@ pub(crate) async fn create_webhook(
         stopped_reason: None,
         user_id: req.user_id,
         events,
+        kind,
+        senders,
     };
     state
         .store
@@ -455,7 +479,7 @@ pub(crate) async fn create_webhook(
             AuditPhase::Performed,
             "merion.webhook.created",
             Some(record.agent.clone()),
-            json!({ "webhook_id": record.id, "user_id": record.user_id }),
+            json!({ "webhook_id": record.id, "user_id": record.user_id, "kind": record.kind }),
         )
         .await;
     Ok((
@@ -600,6 +624,9 @@ pub(crate) async fn webhook_ingress(
     // GitHub signs the raw body with HMAC-SHA256 under the webhook's secret and sends it as `x-hub-signature-256: sha256=<hex>`.
     if !signature_matches(&webhook.secret, &body, signature_header(&headers)) {
         return Err(ApiError::unauthorized("invalid webhook signature"));
+    }
+    if webhook.kind == "email" {
+        return crate::mail::ingest(&state, webhook, &body).await;
     }
     let github = github_event(&headers);
     if let Some(g) = &github {
@@ -1102,6 +1129,8 @@ mod tests {
                 bounds: Default::default(),
                 user_id: None,
                 events: Vec::new(),
+                kind: String::new(),
+                senders: Vec::new(),
             }),
         )
         .await

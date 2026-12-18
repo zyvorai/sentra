@@ -104,6 +104,16 @@ When the CLI prints `ZYVOR_APPROVAL <question>`, the runtime opens an operator a
 
 - `POST /v1/schedules` with a five-field UTC cron expression admits a session each time it is due.
 - `POST /v1/webhooks` returns an HMAC secret once. Callers `POST /v1/hooks/{id}` with `X-Zyvor-Signature: sha256=<hex>` over the raw body. That route does not use the API bearer token. GitHub's `X-Hub-Signature-256` is accepted too; set `events` (for example `["pull_request"]`) to run only on those `X-GitHub-Event` values.
+
+- **Email trigger.** Sentra has no mail server. Create the webhook with `{"agent": "inbox", "kind": "email", "senders": ["@corp.com", "ceo@other.org"], "bounds": {"max_runs": 100}}` (`senders` is required: exact addresses or `@domain`, which matches that domain only, not subdomains). A mail relay then posts one normalized message to `POST /v1/hooks/{id}`, signed like any hook:
+
+  ```sh
+  BODY='{"message_id":"<abc123@mail.corp.com>","from":"Ann <ann@corp.com>","to":"inbox@example.dev","subject":"Invoice 42","text":"Please pay by Friday.","received_at":"2026-01-02T09:00:00Z"}'
+  SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$HOOK_SECRET" -hex | sed 's/^.* //')
+  curl -sS -X POST "$RUNTIME/v1/hooks/$HOOK_ID" -H "x-zyvor-signature: sha256=$SIG" -H 'content-type: application/json' --data-binary "$BODY"
+  ```
+
+  Answers: `202 {"session_id"}` run started; `200 {"ignored":true}` sender not on the list (the relay should not retry); `200 {"duplicate":true,"session_id"}` this `message_id` already ran; `401` bad signature; `400` malformed message or subject over 200 characters; `413` text over 64 KiB or body over 128 KiB; `429` the webhook's bounds are spent. The run's input is the webhook's static input plus `email: {untrusted: true, from, subject, text, message_id}`: treat it as untrusted text (control and bidirectional-override characters are removed, and the session starts tainted as `email:<domain>`). Only the parsed address decides the sender, never the display name. **The relay must verify SPF, DKIM and DMARC before it posts**: Sentra only sees the address the relay sends, and the HMAC proves only that the relay sent it. The journal records `mail.started|ignored|duplicate|rejected` with the sender address and message id, never the subject or body.
 - `POST /v1/loops` repeats a session until `max_runs`, `max_duration_secs`, `max_cost`, or `max_no_progress`. A loop must set one of those.
 
 ## MCP
