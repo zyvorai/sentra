@@ -525,3 +525,28 @@ export interface WorkflowAnalysis {
   >;
 }
 export declare function analyzeWorkflow(source: Workflow, options?: WorkflowAnalysisOptions): WorkflowAnalysis;
+
+export type WorkflowHistoryMetric = "sessions" | "retries" | "unconfirmed" | "branches" | "overlaps";
+export interface WorkflowHistoryCounts {
+  sessions: number;
+  retries: number;
+  recovered: number;
+  failed: number;
+  unconfirmed: number;
+  reused: number;
+}
+export interface WorkflowHistoryReport {
+  rootRunId: string;
+  guarded: boolean;
+  passed: boolean;
+  totals: WorkflowHistoryCounts & { branches: number; overlaps: number };
+  runs: Array<WorkflowHistoryCounts & {
+    runId: string; parentRunId: string | null; leaf: boolean;
+    completed: number; pending: number; skipped: number; retained: number;
+  }>;
+  agents: Array<WorkflowHistoryCounts & { agent: string }>;
+  overlaps: Array<{ parentRunId: string; step: string; runs: string[] }>;
+  violations: Array<{ metric: WorkflowHistoryMetric; actual: number; maximum: number }>;
+}
+export declare function workflowHistory(paths: string[],
+  limits?: Partial<Record<WorkflowHistoryMetric, number>>): WorkflowHistoryReport;

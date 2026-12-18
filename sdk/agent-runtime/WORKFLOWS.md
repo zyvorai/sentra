@@ -326,3 +326,55 @@ hard links. It preserves the original file and records its run ID as
 `parentRunId`. Reports omit task payloads. The new checkpoint contains
 plaintext reused results and needs the same protection as the original.
 Reused results are historical. Unpinned new work can run on a later deployment.
+
+## Review retry history offline
+
+Supply one original checkpoint and the retry checkpoints you want to inspect.
+Include every intermediate parent. Order does not matter. The command reads
+local files only and accepts no runtime credentials.
+
+```sh
+fabric-agent workflow history original.json retry-a.json retry-b.json
+fabric-agent workflow history original.json retry-a.json retry-b.json --limits limits.json
+```
+
+The SDK equivalent is `workflowHistory(paths, limits)` from
+`@zyvor/sentra-agent/workflow`. The report groups work by run and agent.
+For example, if both retries repeat the same failed review, each with a new
+session, the report counts two retries and one overlap. If each also reuses
+a successful test result, the original test counts as one session and two
+reuses.
+
+Use nonnegative integer maxima in the optional limits file. Omitted metrics
+have no limit.
+
+```json
+{
+  "sessions": 25,
+  "retries": 5,
+  "unconfirmed": 0,
+  "branches": 2,
+  "overlaps": 0
+}
+```
+
+| Metric | What it counts |
+| --- | --- |
+| sessions | Distinct recorded sessions, including running sessions. |
+| retries | New sessions for previously failed, cancelled or expired steps. A newly unblocked step is a first attempt. |
+| unconfirmed | Starts without a saved session ID. Reconcile them before relying on the total. |
+| branches | Leaf runs among the supplied files. A single chain has one leaf. |
+| overlaps | Parent and step pairs with fresh sessions in multiple direct children. This does not imply simultaneous execution. |
+
+`recovered` counts retries that completed. `failed` includes new failures,
+expirations and cancellations. A retained failure is counted only when it
+first occurred. Per-run `completed` includes reused results. A passing report
+means the supplied limits held even if some steps failed. Exit codes are
+0 for pass, 2 for exceeded limits and 1 for invalid settings or checkpoints.
+
+Use trusted private files. The reader checks parent links, plan and policy
+consistency, session ownership across steps and unchanged reused results.
+These checks cannot authenticate files or discover omitted sibling runs.
+Files are read individually, so a running workflow can advance during review.
+The report includes run IDs, agent names and overlapping step IDs. It omits
+session IDs, file paths, credentials, saved results and their hashes.

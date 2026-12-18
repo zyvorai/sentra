@@ -255,3 +255,21 @@ test("retry previews and prepares fresh work without session calls", async t => 
   assert.equal((await run("resume", "plan.json", "next.json")).code, 1);
   assert.equal(requests.length, count);
 });
+
+test("history checks limits offline and returns separate errors for incomplete ancestry", async t => {
+  const { cwd, run, requests } = await setup(t, "failed");
+  assert.equal((await run("run", "plan.json", "original.json")).code, 2);
+  const count = requests.length;
+  assert.equal((await run("retry", "plan.json", "original.json", "--out", "next.json")).code, 0);
+  const args = ["history", "next.json", "original.json"];
+  const result = await run(...args);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).totals.sessions, 1);
+  assert.doesNotMatch(result.stdout, /local-fixture|sensitive|sessionId/);
+  await writeFile(join(cwd, "limits.json"), JSON.stringify({ sessions: 0 }));
+  const over = await run(...args, "--limits", "limits.json");
+  assert.equal(over.code, 2);
+  assert.equal(JSON.parse(over.stdout).violations[0].actual, 1);
+  assert.equal((await run("history", "next.json")).code, 1);
+  assert.equal(requests.length, count);
+});
