@@ -1,0 +1,90 @@
+---
+title: Outbound integrations
+sidebar_position: 4
+---
+
+# Outbound integrations: webhooks, telemetry and SIEM export
+
+This page covers what the runtime sends out. Everything here is set in the runtime's environment (`secrets/runtime.env` in the [install guide](../operator/install.md)); the full variable list is in [Environment variables](../operator/environment.md). Restart the runtime after a change.
+
+## Approval webhook
+
+```bash
+ZYVOR_AGENT_APPROVAL_WEBHOOK=https://hooks.example.com/sentra
+ZYVOR_AGENT_APPROVAL_WEBHOOK_SECRET=<long random string>
+```
+
+Every new approval is POSTed to the URL. The runtime refuses to start if the URL is set without the secret. The request carries `x-zyvor-event: approval.requested`, an `x-zyvor-signature: sha256=<hmac>` header, and a JSON body whose `approval` object holds `id`, `agent`, `kind`, `subject`, `planned_action` and `created_at`. The same URL also receives run and alert events.
+
+## Run webhook
+
+```bash
+ZYVOR_AGENT_RUN_WEBHOOK=https://hooks.example.com/runs
+ZYVOR_AGENT_RUN_WEBHOOK_SECRET=<long random string>
+```
+
+The URL must be `https`, or `http` on loopback. Without the secret the run webhook is off. Events seen: `run.started` and `run.finished`, each with `agent`, `agent_version`, `session_id` and a timestamp. Events are written to disk and retried for up to a day.
+
+## Verify a signature
+
+Both webhooks sign the exact request body with HMAC-SHA256 and send `sha256=<hex>`. In Python:
+
+```python
+import hmac, hashlib
+
+def valid(body: bytes, header: str, secret: bytes) -> bool:
+    mac = "sha256=" + hmac.new(secret, body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(mac, header)
+```
+
+Compute it over the raw bytes you received, before any JSON parsing.
+
+## OpenTelemetry
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=https://collector.example.com
+OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer abc
+OTEL_SERVICE_NAME=sentra-agents     # default: zyvor-merion-runtime
+```
+
+The endpoint must be `https` or loopback `http`, and only `http/json` is supported. The runtime posts logs to `<endpoint>/v1/logs` with the service name as a resource attribute.
+
+## SIEM export (OCSF)
+
+`GET /v1/export/audit?format=ocsf` returns the audit journal as newline-delimited JSON shaped like OCSF API Activity (class 6003), one event per journal row. It needs both the operator token and an export token:
+
+```bash
+TOK=$(curl -s -X POST -H "Authorization: Bearer $SENTRA_AGENT_TOKEN" -H 'content-type: application/json' \
+  $URL/v1/export-tokens -d '{"scope":"audit:read:1h","ttl_seconds":600}' | jq -r .token)
+curl -sD- -H "Authorization: Bearer $SENTRA_AGENT_TOKEN" -H "X-Merion-Export-Token: $TOK" \
+  "$URL/v1/export/audit?format=ocsf&limit=500" -o audit.ndjson
+```
+
+Each event holds the row's hash in `metadata.uid`. The response header `x-merion-audit-chain` says `ok` or `broken`. Seen:
+
+| Call | Result |
+|---|---|
+| operator token and export token | 200, content type `application/x-ndjson`, `x-merion-audit-chain: ok` |
+| operator token only | 403 |
+| export token only, in either header | 401 |
+
+Scopes start with `audit:` or `trajectory:`, or are `pack`. A `trajectory:` token also allows the audit export (see `export_tokens.rs`). The mapping to OCSF was not run through the OCSF schema validator, and the journal file stays the source of truth.
+
+## Chat, phone, model gateways, vault, MCP and A2A
+
+These exist and are documented elsewhere, but have **not** been run against a real service in this documentation pass:
+
+| Integration | Where it is described |
+|---|---|
+| Slack, Teams, Telegram, WhatsApp approvals | `docs/merion/design/chatops-approvals.md` (its own page says it has not been run against a real Slack workspace or Teams tenant; Teams is link-only) |
+| Phone signing and push relays | `docs/merion/mobile/README.md` |
+| Model fallback chains, budgets | `docs/merion/MODELS.md` |
+| HashiCorp Vault credential sources | `docs/merion/vault/README.md`, `docs/merion/design/credential-sources.md` |
+| MCP servers and the runtime as an MCP server | `docs/merion/design/mcp-gateway.md` |
+| A2A server and remote agents | `docs/merion/design/a2a.md` |
+
+## What was checked
+
+On 2026-12-18 on a lab host, with a local listener standing in for the receiver: approval, run and OTLP delivery; the run-webhook signatures recomputed and matched for both events; the OCSF export with the three token combinations in the table.
+
+Not checked: any real receiver (Slack, Teams, a SIEM, an OpenTelemetry collector), the approval webhook's signature recomputed (its prefix was seen, the body is longer than the listener kept), OTLP traces for model and tool calls (only logs were seen), alert events, retries after a failed delivery, the OCSF schema, and every row of the last table.

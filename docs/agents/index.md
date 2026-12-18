@@ -13,6 +13,7 @@ Sentra's agent platform runs agents (JavaScript or TypeScript, or a coding-agent
 | **Operator** | install it, set secrets and model keys, back up, check what each setting does | [Install on one Linux host](operator/install.md), then [Environment variables](operator/environment.md) |
 | **Developer** | write and deploy an agent, start it from a schedule, webhook, GitHub event or email | [First agent](developer/first-agent.md), then [Triggers](developer/triggers.md) |
 | **Developer or integrator** | let a person or another system use the API with limited access | [Tokens and roles](developer/tokens-and-roles.md), then the [API reference](developer/api-reference.md) |
+| **Operator or developer** | send approvals, runs and the audit journal to other systems | [Outbound integrations](developer/integrations.md) |
 | **Developer** | test an agent and stop a bad release | [Evals and the CI gate](developer/evals-and-ci.md) |
 | **Anyone using the console** | find your way around the agent pages | [Console tour](console/tour.md) |
 | **Approver** | decide what an agent asks to do | [Deciding approvals](approver/deciding-approvals.md) |
@@ -31,7 +32,7 @@ Sentra's agent platform runs agents (JavaScript or TypeScript, or a coding-agent
 
 ## What these guides were checked against
 
-Each guide ends with what was run, when and where, and what was not. They were written from a clean install on one Linux host. Not yet written: a guide for the outbound integrations (Slack, Teams, Telegram, OTLP, SIEM export, MCP and A2A), most of which have not been run against a real service. Until then, see `agent-runtime/README.md` and `docs/merion/design/`.
+Each guide ends with what was run, when and where, and what was not. They were written from a clean install on one Linux host. The chat, phone, Vault, MCP and A2A integrations have not been run against a real service; the integrations page lists where each is described.
 
 ## Names
 
