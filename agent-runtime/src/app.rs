@@ -1483,7 +1483,7 @@ async fn admit_session(
             forked_from: None,
             rerun_of: req.rerun_of,
             user_id: req.user_id.clone(),
-            tainted_by: vec![],
+            tainted_by: crate::mail::initial_taint(&req.input),
             writes: 0,
             tool_calls: 0,
             shadow,
