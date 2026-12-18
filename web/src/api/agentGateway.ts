@@ -409,6 +409,37 @@ export const listAgentVersions = (name: string) => apiGet<AgentVersions>(agentPa
 /** Admin: the CycloneDX 1.6 bill of materials of one deployed version (parts, pinned skills, model, hosts, settings). */
 export const getAgentBom = (name: string, version: string) =>
   apiGet<unknown>(agentPath('agents', name, 'versions', version, 'bom'))
+export interface CanaryStats {
+  runs: number
+  failed: number
+  rated: number
+  down: number
+}
+export interface CanaryView {
+  agent: string
+  version: string
+  percent: number
+  state: 'active' | 'aborted' | 'promoted' | 'ended'
+  started_at: string
+  ended_at?: string | null
+  reason?: string | null
+  eval_gate_skipped: boolean
+  live_version: string
+  /** How the candidate and the live version have each done since the canary began. */
+  canary: CanaryStats
+  live: CanaryStats
+  abort_rule: { failed_runs: number; min_rated_runs: number; thumbs_down_gap_points: number }
+}
+/** The agent's active canary, or the last one that ended; null when it never had one. */
+export async function getCanary(name: string): Promise<CanaryView | null> {
+  const res = await apiFetch(agentPath('agents', name, 'canary'))
+  if (res.status === 404) return null
+  return parseJsonResponse<CanaryView>(res)
+}
+/** Admin: send `percent` (1 to 50) of new sessions to `version`. The runtime holds back a version the evals do not back (409 "eval gate: ..."), unless `skipEvalGate`. */
+export const startCanary = (name: string, version: string, percent: number, skipEvalGate = false) =>
+  apiPost<CanaryView>(agentPath('agents', name, 'canary'), skipEvalGate ? { version, percent, skip_eval_gate: true } : { version, percent })
+export const endCanary = (name: string) => apiDelete(agentPath('agents', name, 'canary'))
 /** `requireEval` makes the runtime refuse a version with no eval result or a clear drop (409 "eval gate: ..."). */
 export const promoteAgentVersion = (name: string, version: string, requireEval = false) =>
   apiPost<AgentRecord>(agentPath('agents', name, 'promote'), requireEval ? { version, require_eval: true } : { version })
