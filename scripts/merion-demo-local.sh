@@ -81,10 +81,10 @@ for _ in $(seq 1 100); do curl -sf -o /dev/null "http://127.0.0.1:$API_PORT/heal
 curl -sf -o /dev/null "http://127.0.0.1:$API_PORT/healthz" || { echo "the runtime did not start:"; tail -20 "$WORK/runtime.log"; exit 1; }
 
 # an agent to chat with (no model, no credentials): the simulator runs it like any other cell, unsigned because Keep mode is off here
-FABRIC_AGENT_URL="http://127.0.0.1:$API_PORT" FABRIC_AGENT_TOKEN="$OP_TOKEN" node "$ROOT/sdk/agent-runtime/src/cli.js" pack deploy "$ROOT/examples/merion-agents/echo-agent" >"$WORK/echo-agent.out" 2>&1 \
+SENTRA_AGENT_URL="http://127.0.0.1:$API_PORT" SENTRA_AGENT_TOKEN="$OP_TOKEN" node "$ROOT/sdk/agent-runtime/src/cli.js" pack deploy "$ROOT/examples/merion-agents/echo-agent" >"$WORK/echo-agent.out" 2>&1 \
   || { echo "could not deploy echo-agent:"; tail -5 "$WORK/echo-agent.out"; }
 # an agent that uses your memory and goals (see docs/merion/memory/README.md): say "remember ..." to it
-FABRIC_AGENT_URL="http://127.0.0.1:$API_PORT" FABRIC_AGENT_TOKEN="$OP_TOKEN" node "$ROOT/sdk/agent-runtime/src/cli.js" pack deploy "$ROOT/examples/merion-agents/memory-agent" >"$WORK/memory-agent.out" 2>&1 \
+SENTRA_AGENT_URL="http://127.0.0.1:$API_PORT" SENTRA_AGENT_TOKEN="$OP_TOKEN" node "$ROOT/sdk/agent-runtime/src/cli.js" pack deploy "$ROOT/examples/merion-agents/memory-agent" >"$WORK/memory-agent.out" 2>&1 \
   || { echo "could not deploy memory-agent:"; tail -5 "$WORK/memory-agent.out"; }
 
 USER_TOKEN="$(curl -fsS -X POST -H "Authorization: Bearer $OP_TOKEN" -H 'content-type: application/json' \
