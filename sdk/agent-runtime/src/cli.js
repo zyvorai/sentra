@@ -17,6 +17,7 @@ fabric-agent eval run <eval id|name> [--min-pass-rate 0.9] [--max-cost usd] [--b
 fabric-agent route explain <policy.json> <request.json>
 fabric-agent route simulate <policy.json> <trace.json>
 fabric-agent workflow validate <plan.json>
+fabric-agent workflow analyze <plan.json> [policy.json]
 fabric-agent workflow preflight <plan.json>
 fabric-agent workflow run|resume <plan.json> <checkpoint.json>
 fabric-agent workflow status <checkpoint.json>

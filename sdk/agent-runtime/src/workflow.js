@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+export { analyzeWorkflow } from "./workflow-analysis.js";
 export { preflightWorkflow } from "./workflow-preflight.js";
 import { randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";

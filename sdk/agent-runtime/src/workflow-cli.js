@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { readFile } from "node:fs/promises";
 import { Fabric } from "./index.js";
-import { preflightWorkflow, runWorkflow, validateWorkflow, workflowStatus } from "./workflow.js";
+import { analyzeWorkflow, preflightWorkflow, runWorkflow, validateWorkflow, workflowStatus } from "./workflow.js";
 
 export async function workflowCommand(args) {
   const [command, file, checkpoint] = args;
@@ -10,15 +10,26 @@ export async function workflowCommand(args) {
     print(workflowStatus(file));
     return 0;
   }
+  const analyze = command === "analyze" && [2, 3].includes(args.length);
   const validate = command === "validate";
   const preflight = command === "preflight";
-  if (!((validate || preflight) && args.length === 2) &&
+  if (!analyze && !((validate || preflight) && args.length === 2) &&
       !(["run", "resume"].includes(command) && args.length === 3)) {
-    throw new Error("expected validate|preflight PLAN, status CHECKPOINT or run|resume PLAN CHECKPOINT");
+    throw new Error("expected analyze PLAN [POLICY], validate|preflight PLAN, status CHECKPOINT or run|resume PLAN CHECKPOINT");
   }
   let source;
   const text = await readFile(file, "utf8");
   try { source = JSON.parse(text); } catch { throw new Error("invalid workflow JSON"); }
+  if (analyze) {
+    let policy = {};
+    if (args.length === 3) {
+      const data = await readFile(checkpoint, "utf8");
+      try { policy = JSON.parse(data); } catch { throw new Error("invalid workflow policy JSON"); }
+    }
+    const report = analyzeWorkflow(source, policy);
+    print(report);
+    return report.passed ? 0 : 2;
+  }
   if (validate) {
     print(validateWorkflow(source));
     return 0;

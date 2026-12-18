@@ -448,3 +448,32 @@ export declare function compareMissionFleet(
   baseline: MissionFleetBaseline, current: MissionFleetBaseline,
   options?: { expectedHash?: string; maxAgeMs?: number; maxCurrentAgeMs?: number; thresholds?: Partial<Record<FleetChangeMetric, number>> },
 ): MissionFleetChanges;
+
+export interface WorkflowAnalysisOptions {
+  /** Positive integer time units per step ID. Omitted steps take one unit. */
+  durations?: Record<string, number>;
+  maxElapsed?: number;
+  maxPeak?: number;
+  requirePins?: boolean;
+  /** Directed source and destination agent pairs, including indirect flows. */
+  allowTransfers?: [string, string][];
+}
+export interface WorkflowAnalysis {
+  passed: boolean;
+  pinned: boolean;
+  work: number;
+  lowerBound: number;
+  criticalPath: string[];
+  criticalDuration: number;
+  elapsed: number;
+  peak: number;
+  agents: Array<{ agent: string; slots: number; work: number; peak: number; wait: number }>;
+  timeline: Array<{ id: string; agent: string; ready: number; start: number; end: number; wait: number }>;
+  transfers: Array<{ source: string; target: string; from: string; to: string; direct: boolean; allowed: boolean }>;
+  violations: Array<
+    | { kind: "unpinned" }
+    | { kind: "elapsed" | "peak"; limit: number; actual: number }
+    | { kind: "transfer"; source: string; target: string }
+  >;
+}
+export declare function analyzeWorkflow(source: Workflow, options?: WorkflowAnalysisOptions): WorkflowAnalysis;
