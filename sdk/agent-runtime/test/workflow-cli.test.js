@@ -27,6 +27,7 @@ async function setup(t, mode) {
       return;
     }
     requests.push(req.method + " " + req.url);
+    if (req.method === "GET" && req.url === "/v1/sessions") return json({ items: [...sessions.values()] });
     if (req.method === "GET" && req.url.startsWith("/v1/agents/")) {
       return json({ name: req.url.split("/").at(-1), digest_sha256: "a".repeat(64),
         version: "a".repeat(12), manifest: { secret: "private-setting" } });
@@ -204,5 +205,32 @@ test("CLI enforces policy before network access and binds the analysis hash on r
   const count = requests.length;
   assert.equal((await run("resume", "plan.json", "state.json")).code, 1);
   assert.equal((await run("resume", ...args)).code, 0);
+  assert.equal(requests.length, count);
+});
+
+test("reconcile recovers a lost admission without repeating the POST or reading events", async t => {
+  const { cwd, run, requests } = await setup(t, "lost-create");
+  const args = ["plan.json", "state.json", "--policy", "policy.json"];
+  await writeFile(join(cwd, "policy.json"), JSON.stringify({ maxActive: 1 }));
+  assert.equal((await run("run", ...args)).code, 1);
+  const file = join(cwd, "state.json");
+  const before = await readFile(file);
+  assert.equal((await run("reconcile", "plan.json", "state.json")).code, 1);
+  const preview = await run("reconcile", ...args);
+  assert.equal(preview.code, 0, preview.stderr);
+  assert.deepEqual(JSON.parse(preview.stdout).rows.map(row => row.action), ["attach", "queued"]);
+  assert.doesNotMatch(preview.stdout, /sensitive|local-fixture|workflow:/);
+  assert.deepEqual(await readFile(file), before);
+  const repaired = await run("reconcile", ...args, "--apply");
+  assert.equal(repaired.code, 0, repaired.stderr);
+  assert.equal(JSON.parse(repaired.stdout).applied, true);
+  assert.deepEqual(requests, ["POST /v1/sessions", "GET /v1/sessions", "GET /v1/sessions"]);
+  assert.equal(JSON.parse(await readFile(file, "utf8")).jobs[0].status, "running");
+  const resumed = await run("resume", ...args);
+  assert.equal(resumed.code, 0, resumed.stderr);
+  assert.equal(requests.filter(r => r.startsWith("POST")).length, 2);
+  const count = requests.length;
+  const done = await run("reconcile", ...args, "--apply");
+  assert.equal(JSON.parse(done.stdout).applied, false);
   assert.equal(requests.length, count);
 });

@@ -54,6 +54,25 @@ export declare function validateWorkflow(plan: Workflow): {
   layers: string[][];
 };
 export declare function workflowStatus(checkpoint: string): { runId: string; policyHash?: string; jobs: WorkflowJob[] };
+export interface WorkflowReconciliation {
+  runId: string;
+  ready: boolean;
+  applied: boolean;
+  rows: Array<{
+    id: string;
+    agent: string;
+    status: WorkflowJob["status"];
+    action: "local" | "queued" | "attach" | "confirmed" | "missing" | "conflict";
+    sessionId?: string;
+  }>;
+}
+export declare function reconcileWorkflow(client: Fabric, plan: Workflow, options: {
+  checkpoint: string;
+  policy?: WorkflowAnalysisOptions;
+  signal?: AbortSignal;
+  /** Save verified session IDs together. Defaults to read-only. */
+  apply?: boolean;
+}): Promise<WorkflowReconciliation>;
 export declare function runWorkflow(client: Fabric, plan: Workflow, options: {
   checkpoint: string;
   policy?: WorkflowAnalysisOptions;
