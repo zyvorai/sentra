@@ -314,6 +314,11 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         )
         .route("/v1/agents/{name}/promote", post(promote_agent))
         .route(
+            "/v1/alert-rules",
+            get(crate::alerts::get_rules).put(crate::alerts::put_rules),
+        )
+        .route("/v1/alerts", get(crate::alerts::list_alerts))
+        .route(
             "/v1/agents/{name}/canary",
             get(crate::canary::get_canary)
                 .post(crate::canary::start_canary)

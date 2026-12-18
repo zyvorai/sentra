@@ -70,6 +70,8 @@ pub struct Store {
     /// Projects: named groups of agents with an owner and a shared budget.
     pub projects: crate::projects::ProjectStore,
     pub canaries: crate::canary::CanaryStore,
+    /// Latency and spend alert rules and the alerts fired.
+    pub alerts: crate::alerts::AlertStore,
     /// Personal notes that link to each other.
     pub knowledge: crate::knowledge::KnowledgeStore,
     /// Opt-in suggestions agents make to a person, per user.
@@ -98,6 +100,7 @@ impl Store {
         let memory = crate::memory::MemoryStore::open(root.join("memory")).await?;
         let projects = crate::projects::ProjectStore::open(root.join("projects")).await?;
         let canaries = crate::canary::CanaryStore::open(root.join("canary")).await?;
+        let alerts = crate::alerts::AlertStore::open(root.join("alerts")).await?;
         let knowledge = crate::knowledge::KnowledgeStore::open(root.join("knowledge")).await?;
         let suggestions =
             crate::suggestions::SuggestionStore::open(root.join("suggestions")).await?;
@@ -120,6 +123,7 @@ impl Store {
             memory,
             projects,
             canaries,
+            alerts,
             knowledge,
             suggestions,
             receipts,

@@ -61,6 +61,7 @@ async fn main() -> Result<()> {
     tokio::spawn(sentra_agent_runtime::reminders::reminder_loop(
         state.clone(),
     ));
+    tokio::spawn(sentra_agent_runtime::alerts::alert_loop(state.clone()));
     tokio::spawn(app::terminal_cleanup_loop(state.clone()));
     tokio::spawn(sentra_agent_runtime::snapshots::sweep_loop(state.clone()));
     tokio::spawn(sentra_agent_runtime::schedules::schedule_loop(
