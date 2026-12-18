@@ -4,7 +4,7 @@
 //! Gateway for the agent-runtime APIs the console uses beyond sessions: goals, threads, memory,
 //! schedules, tool (MCP) servers and usage.
 //!
-//! fabricd reaches the runtime with its operator token, and the runtime trusts an operator to name any
+//! sentrad reaches the runtime with its operator token, and the runtime trusts an operator to name any
 //! user. So this module is where the per-user rules live:
 //! - only the routes listed in [`classify`] are forwarded, each with the lowest role that may call it;
 //! - a non-admin's `user_id` is always their own (query and body), whatever the client sent;

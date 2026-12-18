@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! Host maintenance and VM evacuation orchestration for Fabric.
+//! Host maintenance and VM evacuation orchestration for Sentra.
 //!
 //! This crate provides the production-oriented layer that sits between the
 //! datacenter inventory and a concrete migration backend:
@@ -14,7 +14,7 @@
 //! * asynchronous execution with bounded parallelism;
 //! * explicit job state transitions and failure reporting.
 //!
-//! The executor is intentionally abstract. Fabric's API/server can bind it to
+//! The executor is intentionally abstract. Sentra's API/server can bind it to
 //! FluxVM, a remote host agent, or another hypervisor implementation without
 //! coupling the planning/state machine to a transport.
 

@@ -41,7 +41,7 @@ pub struct ResourceQuota {
     pub max_containers: Option<u32>,
     #[serde(default)]
     pub used_containers: u32,
-    /// Optional GPU count limit for Fabric AI inference deployments
+    /// Optional GPU count limit for Sentra AI inference deployments
     /// (preview). `None` means no GPU quota is enforced — existing quotas
     /// predate AI and must not suddenly block inference workloads.
     #[serde(default)]

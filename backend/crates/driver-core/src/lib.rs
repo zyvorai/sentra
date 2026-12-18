@@ -343,7 +343,7 @@ pub trait PoolDriver: Send + Sync {
 }
 
 /// Per-VM edge policy for FluxVM Network Fabric (TC/eBPF dataplane).
-/// Distinct from Fabric's label→nftables `/network-policies` SDN.
+/// Distinct from Sentra's label→nftables `/network-policies` SDN.
 /// Schema v4 adds deny CIDRs, ICMP, groups/labels, FQDNs, entities, audit.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -535,7 +535,7 @@ pub struct NetworkServiceSpec {
     /// Opt-in FIB host-routing fast path after NAT (fallback to host stack).
     #[serde(default)]
     pub host_routing: bool,
-    /// Optional site fence for multi-site anycast / policy fan-out (Fabric service-lb).
+    /// Optional site fence for multi-site anycast / policy fan-out (Sentra service-lb).
     #[serde(default)]
     pub site_id: Option<String>,
     /// Optional route domain; defaults with `site_id` to `"default"` in service-lb.
@@ -676,7 +676,7 @@ pub struct FlowRecord {
 
 /// FluxVM Network Fabric (schema v4) — per-VM TC/eBPF edge dataplane plus
 /// cluster groups/CNP/health. Name-keyed like the rest of `driver-core`;
-/// backends resolve to their internal id. Orthogonal to Fabric SDN.
+/// backends resolve to their internal id. Orthogonal to Sentra SDN.
 #[async_trait]
 pub trait VmDataplaneDriver: Send + Sync {
     async fn dataplane_status(&self, name: &str) -> Result<DataplaneStatus>;

@@ -214,7 +214,7 @@ mod tests {
 
     #[test]
     fn create_list_restore_delete_roundtrip() {
-        let tmp = std::env::temp_dir().join(format!("fabric-backup-{}", uuid::Uuid::new_v4()));
+        let tmp = std::env::temp_dir().join(format!("sentra-backup-{}", uuid::Uuid::new_v4()));
         let vm = tmp.join("vm-src");
         let store = tmp.join("store");
         let restore = tmp.join("restore");
@@ -244,7 +244,7 @@ mod tests {
 
     #[test]
     fn interrupted_archive_does_not_restore() {
-        let tmp = std::env::temp_dir().join(format!("fabric-backup-bad-{}", uuid::Uuid::new_v4()));
+        let tmp = std::env::temp_dir().join(format!("sentra-backup-bad-{}", uuid::Uuid::new_v4()));
         let store = tmp.join("store");
         std::fs::create_dir_all(&store).unwrap();
         let mgr = BackupManager::new(&store).unwrap();
@@ -272,7 +272,7 @@ mod tests {
 
     #[test]
     fn uncompressed_backup_roundtrip() {
-        let tmp = std::env::temp_dir().join(format!("fabric-backup-tar-{}", uuid::Uuid::new_v4()));
+        let tmp = std::env::temp_dir().join(format!("sentra-backup-tar-{}", uuid::Uuid::new_v4()));
         let vm = tmp.join("vm-src");
         vm_tree(&vm);
         let mgr = BackupManager::new(tmp.join("store")).unwrap();

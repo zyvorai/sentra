@@ -42,9 +42,9 @@ impl WireguardEnforcer {
     }
 
     /// Full sync: create/update every interface in `interfaces`, tear down
-    /// Fabric-managed interfaces that are no longer active.
+    /// Sentra-managed interfaces that are no longer active.
     ///
-    /// `managed_names` is the set of interface names Fabric owns (enabled +
+    /// `managed_names` is the set of interface names Sentra owns (enabled +
     /// disabled tunnels / network-compiled ifaces). Only those are eligible
     /// for stale removal — unmanaged host WireGuard (e.g. Cilium `cilium_wg0`)
     /// is left alone. When `managed_names` is empty, falls back to treating

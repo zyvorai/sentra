@@ -3,7 +3,7 @@
 
 //! LLM-as-judge scoring for captured traces.
 //!
-//! A [`JudgeConfig`] on a trace policy names another Fabric endpoint that
+//! A [`JudgeConfig`] on a trace policy names another Sentra endpoint that
 //! serves a grading model. After a trace is stored, a background task asks the
 //! judge to rate the completion from 0 to 1 and writes the score back
 //! (`score_source = "judge"`). Human feedback is never overwritten. Judge calls
@@ -31,7 +31,7 @@ const JUDGE_TIMEOUT_SECS: &str = "30";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct JudgeConfig {
-    /// Fabric `InferenceEndpoint` serving the judge model.
+    /// Sentra `InferenceEndpoint` serving the judge model.
     pub endpoint: String,
     /// Grading instructions; defaults to [`DEFAULT_RUBRIC`].
     #[serde(default)]

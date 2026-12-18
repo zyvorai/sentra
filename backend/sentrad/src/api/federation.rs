@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! A read-mostly view across several Fabric daemons.
+//! A read-mostly view across several Sentra daemons.
 //!
 //! An operator registers other daemons ("peers"). `GET /federation/overview` asks each one, in
 //! parallel and with a short timeout, for its hosts and VM count, using the peer's read token, and
@@ -505,8 +505,8 @@ mod tests {
     #[test]
     fn peer_urls_are_reduced_to_an_origin_and_unsafe_ones_refused() {
         assert_eq!(
-            validate_peer_url("https://fabric.example:9095/ignored/path").unwrap(),
-            "https://fabric.example:9095"
+            validate_peer_url("https://sentra.example:9095/ignored/path").unwrap(),
+            "https://sentra.example:9095"
         );
         assert_eq!(
             validate_peer_url("http://10.0.0.5:9095").unwrap(),

@@ -198,7 +198,7 @@ const GROUPS: &[CmdGroup] = &[
             CmdEntry {
                 emoji: "📜",
                 name: "policy",
-                about: "Manage Fabric SDN network policies",
+                about: "Manage Sentra SDN network policies",
             },
             CmdEntry {
                 emoji: "🧱",
@@ -208,7 +208,7 @@ const GROUPS: &[CmdGroup] = &[
             CmdEntry {
                 emoji: "🕸️",
                 name: "service",
-                about: "Manage Fabric SDN service mesh",
+                about: "Manage Sentra SDN service mesh",
             },
             CmdEntry {
                 emoji: "🎚️",
@@ -305,7 +305,7 @@ const GROUPS: &[CmdGroup] = &[
             CmdEntry {
                 emoji: "❤️",
                 name: "status",
-                about: "Display Fabric / dataplane status",
+                about: "Display Sentra / dataplane status",
             },
             CmdEntry {
                 emoji: "⚙️",
@@ -370,7 +370,7 @@ pub fn render_root_help(color: bool) -> String {
     out.push_str(&flag_line(
         color,
         "    --server",
-        "Fabric API URL (overrides SENTRA_URL)",
+        "Sentra API URL (overrides SENTRA_URL)",
     ));
     out.push_str(&flag_line(
         color,

@@ -4,7 +4,7 @@
 //! Keep product loop: goals → plan steps → artifacts → approval for consequential actions.
 //!
 //! Sessions still do the work; goals orchestrate status and evidence. Mutating
-//! Fabric calls stay behind the existing approvals / egress ask path.
+//! Sentra calls stay behind the existing approvals / egress ask path.
 
 use crate::{
     app::{ApiError, ApiResult},

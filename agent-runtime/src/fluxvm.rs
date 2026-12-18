@@ -550,7 +550,7 @@ impl FluxVm {
         Ok(())
     }
 
-    /// Save a named snapshot of the VM (`POST /v1/vms/{id}/snapshot`, the same call the Fabric client makes).
+    /// Save a named snapshot of the VM (`POST /v1/vms/{id}/snapshot`, the same call the Sentra client makes).
     pub async fn snapshot_tag(&self, id: Uuid, tag: &str) -> Result<()> {
         let response = self
             .auth(self.http.post(self.url(&format!("/v1/vms/{id}/snapshot"))?))

@@ -1420,7 +1420,7 @@ impl FluxVmClient {
         let base_url = reqwest::Url::parse(base_url.as_ref())
             .with_context(|| format!("invalid FluxVM base URL: {}", base_url.as_ref()))?;
         let http = reqwest::Client::builder()
-            // Match fabricd: FluxVM create/start can clone large disks.
+            // Match sentrad: FluxVM create/start can clone large disks.
             .timeout(std::time::Duration::from_secs(180))
             .build()
             .context("failed to build FluxVM HTTP client")?;
@@ -1483,7 +1483,7 @@ impl FluxVmClient {
         }
     }
 
-    /// FluxVM's stable node-local feature contract. Fabric uses this instead
+    /// FluxVM's stable node-local feature contract. Sentra uses this instead
     /// of assuming that every runtime/version supports every operation.
     pub async fn runtime_capabilities(&self) -> Result<RuntimeCapabilities> {
         let resp = self
@@ -2852,7 +2852,7 @@ impl FluxVmClient {
         Ok(body.refreshed)
     }
 
-    /// `GET /v1/host/gpus` — host GPU inventory for Fabric AI placement.
+    /// `GET /v1/host/gpus` — host GPU inventory for Sentra AI placement.
     pub async fn list_host_gpus(&self) -> Result<Vec<HostGpu>> {
         let resp = self
             .authed(self.http.get(self.url("/v1/host/gpus")?))

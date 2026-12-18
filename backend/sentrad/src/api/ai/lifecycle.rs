@@ -3,7 +3,7 @@
 
 //! Schema migration and chaos qualification for the inference control plane.
 //!
-//! Same-host file leases resume a rollout after fabricd restarts. They are
+//! Same-host file leases resume a rollout after sentrad restarts. They are
 //! not a three-node quorum. Leader loss stays degraded until this process
 //! has committed a three-voter Raft membership.
 
@@ -11,7 +11,7 @@ pub const SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChaosEvent {
-    FabricdCrash,
+    SentradCrash,
     LeaderLoss,
     StateStoreUnavailable,
     GpuNodeLoss,
@@ -57,7 +57,7 @@ pub fn migrate(from: u32) -> Result<u32, String> {
 /// `consensus` is true only when a three-voter membership has committed.
 pub fn recovery(event: ChaosEvent, consensus: bool) -> Recovery {
     match event {
-        ChaosEvent::FabricdCrash
+        ChaosEvent::SentradCrash
         | ChaosEvent::RolloutInterrupted
         | ChaosEvent::SlowModelDownload
         | ChaosEvent::GpuNodeLoss
@@ -93,7 +93,7 @@ mod tests {
 
     #[test]
     fn crash_resumes_and_leader_loss_stays_degraded_without_quorum() {
-        assert_eq!(recovery(ChaosEvent::FabricdCrash, false), Recovery::Resumes);
+        assert_eq!(recovery(ChaosEvent::SentradCrash, false), Recovery::Resumes);
         assert_eq!(recovery(ChaosEvent::LeaderLoss, false), Recovery::Degraded);
         assert_eq!(recovery(ChaosEvent::LeaderLoss, true), Recovery::Resumes);
         assert_eq!(

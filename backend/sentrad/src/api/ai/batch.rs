@@ -4,7 +4,7 @@
 //! Control-plane batch jobs.
 //!
 //! A job stays queued until a ready replica exists, then running until a
-//! worker reports the outcome. Fabric does not mark it succeeded on its own
+//! worker reports the outcome. Sentra does not mark it succeeded on its own
 //! and does not store the prompt.
 
 use axum::{

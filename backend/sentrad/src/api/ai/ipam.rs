@@ -9,7 +9,7 @@
 //! Prefixes larger than /16 are rejected here; Rivora keeps those sparse.
 //! IPv6 pools stay on the Rivora controller.
 //!
-//! Allocations are persisted in `ai_vip_allocations` so a fabricd restart
+//! Allocations are persisted in `ai_vip_allocations` so a sentrad restart
 //! does not hand the same address out twice. The in-process mutex is the
 //! serialization point, same role as Rivora's allocator lock.
 
@@ -170,7 +170,7 @@ fn save_allocation(state: &AppState, vip: &str, endpoint: &str) -> Result<(), St
         vip: vip.to_string(),
         endpoint: endpoint.to_string(),
         pool: "default".into(),
-        owner: format!("fabricd-{}", std::process::id()),
+        owner: format!("sentrad-{}", std::process::id()),
         created_unix: now,
         expires_unix: now.saturating_add(RESERVATION_TTL_SECS),
     };

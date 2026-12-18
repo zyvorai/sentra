@@ -4,7 +4,7 @@
 /// Run `$body` only from the false branch of `path.contains("..")`.
 ///
 /// CodeQL's `rust/path-injection` query recognizes that shape as a barrier at the filesystem sink
-/// (same pattern as `input_guard::fs_checked!` in the Fabric daemon).
+/// (same pattern as `input_guard::fs_checked!` in the Sentra daemon).
 #[macro_export]
 macro_rules! fs_checked {
     ($path:expr, $err:expr, |$id:ident| $body:expr) => {{

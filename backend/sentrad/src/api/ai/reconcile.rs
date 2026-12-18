@@ -83,7 +83,7 @@ fn deployment_lock(name: &str) -> Arc<tokio::sync::Mutex<()>> {
 
 /// Serialize create, scale, autoscaler, and the periodic loop for one deployment.
 /// The in-process mutex is the fast path. The file lease excludes another
-/// fabricd on the same state directory. It is not an etcd lease.
+/// sentrad on the same state directory. It is not an etcd lease.
 pub async fn locked_reconcile(state: &AppState, name: &str) -> Result<(), String> {
     let lock = deployment_lock(name);
     let _guard = lock.lock().await;
@@ -796,7 +796,7 @@ async fn create_replica(
                 bdf: bdf.clone(),
                 deployment: dep.name.clone(),
                 vm_name: vm_name.clone(),
-                owner: fabricd_owner().to_string(),
+                owner: sentrad_owner().to_string(),
                 created_unix: now,
                 expires_unix: now.saturating_add(ipam::RESERVATION_TTL_SECS),
             };
@@ -959,7 +959,7 @@ async fn create_replica(
                 bdf: held.clone(),
                 deployment: dep.name.clone(),
                 vm_name: vm_name.clone(),
-                owner: fabricd_owner().to_string(),
+                owner: sentrad_owner().to_string(),
                 created_unix: Utc::now().timestamp(),
                 expires_unix: 0,
             },
@@ -1186,7 +1186,7 @@ pub async fn teardown_endpoint(state: &AppState, ep: &InferenceEndpoint) -> Resu
     Ok(())
 }
 
-/// Same-host reconcile lease. The flock excludes another fabricd on this
+/// Same-host reconcile lease. The flock excludes another sentrad on this
 /// state directory. Health replacement, scale, and autoscaling all enter
 /// through `locked_reconcile`. Multi-node HA still needs a transactional store.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1210,7 +1210,7 @@ fn hold_reconcile_lease(
 ) -> Result<HeldReconcileLease, String> {
     let guard = state
         .store
-        .try_acquire_lease(subdir, id, fabricd_owner(), 120, resource)
+        .try_acquire_lease(subdir, id, sentrad_owner(), 120, resource)
         .map_err(|e| {
             if e.to_string().contains("lease held") {
                 format!("lease held: {e}")
@@ -1233,9 +1233,9 @@ fn hold_reconcile_lease(
     Ok(HeldReconcileLease { _guard: guard })
 }
 
-fn fabricd_owner() -> &'static str {
+fn sentrad_owner() -> &'static str {
     static OWNER: OnceLock<String> = OnceLock::new();
-    OWNER.get_or_init(|| format!("fabricd-{}-{}", std::process::id(), Utc::now().timestamp()))
+    OWNER.get_or_init(|| format!("sentrad-{}-{}", std::process::id(), Utc::now().timestamp()))
 }
 
 fn acquire_endpoint_lease(state: &AppState, name: &str) -> Result<HeldReconcileLease, String> {
@@ -1410,7 +1410,7 @@ fn apply_corrupt_gpu(state: &AppState, id: &str, check: LiveCheck) {
                     bdf: id.to_string(),
                     deployment: String::new(),
                     vm_name: String::new(),
-                    owner: fabricd_owner().to_string(),
+                    owner: sentrad_owner().to_string(),
                     created_unix: now,
                     expires_unix: 0,
                 },
@@ -1434,7 +1434,7 @@ fn apply_corrupt_vip(state: &AppState, id: &str, check: LiveCheck) {
                     vip: id.to_string(),
                     endpoint: String::new(),
                     pool: "recovered".into(),
-                    owner: fabricd_owner().to_string(),
+                    owner: sentrad_owner().to_string(),
                     created_unix: now,
                     expires_unix: 0,
                 },
@@ -1549,7 +1549,7 @@ async fn sweep_orphans(state: &AppState) {
 fn inference_systemd_unit(exec: &str) -> String {
     format!(
         r#"[Unit]
-Description=Fabric inference runtime
+Description=Sentra inference runtime
 After=network-online.target
 Wants=network-online.target
 

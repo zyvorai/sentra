@@ -582,7 +582,7 @@ pub async fn reconcile_vpn(state: &AppState) -> anyhow::Result<()> {
 
     let vms = build_vm_snapshots(state);
 
-    // All Fabric-owned iface names (including disabled) — stale removal must
+    // All Sentra-owned iface names (including disabled) — stale removal must
     // not touch unmanaged host WireGuard (e.g. Cilium).
     let mut managed_names: Vec<String> = tunnels.iter().map(|t| t.interface_name.clone()).collect();
 

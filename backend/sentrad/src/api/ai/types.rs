@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! Serde types for Fabric AI Inference MVP (preview).
+//! Serde types for Sentra AI Inference MVP (preview).
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -29,7 +29,7 @@ fn default_routing_strategy() -> RoutingStrategy {
     RoutingStrategy::LeastQueue
 }
 
-/// How Fabric maps AI backend health into Maglev weights (Phase 2+).
+/// How Sentra maps AI backend health into Maglev weights (Phase 2+).
 /// Intelligence stays in the control plane; eBPF only sees weights.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -336,7 +336,7 @@ pub struct ModelJob {
     pub updated_at: DateTime<Utc>,
 }
 
-/// A Fabric host that can run an inference VM. Heartbeats expire.
+/// A Sentra host that can run an inference VM. Heartbeats expire.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum NodeState {
@@ -885,9 +885,9 @@ pub struct CreateInferenceEndpointRequest {
     pub residency: Option<String>,
 }
 
-/// Fabric view of a host GPU with optional allocation overlay.
+/// Sentra view of a host GPU with optional allocation overlay.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FabricGpuView {
+pub struct SentraGpuView {
     #[serde(flatten)]
     pub gpu: sentra_fluxvm_client::HostGpu,
     #[serde(default, skip_serializing_if = "Option::is_none")]

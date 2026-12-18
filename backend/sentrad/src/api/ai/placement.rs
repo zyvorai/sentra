@@ -9,7 +9,7 @@ use super::types::GpuRequirements;
 
 /// Pick free NVIDIA GPUs that meet VRAM and vendor filters.
 ///
-/// `allocated_bdfs` are BDFs already claimed by Fabric deployments (or
+/// `allocated_bdfs` are BDFs already claimed by Sentra deployments (or
 /// FluxVM-running VMs). Prefers devices already bound to vfio-pci that are
 /// not held by another process.
 pub fn place_gpus<'a>(

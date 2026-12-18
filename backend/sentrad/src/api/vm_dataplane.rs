@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! Per-VM FluxVM Network Fabric dataplane — orthogonal to Fabric's
+//! Per-VM FluxVM Network Fabric dataplane — orthogonal to Sentra's
 //! label→nftables `/network-policies` SDN. Proxies FluxVM's
 //! `/v1/vms/{id}/network/*` and `/v1/network/{groups,cnp,…}` via
 //! `VmDataplaneDriver` (schema v4).
@@ -1267,7 +1267,7 @@ pub async fn list_remote_identities(
     Ok(Json(serde_json::json!({ "items": items })))
 }
 
-/// POST /api/dataplane/remote-identities — upsert into Fabric directory (no fan-out).
+/// POST /api/dataplane/remote-identities — upsert into Sentra directory (no fan-out).
 pub async fn upsert_remote_identity(
     RequireAdmin(_claims): RequireAdmin,
     State(state): State<Arc<AppState>>,
@@ -1402,7 +1402,7 @@ pub async fn list_remote_backends(
     Ok(Json(serde_json::json!({ "items": items })))
 }
 
-/// POST /api/dataplane/remote-backends — upsert into Fabric catalog (no fan-out).
+/// POST /api/dataplane/remote-backends — upsert into Sentra catalog (no fan-out).
 pub async fn upsert_remote_backend(
     RequireAdmin(_claims): RequireAdmin,
     State(state): State<Arc<AppState>>,

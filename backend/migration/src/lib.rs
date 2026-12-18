@@ -180,7 +180,7 @@ impl MigrationManager {
     /// talks to this host's FluxVM, not a remote one.
     async fn live_sync(&self, _config: &MigrationConfig) -> Result<()> {
         anyhow::bail!(
-            "legacy live_sync is intentionally disabled: FluxVM owns VMM migration transport; Fabric owns orchestration. Use RuntimeMigrationManager after the target runtime is prepared"
+            "legacy live_sync is intentionally disabled: FluxVM owns VMM migration transport; Sentra owns orchestration. Use RuntimeMigrationManager after the target runtime is prepared"
         )
     }
 

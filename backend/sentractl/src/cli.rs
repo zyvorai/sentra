@@ -49,7 +49,7 @@ async fn port_speaks_tls(addr: &str) -> bool {
     )
 }
 
-/// Fabric API root including `/api` (override with `--server` / `SENTRA_URL` / `FABRIC_URL`).
+/// Sentra API root including `/api` (override with `--server` / `SENTRA_URL` / `FABRIC_URL`).
 fn resolve_api_base(server: Option<&str>) -> String {
     let root = server
         .map(|s| s.to_string())
@@ -117,7 +117,7 @@ pub struct Cli {
     #[arg(long, default_value = "auto", global = true, value_enum)]
     color: ColorMode,
 
-    /// Fabric API URL (overrides SENTRA_URL / FABRIC_URL; default http://localhost:9095, or https when that answers)
+    /// Sentra API URL (overrides SENTRA_URL / FABRIC_URL; default http://localhost:9095, or https when that answers)
     #[arg(long, global = true)]
     server: Option<String>,
 
@@ -378,7 +378,7 @@ enum Commands {
     #[command(subcommand)]
     Autostart(AutostartCmd),
 
-    /// VM edge dataplane (FluxVM Network Fabric) — not Fabric SDN network-policies
+    /// VM edge dataplane (FluxVM Network Fabric) — not Sentra SDN network-policies
     #[command(subcommand)]
     Dataplane(DataplaneCmd),
 
@@ -490,12 +490,12 @@ enum Commands {
     #[command(subcommand)]
     ContainerGroup(ContainerGroupCmd),
 
-    /// Fabric AI Workloads (preview): models, deployments, endpoints, GPUs
+    /// Sentra AI Workloads (preview): models, deployments, endpoints, GPUs
     #[command(subcommand)]
     Ai(AiCmd),
 
     // ─── Meta (Cilium-parity) ────────────────────────────────────────────
-    /// Display Fabric / dataplane status
+    /// Display Sentra / dataplane status
     Status,
     /// Show effective CLI configuration
     Config,
@@ -713,7 +713,7 @@ enum DataplaneCmd {
     RefreshDns,
     /// Snapshot identities/groups/CNPs/labeled VMs
     Observe,
-    /// Hubble-style packet flows (JSON from Fabric; color/plain via --style)
+    /// Hubble-style packet flows (JSON from Sentra; color/plain via --style)
     ///
     /// Uses `--style` (not global `-o/--output`) because `sentractl` already
     /// reserves `-o` for table|json|yaml. Default: color on TTY, else plain.
@@ -727,10 +727,10 @@ enum DataplaneCmd {
     Identities,
     /// CiliumEndpoint-*shaped* VM views (`identity_source`)
     Endpoints,
-    /// Maglev/eBPF Service Fabric VIPs (FluxVM edge — not Fabric SDN)
+    /// Maglev/eBPF Service Fabric VIPs (FluxVM edge — not Sentra SDN)
     #[command(subcommand)]
     Service(DataplaneServiceCmd),
-    /// Security groups (FluxVM edge — not Fabric SDN)
+    /// Security groups (FluxVM edge — not Sentra SDN)
     #[command(subcommand)]
     Group(DataplaneGroupCmd),
     /// CNP documents compiled onto security groups
@@ -1216,7 +1216,7 @@ enum NetCmd {
 
 #[derive(Subcommand)]
 enum RuntimeCmd {
-    /// Show FluxVM `/v1/runtime/capabilities` via Fabric proxy
+    /// Show FluxVM `/v1/runtime/capabilities` via Sentra proxy
     Capabilities,
     /// Native FluxVM migration transport (prepared-target / source-side)
     #[command(subcommand)]
@@ -1314,7 +1314,7 @@ enum ContainerGroupBackupCmd {
     Restore { id: String },
 }
 
-/// Fabric AI Workloads CLI (preview). OpenAI-compatible inference on GPU VMs.
+/// Sentra AI Workloads CLI (preview). OpenAI-compatible inference on GPU VMs.
 #[derive(Subcommand)]
 enum AiCmd {
     /// Register or list model artifacts
@@ -1355,7 +1355,7 @@ enum AiCmd {
     /// Endpoint API keys (Phase 4)
     #[command(subcommand)]
     Key(AiKeyCmd),
-    /// List host GPUs (FluxVM inventory + Fabric allocation)
+    /// List host GPUs (FluxVM inventory + Sentra allocation)
     Gpus,
     /// Inference nodes (Janus lab inventory or registered hosts)
     #[command(subcommand, visible_alias = "nodes")]
@@ -1389,7 +1389,7 @@ enum AiTraceCmd {
         /// Scorer: non_empty, finish_stop, json_valid, or contains:<text>
         #[arg(long)]
         auto_score: Option<String>,
-        /// Fabric endpoint serving a judge model that scores traces in the background
+        /// Sentra endpoint serving a judge model that scores traces in the background
         #[arg(long)]
         judge: Option<String>,
         /// Grading instructions for the judge (default: a general quality rubric)
@@ -2840,19 +2840,19 @@ async fn run_status(client: &Client, fmt: OutputFormat, token_set: bool) -> Resu
         .await;
     match api_result {
         Ok(res) if res.status().is_success() => {
-            lines.push(("Fabric API".into(), "ok".into()));
+            lines.push(("Sentra API".into(), "ok".into()));
         }
         Ok(res) if res.status().as_u16() == 401 || res.status().as_u16() == 403 => {
-            lines.push(("Fabric API".into(), "reachable (auth required)".into()));
+            lines.push(("Sentra API".into(), "reachable (auth required)".into()));
             lines.push(("Auth".into(), "missing or invalid token".into()));
             ok = false;
         }
         Ok(res) => {
-            lines.push(("Fabric API".into(), format!("error ({})", res.status())));
+            lines.push(("Sentra API".into(), format!("error ({})", res.status())));
             ok = false;
         }
         Err(e) => {
-            lines.push(("Fabric API".into(), format!("unreachable ({e})")));
+            lines.push(("Sentra API".into(), format!("unreachable ({e})")));
             ok = false;
         }
     }
@@ -2886,7 +2886,7 @@ async fn run_status(client: &Client, fmt: OutputFormat, token_set: bool) -> Resu
             if matches!(fmt, OutputFormat::Json | OutputFormat::Yaml) {
                 // fall through to structured dump below
                 let report = serde_json::json!({
-                    "fabric_api": lines.iter().find(|(k, _)| k == "Fabric API").map(|(_, v)| v),
+                    "fabric_api": lines.iter().find(|(k, _)| k == "Sentra API").map(|(_, v)| v),
                     "auth_token": if token_set { "set" } else { "unset" },
                     "dataplane": val,
                     "ok": ok,

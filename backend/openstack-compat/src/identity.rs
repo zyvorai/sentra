@@ -109,7 +109,7 @@ async fn issue_token(State(cloud): State<Cloud>, Json(body): Json<AuthDoc>) -> R
         .or_else(|| body.auth.identity.token.as_ref().map(|t| t.id.clone()))
         .unwrap_or_else(|| "admin".into());
     // Dev-mode Keystone: any password is accepted so `openstack` CLI works
-    // against a fresh Fabric node. Wire to enterprise-identity on merge.
+    // against a fresh Sentra node. Wire to enterprise-identity on merge.
     let _ = body
         .auth
         .identity

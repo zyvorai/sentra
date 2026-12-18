@@ -1213,26 +1213,26 @@ async fn proxy_attempt(
                 format!("credential '{name}' is not granted to this agent"),
             ));
         }
-        let is_fabric = state
+        let is_endpoint_kind = state
             .credentials
             .descriptor(name)
             .map(|d| d.kind.eq_ignore_ascii_case("fabric"))
             .unwrap_or(false);
-        if url.scheme() != "https" && !is_fabric {
+        if url.scheme() != "https" && !is_endpoint_kind {
             return Err((
                 StatusCode::FORBIDDEN,
                 "credentials are injected only into HTTPS requests".into(),
             ));
         }
-        if is_fabric && !matches!(url.scheme(), "http" | "https") {
+        if is_endpoint_kind && !matches!(url.scheme(), "http" | "https") {
             return Err((
                 StatusCode::FORBIDDEN,
-                "fabric credentials require http or https".into(),
+                "credentials of kind fabric require http or https".into(),
             ));
         }
         let port = url
             .port_or_known_default()
-            .unwrap_or(if is_fabric { 80 } else { 443 });
+            .unwrap_or(if is_endpoint_kind { 80 } else { 443 });
         let (descriptor, secret) = {
             if !state.vault_is_unlocked() {
                 return Err((

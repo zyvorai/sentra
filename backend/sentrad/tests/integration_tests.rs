@@ -816,7 +816,7 @@ async fn test_vm_metrics() {
         .unwrap();
 
     let response = app.oneshot(request).await.unwrap();
-    // VM must exist in Fabric's store; FluxVM resolution happens only after that.
+    // VM must exist in Sentra's store; FluxVM resolution happens only after that.
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
 

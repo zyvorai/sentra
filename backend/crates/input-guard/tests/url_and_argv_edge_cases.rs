@@ -273,7 +273,7 @@ fn probe_host_rejects_malformed_hosts() {
     }
     assert!(!is_safe_probe_host(&"a".repeat(254)));
     assert!(is_safe_probe_host(&format!("{}.example", "a".repeat(60))));
-    assert!(is_safe_probe_host("node-1.fabric.example"));
+    assert!(is_safe_probe_host("node-1.sentra.example"));
     assert!(is_safe_probe_host("[fd00::1]"));
     assert!(!is_safe_probe_host("[::1]"));
     assert!(!is_safe_probe_host("1234"));
