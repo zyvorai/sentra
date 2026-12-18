@@ -224,6 +224,7 @@ const AGENT_GROUPS: NavGroup[] = [
     items: [
       { label: 'Overview', path: '/app', icon: Home },
       { label: 'Launch a coding agent', path: '/app/launch', icon: Zap },
+      { label: 'Operations Lab', path: '/app/operations-lab', icon: FlaskConical },
       { label: 'Agent Studio', path: '/app/studio', icon: Workflow },
       { label: "Marketplace", path: "/app/marketplace", icon: Store },
       { label: 'Demos and packs', path: '/app/merion', icon: Bot },
