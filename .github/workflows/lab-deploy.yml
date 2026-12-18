@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.repository == 'zyvorai/fabric' && github.ref == 'refs/heads/main'
+    if: github.repository == 'zyvorai/sentra' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
