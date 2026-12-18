@@ -13,6 +13,7 @@ function usage(exitCode = 0) {
 fabric-agent github prepare <config.json> <new-directory>
 fabric-agent github resume|review <directory>
 fabric-agent github publish <directory> --approve <digest>
+fabric-agent eval run <eval id|name> [--min-pass-rate 0.9] [--max-cost usd] [--baseline latest]   gate a release on a saved evaluation
 fabric-agent route explain <policy.json> <request.json>
 fabric-agent route simulate <policy.json> <trace.json>
 fabric-agent workflow validate <plan.json>
@@ -76,6 +77,7 @@ const commands = {
   route: async () => (await import("./route-cli.js")).routeCommand,
   workflow: async () => (await import("./workflow-cli.js")).workflowCommand,
   github: async () => (await import("./github-cli.js")).githubCommand,
+  eval: async () => (await import("./eval-cli.js")).evalCommand,
 };
 if (Object.hasOwn(commands, command)) {
   const run = await commands[command]();
