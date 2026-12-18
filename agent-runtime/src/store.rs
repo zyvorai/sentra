@@ -57,6 +57,8 @@ pub struct Store {
     changeset_policies: RwLock<HashMap<String, crate::changeset_policy::StoredPolicy>>,
     /// MCP tool servers the operator registered, keyed by name.
     mcp_servers: RwLock<HashMap<String, crate::mcp_gateway::McpServer>>,
+    /// External A2A agents the operator registered, keyed by name.
+    a2a_remotes: RwLock<HashMap<String, crate::a2a_client::A2aRemote>>,
     /// Pinned tool definitions per MCP server (see `mcp_pins`).
     mcp_pins: RwLock<HashMap<String, std::collections::BTreeMap<String, crate::mcp_pins::Pin>>>,
     /// Tamper-evident record of planned, approved, denied and performed actions.
@@ -148,6 +150,7 @@ impl Store {
             devices: RwLock::new(HashMap::new()),
             changeset_policies: RwLock::new(HashMap::new()),
             mcp_servers: RwLock::new(HashMap::new()),
+            a2a_remotes: RwLock::new(HashMap::new()),
             mcp_pins: RwLock::new(HashMap::new()),
         };
         store.load().await?;
@@ -242,6 +245,14 @@ impl Store {
         };
         *self.mcp_servers.write().await =
             servers.into_iter().map(|s| (s.name.clone(), s)).collect();
+        let remotes = match fs::read(self.root.join("a2a_remotes.json")).await {
+            Ok(raw) => serde_json::from_slice::<Vec<crate::a2a_client::A2aRemote>>(&raw)
+                .context("decoding a2a_remotes.json")?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(e.into()),
+        };
+        *self.a2a_remotes.write().await =
+            remotes.into_iter().map(|r| (r.name.clone(), r)).collect();
         let pins = match fs::read(self.root.join("mcp_pins.json")).await {
             Ok(raw) => serde_json::from_slice::<Vec<(String, crate::mcp_pins::Pin)>>(&raw)
                 .context("decoding mcp_pins.json")?,
@@ -1287,6 +1298,39 @@ impl Store {
             &map.values().cloned().collect::<Vec<_>>(),
         )
         .await
+    }
+
+    pub async fn list_a2a_remotes(&self) -> Vec<crate::a2a_client::A2aRemote> {
+        let mut out: Vec<_> = self.a2a_remotes.read().await.values().cloned().collect();
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        out
+    }
+
+    pub async fn get_a2a_remote(&self, name: &str) -> Option<crate::a2a_client::A2aRemote> {
+        self.a2a_remotes.read().await.get(name).cloned()
+    }
+
+    pub async fn save_a2a_remote(&self, remote: crate::a2a_client::A2aRemote) -> Result<()> {
+        let mut map = self.a2a_remotes.write().await;
+        map.insert(remote.name.clone(), remote);
+        self.persist_vec(
+            "a2a_remotes.json",
+            &map.values().cloned().collect::<Vec<_>>(),
+        )
+        .await
+    }
+
+    pub async fn delete_a2a_remote(&self, name: &str) -> Result<bool> {
+        let mut map = self.a2a_remotes.write().await;
+        let existed = map.remove(name).is_some();
+        if existed {
+            self.persist_vec(
+                "a2a_remotes.json",
+                &map.values().cloned().collect::<Vec<_>>(),
+            )
+            .await?;
+        }
+        Ok(existed)
     }
 
     async fn persist_mcp_pins(

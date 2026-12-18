@@ -1,6 +1,6 @@
 # Agent identity
 
-A short-lived signed token that says "this is agent X at version Y", for another service to check. It is the base for agent-to-agent calls (A2A), which are not built yet.
+A short-lived signed token that says "this is agent X at version Y", for another service to check. It is the base for agent-to-agent calls (A2A; see [a2a.md](a2a.md)).
 
 **Built:** `POST /v1/agents/{name}/identity-token` (admin) and `GET /v1/agents/{name}/identity-key`. Needs `ZYVOR_AGENT_RECORDING_KEY`; without it both answer 404.
 
