@@ -180,3 +180,29 @@ test("offline analysis reports violations, separates invalid policy and never co
   assert.doesNotMatch(bad.stderr, /private/);
   assert.deepEqual(requests, []);
 });
+
+test("CLI enforces policy before network access and binds the analysis hash on resume", async t => {
+  const { cwd, run, requests } = await setup(t);
+  const args = ["plan.json", "state.json", "--policy", "policy.json"];
+  const file = join(cwd, "policy.json");
+  await writeFile(file, JSON.stringify({ allowTransfers: [] }));
+  const blocked = await run("run", ...args);
+  assert.equal(blocked.code, 2);
+  assert.equal(JSON.parse(blocked.stdout).violations[0].kind, "transfer");
+  assert.doesNotMatch(blocked.stdout, /sensitive-input|local-fixture/);
+  for (const policy of [{ maxActive: 0 }, { maxActive: 65 }, { requireSameUser: 1 }, null]) {
+    await writeFile(file, JSON.stringify(policy));
+    assert.equal((await run("run", ...args)).code, 1);
+  }
+  assert.deepEqual(requests, []);
+  await writeFile(file, JSON.stringify({ maxActive: 1, allowTransfers: [["reader", "writer"]] }));
+  const analysis = JSON.parse((await run("analyze", "plan.json", "policy.json")).stdout);
+  assert.equal(analysis.concurrency, 1);
+  const started = await run("run", ...args);
+  assert.equal(started.code, 0, started.stderr);
+  assert.equal(JSON.parse(started.stdout).policyHash, analysis.policyHash);
+  const count = requests.length;
+  assert.equal((await run("resume", "plan.json", "state.json")).code, 1);
+  assert.equal((await run("resume", ...args)).code, 0);
+  assert.equal(requests.length, count);
+});

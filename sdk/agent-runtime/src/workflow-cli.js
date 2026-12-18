@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { readFile } from "node:fs/promises";
 import { Fabric } from "./index.js";
-import { analyzeWorkflow, preflightWorkflow, runWorkflow, validateWorkflow, workflowStatus } from "./workflow.js";
+import { WorkflowPolicyError, analyzeWorkflow, preflightWorkflow, runWorkflow, validateWorkflow, workflowStatus } from "./workflow.js";
 
 export async function workflowCommand(args) {
   const [command, file, checkpoint] = args;
@@ -10,22 +10,24 @@ export async function workflowCommand(args) {
     print(workflowStatus(file));
     return 0;
   }
+  const execute = ["run", "resume"].includes(command);
+  const guarded = execute && args.length === 5 && args[3] === "--policy";
   const analyze = command === "analyze" && [2, 3].includes(args.length);
   const validate = command === "validate";
   const preflight = command === "preflight";
   if (!analyze && !((validate || preflight) && args.length === 2) &&
-      !(["run", "resume"].includes(command) && args.length === 3)) {
-    throw new Error("expected analyze PLAN [POLICY], validate|preflight PLAN, status CHECKPOINT or run|resume PLAN CHECKPOINT");
+      !(execute && (args.length === 3 || guarded))) {
+    throw new Error("expected analyze PLAN [POLICY], validate|preflight PLAN, status CHECKPOINT or run|resume PLAN CHECKPOINT [--policy FILE]");
   }
   let source;
   const text = await readFile(file, "utf8");
   try { source = JSON.parse(text); } catch { throw new Error("invalid workflow JSON"); }
+  let policy;
+  if (guarded || (analyze && args.length === 3)) {
+    const data = await readFile(guarded ? args[4] : checkpoint, "utf8");
+    try { policy = JSON.parse(data); } catch { throw new Error("invalid workflow policy JSON"); }
+  }
   if (analyze) {
-    let policy = {};
-    if (args.length === 3) {
-      const data = await readFile(checkpoint, "utf8");
-      try { policy = JSON.parse(data); } catch { throw new Error("invalid workflow policy JSON"); }
-    }
     const report = analyzeWorkflow(source, policy);
     print(report);
     return report.passed ? 0 : 2;
@@ -52,12 +54,16 @@ export async function workflowCommand(args) {
       return report.ready ? 0 : 2;
     }
     await runWorkflow(client, source, {
-      checkpoint, resume: command === "resume", signal: controller.signal,
+      checkpoint, policy, resume: command === "resume", signal: controller.signal,
     });
     const status = workflowStatus(checkpoint);
     print(status);
     return status.jobs.every(job => job.status === "completed") ? 0 : 2;
   } catch (error) {
+    if (error instanceof WorkflowPolicyError) {
+      print(error.report);
+      return 2;
+    }
     if (controller.signal.aborted) {
       if (preflight) return 130;
       console.error("Detached. Remote sessions may continue. Use workflow resume to reconnect.");

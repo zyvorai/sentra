@@ -19,7 +19,7 @@ fabric-agent route simulate <policy.json> <trace.json>
 fabric-agent workflow validate <plan.json>
 fabric-agent workflow analyze <plan.json> [policy.json]
 fabric-agent workflow preflight <plan.json>
-fabric-agent workflow run|resume <plan.json> <checkpoint.json>
+fabric-agent workflow run|resume <plan.json> <checkpoint.json> [--policy <policy.json>]
 fabric-agent workflow status <checkpoint.json>
 fabric-agent init <agent.ts> [echo|interactive|model]
 fabric-agent build <agent.ts> [--out <file>]

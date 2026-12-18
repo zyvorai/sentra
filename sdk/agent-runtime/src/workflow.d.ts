@@ -53,9 +53,10 @@ export declare function validateWorkflow(plan: Workflow): {
   agentLimits: Record<string, number>;
   layers: string[][];
 };
-export declare function workflowStatus(checkpoint: string): { runId: string; jobs: WorkflowJob[] };
+export declare function workflowStatus(checkpoint: string): { runId: string; policyHash?: string; jobs: WorkflowJob[] };
 export declare function runWorkflow(client: Fabric, plan: Workflow, options: {
   checkpoint: string;
+  policy?: WorkflowAnalysisOptions;
   resume?: boolean;
   signal?: AbortSignal;
 }): Promise<{ runId: string; jobs: Array<WorkflowJob & { value?: unknown }> }>;
@@ -449,7 +450,13 @@ export declare function compareMissionFleet(
   options?: { expectedHash?: string; maxAgeMs?: number; maxCurrentAgeMs?: number; thresholds?: Partial<Record<FleetChangeMetric, number>> },
 ): MissionFleetChanges;
 
+export declare class WorkflowPolicyError extends Error {
+  constructor(report: WorkflowAnalysis);
+  readonly report: WorkflowAnalysis;
+}
 export interface WorkflowAnalysisOptions {
+  maxActive?: number;
+  requireSameUser?: boolean;
   /** Positive integer time units per step ID. Omitted steps take one unit. */
   durations?: Record<string, number>;
   maxElapsed?: number;
@@ -459,6 +466,8 @@ export interface WorkflowAnalysisOptions {
   allowTransfers?: [string, string][];
 }
 export interface WorkflowAnalysis {
+  policyHash: string;
+  concurrency: number;
   passed: boolean;
   pinned: boolean;
   work: number;
@@ -473,7 +482,7 @@ export interface WorkflowAnalysis {
   violations: Array<
     | { kind: "unpinned" }
     | { kind: "elapsed" | "peak"; limit: number; actual: number }
-    | { kind: "transfer"; source: string; target: string }
+    | { kind: "transfer" | "user_boundary"; source: string; target: string }
   >;
 }
 export declare function analyzeWorkflow(source: Workflow, options?: WorkflowAnalysisOptions): WorkflowAnalysis;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
-import { compile } from "./workflow-plan.js";
+import { compile, digest } from "./workflow-plan.js";
 
 function fields(value, allowed) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
@@ -10,7 +10,13 @@ function fields(value, allowed) {
 }
 
 function settings(plan, options) {
-  fields(options, new Set(["durations", "maxElapsed", "maxPeak", "requirePins", "allowTransfers"]));
+  fields(options, new Set(["durations", "maxElapsed", "maxPeak", "requirePins", "allowTransfers",
+    "maxActive", "requireSameUser"]));
+  const { maxActive, requireSameUser = false } = options;
+  if (maxActive !== undefined && (!Number.isInteger(maxActive) || maxActive < 1 || maxActive > 64)) {
+    throw new TypeError("maxActive must be an integer from 1 through 64");
+  }
+  if (typeof requireSameUser !== "boolean") throw new TypeError("invalid requireSameUser");
   const { durations = {}, maxElapsed, maxPeak, requirePins = false, allowTransfers } = options;
   fields(durations, new Set(plan.steps.map(step => step.id)));
   const times = new Map();
@@ -38,15 +44,17 @@ function settings(plan, options) {
       if (!Array.isArray(pair) || pair.length !== 2 || !agents.has(pair[0]) || !agents.has(pair[1])) {
         throw new TypeError("expected a pair of known agents");
       }
-      allowed.add(JSON.stringify(pair));
+      allowed.add(JSON.stringify([pair[0], pair[1]]));
     }
   }
-  return { times, allowed, requirePins, maxElapsed, maxPeak };
+  return { times, allowed, requirePins, maxElapsed, maxPeak, maxActive, requireSameUser };
 }
 
 // Ordering dependencies determine earliest finish. Only collected results
 // can carry earlier outputs into the next session's input.
-function trace(plan, times, allowed) {
+function trace(plan, times, allowed, requireSameUser) {
+  const userViolations = [];
+  const checkedSteps = new Set();
   const byId = new Map(plan.steps.map(step => [step.id, step]));
   const paths = new Map(), origins = new Map(), transfers = [];
   let longest = { duration: 0, path: [] };
@@ -67,14 +75,23 @@ function trace(plan, times, allowed) {
       }
       origins.set(id, sources);
       for (const source of sources) {
-        const from = byId.get(source).agent, to = step.agent;
+        const origin = byId.get(source);
+        if (requireSameUser) {
+          checkedSteps.add(source);
+          checkedSteps.add(id);
+          if (!origin.user_id || origin.user_id !== step.user_id) {
+            userViolations.push({ kind: "user_boundary", source, target: id });
+          }
+        }
+        const from = origin.agent, to = step.agent;
         if (from === to) continue;
         transfers.push({ source, target: id, from, to, direct: step.collect.includes(source),
           allowed: !allowed || allowed.has(JSON.stringify([from, to])) });
       }
     }
   }
-  return { criticalPath: longest.path, criticalDuration: longest.duration, transfers };
+  return { criticalPath: longest.path, criticalDuration: longest.duration, transfers,
+    userViolations, checkedSteps };
 }
 
 // Simulate successful jobs in the runner's priority and declaration order.
@@ -114,9 +131,16 @@ function simulate(plan, times) {
 }
 
 export function analyzeWorkflow(source, options = {}) {
-  const plan = compile(source);
-  const { times, allowed, requirePins, maxElapsed, maxPeak } = settings(plan, options);
-  const graph = trace(plan, times, allowed);
+  return evaluatePolicy(compile(source), options).report;
+}
+
+// Analyze the exact compiled snapshot that the runner will dispatch.
+export function evaluatePolicy(compiled, options) {
+  const { times, allowed, requirePins, maxElapsed, maxPeak, maxActive, requireSameUser } =
+    settings(compiled, options);
+  const concurrency = Math.min(compiled.concurrency, maxActive ?? compiled.concurrency);
+  const plan = { ...compiled, concurrency };
+  const { userViolations, checkedSteps, ...graph } = trace(plan, times, allowed, requireSameUser);
   const schedule = simulate(plan, times);
   const work = schedule.agents.reduce((sum, agent) => sum + agent.work, 0);
   const lowerBound = Math.max(graph.criticalDuration, Math.ceil(work / plan.concurrency),
@@ -129,6 +153,11 @@ export function analyzeWorkflow(source, options = {}) {
   for (const { source, target, allowed } of graph.transfers) {
     if (!allowed) violations.push({ kind: "transfer", source, target });
   }
-  return { passed: !violations.length, pinned: !!plan.digests, work, lowerBound,
-    ...graph, ...schedule, violations };
+  violations.push(...userViolations);
+  // Normalize defaults and unordered agent pairs before binding a checkpoint.
+  const policyHash = digest(["workflow-policy-v1", [...times], allowed ? [...allowed].sort() : null,
+    requirePins, maxElapsed, maxPeak, maxActive, requireSameUser]);
+  const report = { passed: !violations.length, pinned: !!plan.digests, work, lowerBound,
+    ...graph, ...schedule, violations, concurrency, policyHash };
+  return { report, checkedSteps, plan };
 }

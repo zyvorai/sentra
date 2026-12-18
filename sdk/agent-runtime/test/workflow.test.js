@@ -194,3 +194,79 @@ test("wrong version on reconnect keeps downstream tasks queued", async t => {
   assert.equal(calls.length, 1);
   assert.deepEqual(workflowStatus(checkpoint).jobs.map(job => job.status), ["running", "queued"]);
 });
+
+test("policy blocks indirect transfers and missing owners before checkpoint creation", async t => {
+  const { run, calls, checkpoint } = fixture(t);
+  const plan = { steps: [
+    step("a", "reader", { user_id: "alice", input: "secret" }),
+    step("b", "editor", { user_id: "alice", needs: ["a"], collect: ["a"] }),
+    step("c", "writer", { user_id: "bob", needs: ["b"], collect: ["b"] }),
+    step("d", "writer", { needs: ["c"], collect: ["c"] }),
+  ] };
+  const policy = { requireSameUser: true, allowTransfers: [["reader", "editor"], ["editor", "writer"]] };
+  await assert.rejects(run(plan, { policy }), error => {
+    assert.equal(error.name, "WorkflowPolicyError");
+    const { violations } = error.report;
+    assert.ok(violations.some(v => v.kind === "transfer" && v.source === "a" && v.target === "c"));
+    assert.ok(violations.some(v => v.kind === "user_boundary" && v.source === "c" && v.target === "d"));
+    assert.ok(violations.some(v => v.kind === "user_boundary" && v.source === "a" && v.target === "c"));
+    assert.doesNotMatch(JSON.stringify(error.report), /alice|bob|secret/);
+    return true;
+  });
+  assert.equal(calls.length, 0);
+  assert.throws(() => statSync(checkpoint), { code: "ENOENT" });
+});
+
+test("policy limits actual dispatch without modifying caller plan or requiring users for ordering", async t => {
+  let busy = 0, peak = 0;
+  const { run, checkpoint } = fixture(t, async () => {
+    peak = Math.max(++busy, peak);
+    await setImmediate();
+    busy--;
+    return "done";
+  });
+  const plan = { concurrency: 5, steps: [
+    step("a"), step("b"), step("c"), step("d"), step("e", "other", { needs: ["a"] }),
+  ] };
+  const policy = { maxActive: 2, requireSameUser: true };
+  const promise = run(plan, { policy });
+  policy.maxActive = 5;
+  const result = await promise;
+  assert.equal(peak, 2);
+  assert.equal(plan.concurrency, 5);
+  assert.equal(result.jobs.length, 5);
+  assert.match(workflowStatus(checkpoint).policyHash, /^[a-f0-9]{64}$/);
+});
+
+test("resume requires the original effective policy even after a lost response", async t => {
+  const { run, client, calls, checkpoint } = fixture(t);
+  const create = client.sessions.create;
+  client.sessions.create = async () => { throw new Error("offline"); };
+  const plan = { steps: [step("a"), step("b")] };
+  const policy = { maxActive: 1, allowTransfers: [["a", "b"], ["b", "a"]] };
+  await assert.rejects(run(plan, { policy }), /offline/);
+  const before = readFileSync(checkpoint);
+  client.sessions.create = create;
+  for (const changed of [undefined, {}, { ...policy, maxActive: 2 }, { ...policy, allowTransfers: [] }]) {
+    await assert.rejects(run(plan, { resume: true, policy: changed }), /policy mismatch/);
+  }
+  assert.deepEqual(readFileSync(checkpoint), before);
+  assert.equal(calls.length, 0);
+  await run(plan, { resume: true, policy: {
+    allowTransfers: [...policy.allowTransfers].reverse(), maxActive: 1, durations: { a: 1 },
+  } });
+  assert.equal(calls.length, 2);
+});
+
+test("a session owner mismatch prevents collecting results on reconnect", async t => {
+  const { run, client, calls, checkpoint } = fixture(t, async () => { throw new Error("offline"); });
+  const plan = { steps: [step("a", "one", { user_id: "alice" }),
+    step("b", "one", { user_id: "alice", needs: ["a"], collect: ["a"] })] };
+  const policy = { requireSameUser: true };
+  await assert.rejects(run(plan, { policy }), /offline/);
+  const get = client.sessions.get;
+  client.sessions.get = async id => ({ ...await get(id), user_id: "bob" });
+  await assert.rejects(run(plan, { policy, resume: true }), /unexpected session user/);
+  assert.equal(calls.length, 1);
+  assert.equal(workflowStatus(checkpoint).jobs[1].status, "queued");
+});

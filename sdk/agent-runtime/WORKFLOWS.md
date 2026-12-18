@@ -198,5 +198,45 @@ omit input payloads, user IDs and digest values.
 
 Analysis is a static estimate. It assumes every collected result can influence
 the next output and cannot observe other channels such as shared storage.
-The runner does not load this policy. Configure CI to require a passing check
-for the same plan and policy before launching it.
+Use the same policy at launch to check the exact plan that will execute.
+
+## Enforce a policy when starting and resuming
+
+Pass the policy explicitly on both commands. Keep it in a trusted location.
+
+```sh
+fabric-agent workflow run plan.json state.json --policy policy.json
+fabric-agent workflow resume plan.json state.json --policy policy.json
+```
+
+The SDK accepts `runWorkflow(client, plan, { checkpoint, policy })`. Add
+`resume: true` to reconnect. A policy violation raises `WorkflowPolicyError`
+with the analysis in `error.report`. The CLI prints that report and exits 2.
+Invalid settings and checkpoint mismatches exit 1. Policy rejection occurs
+before a checkpoint lock, file write or session request.
+
+Two optional settings control live dispatch and result collection.
+
+| Setting | Behavior |
+| --- | --- |
+| `maxActive` | Integer from 1 to 64. Lower the runner's concurrency to this ceiling for both simulation and execution. |
+| `requireSameUser` | Set to true to require matching explicit user IDs throughout each result collection chain, even within one agent. |
+
+For example, add `"maxActive": 2` to the policy above to keep at most two
+steps active in this runner. The cap applies to this workflow only.
+`maxPeak` and `maxElapsed` check estimates at admission. They cannot guarantee
+a real deadline or limit sessions started by other clients.
+
+With `requireSameUser`, ordering alone needs no user ID. For steps that send
+or collect results, the runner also checks the session owner returned on
+creation and reconnection before reading events. An unexpected owner stops
+the runner. Already admitted remote work may continue. Completed results
+are reused from the trusted local checkpoint.
+
+Analysis and guarded status output include `policyHash`. Checkpoints bind the
+normalized policy, plan and endpoint. Reordering allowed pairs or spelling
+out a default duration of one leaves the policy hash unchanged. A guarded
+checkpoint rejects an omitted or changed policy. Resume older unguarded
+runs without a policy. The hash checks consistency and cannot authenticate
+the checkpoint or the policy author. These controls apply to this SDK runner.
+Restrict direct runtime access separately.
