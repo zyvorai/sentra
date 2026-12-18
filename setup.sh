@@ -18,7 +18,7 @@ set -euo pipefail
 # Configuration
 # ---------------------------------------------------------------------------
 SENTRAD_VERSION="0.1.0"
-RUST_MIN_VERSION="1.80"
+RUST_MIN_VERSION="1.100"
 INSTALL_PREFIX="/usr"
 START_DAEMON=true
 DEV_MODE=false
