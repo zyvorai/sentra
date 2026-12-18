@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! Distributed Service Fabric v6+ identity/L7 policy orchestration.
-//! Fabric owns fan-out and rollback; FluxVM owns the local compiler/BPF maps.
+//! Sentra owns fan-out and rollback; FluxVM owns the local compiler/BPF maps.
 //! Optional site_id / route_domain scoping fences multi-site policy apply.
 //! Remote identity directory merge lets cross-site allow_identities resolve
 //! via ClusterMesh-like CIDR fan-out into node ipcache (fail-closed if still
@@ -317,7 +317,7 @@ impl<C: PolicyNodeClient> PolicyOrchestrator<C> {
     /// the node-local ipcache. Identities that cannot be resolved on a node
     /// remain fail-closed there (`unresolved_identities` on
     /// [`ServicePolicyStatus`]). When a [`RemoteIdentityDirectory`] is supplied
-    /// via [`Self::apply_with_remote_directory`], Fabric merges same-domain
+    /// via [`Self::apply_with_remote_directory`], Sentra merges same-domain
     /// remote CIDRs into target node ipcache first; cross-domain directory
     /// entries are ignored. Full mesh datapath remains out of scope.
     pub async fn apply_with_site(
@@ -376,8 +376,8 @@ impl<C: PolicyNodeClient> PolicyOrchestrator<C> {
     /// Apply policy after merging same-domain remote identities into node ipcache.
     ///
     /// Resolution: `local_identity_ids ∪ same-domain remote directory`.
-    /// When `require_resolved` is true, Fabric fails closed if any allow/deny
-    /// identity is still unresolved after that merge. When false, Fabric still
+    /// When `require_resolved` is true, Sentra fails closed if any allow/deny
+    /// identity is still unresolved after that merge. When false, Sentra still
     /// fans matching remote CIDRs and leaves residual gaps to FluxVM's
     /// node-local fail-closed compile (`unresolved_identities`).
     #[allow(clippy::too_many_arguments)]

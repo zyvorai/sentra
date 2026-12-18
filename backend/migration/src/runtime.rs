@@ -4,7 +4,7 @@
 //! Native migration orchestration over FluxVM's node-local runtime contract.
 //! ZYVOR_RUNTIME_BOUNDARY_V1
 //!
-//! Fabric selects the destination, confirms storage, arms the target receiver,
+//! Sentra selects the destination, confirms storage, arms the target receiver,
 //! optionally quiesces/exports VM-edge network state, starts source VMM
 //! transport, then activates the receiver and restores network state.
 
@@ -28,7 +28,7 @@ pub struct NativeMigrationOptions {
     pub max_downtime_ms: Option<u64>,
     #[serde(default)]
     pub multifd_channels: Option<u8>,
-    /// Fabric must set this only after checking the VM's storage policy and
+    /// Sentra must set this only after checking the VM's storage policy and
     /// confirming the destination can see the exact same disk state.
     #[serde(default)]
     pub shared_storage_confirmed: bool,
@@ -256,7 +256,7 @@ impl RuntimeMigrationManager {
     ///
     /// `target_uri` is normally `tcp:<migration-address>:<port>`. This method
     /// refuses to proceed when FluxVM says shared storage is required and the
-    /// Fabric caller has not explicitly confirmed it.
+    /// Sentra caller has not explicitly confirmed it.
     pub async fn start_prepared_target(
         &self,
         vm_name: &str,
@@ -290,7 +290,7 @@ impl RuntimeMigrationManager {
             .context("source FluxVM does not advertise live migration for this backend")?;
         if capability.requires_shared_storage && !options.shared_storage_confirmed {
             bail!(
-                "source runtime requires shared storage for migration contract v1; Fabric must confirm storage reachability before cutover"
+                "source runtime requires shared storage for migration contract v1; Sentra must confirm storage reachability before cutover"
             );
         }
         let transport = target_uri.split(':').next().unwrap_or_default();

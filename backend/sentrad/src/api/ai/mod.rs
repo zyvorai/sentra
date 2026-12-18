@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! Fabric AI Workloads — Inference plane (Beta on a single cluster).
+//! Sentra AI Workloads — Inference plane (Beta on a single cluster).
 //!
 //! REST resources for model artifacts, inference profiles, deployments, and
 //! OpenAI-compatible endpoints backed by QEMU GPU VMs via FluxVM. Multi-site

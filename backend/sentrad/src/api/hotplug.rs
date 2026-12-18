@@ -782,7 +782,7 @@ async fn hotplug_direct_nic(
     }
 }
 
-/// Remember a hotplugged uplink on the Fabric VM so a later recreate sends
+/// Remember a hotplugged uplink on the Sentra VM so a later recreate sends
 /// it. Skipped when the VM is bridged or NAT, or already has a different uplink.
 fn persist_direct_hotplug(
     state: &AppState,

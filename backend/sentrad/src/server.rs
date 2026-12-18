@@ -420,7 +420,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
     let public_auth_routes = Router::new()
         .route("/auth/login", post(api::auth::login))
         .route("/instance", get(api::instance::get_instance))
-        // AI OpenAI gateway — API-key auth (not Fabric JWT)
+        // AI OpenAI gateway — API-key auth (not Sentra JWT)
         .route(
             "/ai/openai/{endpoint}",
             axum::routing::any(api::ai::gateway::openai_gateway_root),
@@ -483,7 +483,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/vms/{name}/resume", post(routes::resume_vm))
         .route("/vms/{name}/clone", post(routes::clone_vm))
         .route("/vms/{name}/cloud-init", post(routes::configure_cloud_init))
-        // FluxVM Network Fabric schema v4 — VM edge dataplane (not Fabric SDN)
+        // FluxVM Network Fabric schema v4 — VM edge dataplane (not Sentra SDN)
         .route(
             "/vms/{name}/dataplane/status",
             get(api::vm_dataplane::dataplane_status),
@@ -1434,7 +1434,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/skills/{name}",
             get(api::agent_runtime::get_skill).delete(api::agent_runtime::delete_skill),
         )
-        // Fabric AI Workloads — Inference MVP (preview)
+        // Sentra AI Workloads — Inference MVP (preview)
         .route(
             "/ai/models",
             get(api::ai::models::list_models).post(api::ai::models::create_model),
@@ -2973,7 +2973,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         ));
     }
 
-    // SCIM uses its own profile-scoped provisioning token, not a Fabric JWT.
+    // SCIM uses its own profile-scoped provisioning token, not a Sentra JWT.
     let scim_routes = Router::new()
         .route(
             "/ServiceProviderConfig",

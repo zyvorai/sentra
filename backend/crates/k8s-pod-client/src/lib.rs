@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! Narrow client for creating/observing the Kubernetes `Pod` objects that
-//! back a fabric `ContainerGroup`. Deliberately thin: this wraps
+//! back a Sentra `ContainerGroup`. Deliberately thin: this wraps
 //! `kube::Api<Pod>` CRUD only, not `kube::runtime`'s controller/watch
 //! machinery — that belongs to `sentra-operator`, which reacts to
 //! CRDs already applied to some cluster. This crate is the *outbound* side:
-//! fabric reaching into a (possibly customer-owned) cluster it holds a
+//! Sentra reaching into a (possibly customer-owned) cluster it holds a
 //! kubeconfig for, to place a Pod on the host its own placement decided on.
 
 use std::collections::BTreeMap;
@@ -35,7 +35,7 @@ pub const SECURE_CONTAINERS_RUNTIME_CLASS: &str = "fluxvm";
 
 /// Taint/toleration pair placed on Secure-Containers-capable nodes so
 /// kube-scheduler doesn't also place ordinary workloads on capacity
-/// fabric's own placement (`predictive_drs`) is bin-packing.
+/// Sentra's own placement (`predictive_drs`) is bin-packing.
 pub const SECURE_CONTAINERS_TAINT_KEY: &str = "fluxvm.io/secure-containers";
 
 #[derive(Debug, Clone)]
@@ -73,7 +73,7 @@ pub struct PodVolumeSource {
 /// What a probe actually checks. Covers the three most common Kubernetes
 /// probe mechanisms; gRPC probes are a natural follow-up if a customer
 /// asks for one, deliberately left out for a first version to keep the
-/// fabric-facing API surface small.
+/// Sentra-facing API surface small.
 pub enum ProbeCheck {
     Http { path: String, port: u16 },
     Tcp { port: u16 },
@@ -82,7 +82,7 @@ pub enum ProbeCheck {
 
 /// Mirrors `k8s_openapi::api::core::v1::Probe`'s tunables directly — these
 /// are the same knobs `kubectl`/a Kubernetes manifest would expose, no
-/// fabric-specific defaults layered on top beyond what the Kubernetes API
+/// Sentra-specific defaults layered on top beyond what the Kubernetes API
 /// itself already defaults server-side when a field is left `None`.
 pub struct ProbeSpec {
     pub check: ProbeCheck,
@@ -111,7 +111,7 @@ pub struct PodContainerSpec {
 
 pub struct PodRequest {
     pub name: String,
-    /// The Kubernetes node to pin this Pod to — the host fabric's own
+    /// The Kubernetes node to pin this Pod to — the host Sentra's own
     /// `predictive_drs`-based placement already chose. Set as
     /// `spec.nodeName` directly, bypassing kube-scheduler for this Pod.
     pub node_name: String,
@@ -204,7 +204,7 @@ impl K8sPodClient {
 
     /// Create the namespace if it doesn't already exist — real per-tenant
     /// isolation means each tenant's namespace must actually exist before
-    /// their first `ContainerGroup` apply, not just be a config value fabric
+    /// their first `ContainerGroup` apply, not just be a config value Sentra
     /// assumes a cluster admin pre-created. A no-op (not an error) if it's
     /// already there, so callers can call this unconditionally before every
     /// apply.

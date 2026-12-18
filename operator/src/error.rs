@@ -7,7 +7,7 @@ use thiserror::Error;
 pub enum OperatorError {
     #[error("kubernetes API: {0}")]
     Kube(#[from] kube::Error),
-    #[error("fabric API: {0}")]
+    #[error("Sentra API: {0}")]
     Http(#[from] reqwest::Error),
     #[error("{0}")]
     Other(String),
@@ -43,7 +43,7 @@ mod tests {
         // with a real reqwest::Error, no network access needed.
         let build_err = reqwest::Client::new().get("not a url").build().unwrap_err();
         let err: OperatorError = build_err.into();
-        assert!(err.to_string().starts_with("fabric API: "));
+        assert!(err.to_string().starts_with("Sentra API: "));
         assert!(matches!(err, OperatorError::Http(_)));
     }
 }

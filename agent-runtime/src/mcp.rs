@@ -68,7 +68,7 @@ fn tools() -> Vec<Value> {
     vec![
         tool(
             "list_agents",
-            "List deployed Fabric agents.",
+            "List deployed Sentra agents.",
             json!({"type": "object", "properties": {}}),
         ),
         tool(

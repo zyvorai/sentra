@@ -10,7 +10,7 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentManifest {
     /// FluxVM sandbox template name. The template must include Node.js 20+ and
-    /// tap+netns networking so Fabric can reach the worker and the worker can
+    /// tap+netns networking so Sentra can reach the worker and the worker can
     /// reach the host egress broker through its default gateway.
     pub template: String,
     #[serde(default)]
@@ -936,7 +936,7 @@ pub struct SessionRecord {
     /// sandboxes whose FluxVM VM existed before the session was admitted.
     #[serde(default)]
     pub expires_at: Option<DateTime<Utc>>,
-    /// True after Fabric has confirmed the single-use FluxVM sandbox is gone.
+    /// True after Sentra has confirmed the single-use FluxVM sandbox is gone.
     #[serde(default)]
     pub sandbox_released: bool,
     /// Capability token accepted only by the host-side egress broker for this

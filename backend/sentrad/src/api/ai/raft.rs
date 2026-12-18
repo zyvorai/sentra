@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! One Raft voter per fabricd process.
+//! One Raft voter per sentrad process.
 //!
 //! Peers come from `FLUXVM_AI_RAFT_PEERS`. This process never starts the
 //! other voters. A unit test may run three in-memory voters to prove an

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! Cilium-style per-VM packet-flow controls mapped onto FluxVM
-//! `VmNetworkPolicy` (schema v4). Fabric does not write Cilium-private maps.
+//! `VmNetworkPolicy` (schema v4). Sentra does not write Cilium-private maps.
 //!
 //! | UX action | Policy effect |
 //! |-----------|----------------|
@@ -214,7 +214,7 @@ pub fn proto_name(p: u8) -> &'static str {
     }
 }
 
-/// Block of Fabric API / default GW should warn (not applied here — caller decides).
+/// Block of Sentra API / default GW should warn (not applied here — caller decides).
 pub fn is_management_cidr(cidr: &str) -> bool {
     let h = cidr.split('/').next().unwrap_or(cidr);
     matches!(h, "127.0.0.1" | "::1" | "0.0.0.0") || h.starts_with("169.254.")

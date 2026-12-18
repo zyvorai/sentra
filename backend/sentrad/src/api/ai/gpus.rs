@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! GET /api/ai/gpus — FluxVM inventory + Fabric allocation overlay (preview).
+//! GET /api/ai/gpus — FluxVM inventory + Sentra allocation overlay (preview).
 
 use axum::{extract::State, http::StatusCode, Json};
 use security::RequireRead;
@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use crate::server::AppState;
 
-use super::types::{FabricGpuView, GpuAllocation, InferenceDeployment};
+use super::types::{GpuAllocation, InferenceDeployment, SentraGpuView};
 use super::{fluxvm_client, STORE_DEPLOYMENTS};
 
 /// GET /api/ai/gpus
@@ -51,12 +51,12 @@ pub async fn list_gpus(
         }
     }
 
-    let items: Vec<FabricGpuView> = inventory
+    let items: Vec<SentraGpuView> = inventory
         .into_iter()
         .map(|gpu| {
             let key = gpu.bdf.to_ascii_lowercase();
             let allocated_to = by_bdf.get(&key).cloned();
-            FabricGpuView { gpu, allocated_to }
+            SentraGpuView { gpu, allocated_to }
         })
         .collect();
 

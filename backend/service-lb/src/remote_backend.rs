@@ -3,7 +3,7 @@
 
 //! ClusterMesh datapath lifecycle v2: cross-site remote backend / endpoint mesh.
 //!
-//! Fabric owns a durable catalog keyed by
+//! Sentra owns a durable catalog keyed by
 //! `(route_domain, service, vip_or_*, address:port)`. Reconcile merges
 //! same-domain **Ready** and active **Draining** remotes into FluxVM Maglev
 //! service upserts on owning-domain nodes (local backends preserved).
@@ -55,7 +55,7 @@ pub struct RemoteBackend {
     pub drain_until_unix_ms: Option<u64>,
     #[serde(default)]
     pub labels: BTreeMap<String, String>,
-    /// Filled by Fabric on upsert when omitted / zero.
+    /// Filled by Sentra on upsert when omitted / zero.
     #[serde(default)]
     pub updated_unix_ms: u64,
 }
@@ -121,7 +121,7 @@ pub struct RemoteBackendState {
     pub applied: BTreeMap<String, Vec<String>>,
 }
 
-/// Durable Fabric-owned remote backend catalog.
+/// Durable Sentra-owned remote backend catalog.
 #[derive(Debug, Clone)]
 pub struct RemoteBackendDirectory {
     path: PathBuf,
@@ -422,7 +422,7 @@ pub fn same_domain_ready_remotes(
 /// `drain_until_unix_ms` is in the past. Zero disables expiry.
 ///
 /// Callers must already filter `remotes` to the owning route domain. FluxVM
-/// service specs typically omit `route_domain` (Fabric-only), so this merge
+/// service specs typically omit `route_domain` (Sentra-only), so this merge
 /// does **not** re-fence on `local.route_domain`.
 pub fn merge_remote_backends(
     local: &ServiceSpec,

@@ -4,7 +4,7 @@
 //! VM ownership, notes and lease expiry.
 //!
 //! Mature platforms let operators record who owns a VM and why it exists
-//! (vCenter custom attributes and notes, the Proxmox notes field). Fabric had
+//! (vCenter custom attributes and notes, the Proxmox notes field). Sentra had
 //! only free-form tags, which are short and have no owner or expiry meaning.
 //! This stores a small structured record per VM and reports the VMs nobody
 //! owns or whose lease has run out.
@@ -22,7 +22,7 @@
 //!   it owned). `expired` means `expires_at` is in the past, whether or not
 //!   there is an owner; `expiring` means expiry falls within `within_days`.
 //!   Precedence: expired, then expiring, then unowned, then owned.
-//! * Nothing is stopped or deleted when a lease expires. Fabric only reports;
+//! * Nothing is stopped or deleted when a lease expires. Sentra only reports;
 //!   the reclaim report uses these records to rank candidates.
 //! * Text is bounded (owner 128, contact 256, purpose 256, notes 4096 bytes)
 //!   and control characters are rejected (notes may contain newlines/tabs).

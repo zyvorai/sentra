@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! Thin reverse-proxy from Fabric JWT-auth'd `/api/agents|sessions/*`
+//! Thin reverse-proxy from Sentra JWT-auth'd `/api/agents|sessions/*`
 //! onto the sibling `sentra-agent-runtime` service (`:9096`).
 //!
 //! Multi-tenant / multi-user rules (Keep-style personal agents):

@@ -204,7 +204,7 @@ fn host_name_blocked(host_l: &str) -> bool {
         || host_l.ends_with(".local")
 }
 
-/// Host discovery probes fabric nodes, which are usually RFC1918 addresses.
+/// Host discovery probes Sentra nodes, which are usually RFC1918 addresses.
 /// Loopback, link-local (including the cloud metadata address), and metadata
 /// names stay blocked.
 fn ip_is_probeable(ip: IpAddr) -> bool {

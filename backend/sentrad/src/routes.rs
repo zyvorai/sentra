@@ -23,7 +23,7 @@ pub struct PaginationQuery {
     pub offset: Option<usize>,
     #[serde(default)]
     pub limit: Option<usize>,
-    /// Optional Fabric/FluxVM tenant filter — matches `labels.tenant` or tag `tenant:…`.
+    /// Optional Sentra/FluxVM tenant filter — matches `labels.tenant` or tag `tenant:…`.
     #[serde(default)]
     pub tenant: Option<String>,
 }

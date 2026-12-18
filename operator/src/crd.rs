@@ -135,9 +135,9 @@ pub struct ModelArtifactStatus {
 #[kube(printcolumn = r#"{"name":"Replicas", "type":"integer", "jsonPath":".spec.replicas"}"#)]
 #[kube(printcolumn = r#"{"name":"Age", "type":"date", "jsonPath":".metadata.creationTimestamp"}"#)]
 pub struct InferenceDeploymentSpec {
-    /// ModelArtifact name (must exist in fabricd).
+    /// ModelArtifact name (must exist in sentrad).
     pub model: String,
-    /// InferenceProfile name (must exist in fabricd).
+    /// InferenceProfile name (must exist in sentrad).
     pub profile: String,
     #[serde(default = "default_replicas")]
     pub replicas: u32,
@@ -293,9 +293,9 @@ pub fn production_ai_kinds() -> &'static [&'static str] {
 // ---------------------------------------------------------------------------
 // ContainerGroup — FluxVM Secure Containers workload, sibling to
 // VirtualMachine. Its `reconcile_container_group` (see reconcile.rs) is a
-// thin translator to fabric's own `/api/container-groups/*` REST API,
+// thin translator to Sentra's own `/api/container-groups/*` REST API,
 // exactly like VirtualMachine's reconcile — it never creates Pods directly;
-// placement/execution stay fabric's job.
+// placement/execution stay Sentra's job.
 // ---------------------------------------------------------------------------
 
 #[derive(CustomResource, Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -319,9 +319,9 @@ pub struct ContainerGroupSpec {
     pub placement: PlacementSpec,
     #[serde(default = "default_restart_policy")]
     pub restart_policy: String,
-    /// Owning tenant, forwarded verbatim to fabric's
+    /// Owning tenant, forwarded verbatim to Sentra's
     /// `/api/container-groups/apply` — see `tenant_scope::apply_create_tenant`
-    /// on the fabric side for enforcement against the caller's JWT.
+    /// on the Sentra side for enforcement against the caller's JWT.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tenant: Option<String>,
     /// Names of `kubernetes.io/dockerconfigjson` Secrets, already present in
@@ -364,7 +364,7 @@ pub struct ContainerSpec {
     #[serde(default)]
     pub env: Vec<EnvVarSpec>,
     pub cpus: u32,
-    /// Memory with unit suffix, matching fabric's `ResourceSpec.memory`:
+    /// Memory with unit suffix, matching Sentra's `ResourceSpec.memory`:
     /// "2G", "512M", "4096" (MB).
     pub memory: String,
     #[serde(default)]
@@ -375,7 +375,7 @@ pub struct ContainerSpec {
     pub readiness_probe: Option<ProbeSpec>,
 }
 
-/// Mirrors fabric's `container_declarative::ProbeSpec` 1:1 — forwarded
+/// Mirrors Sentra's `container_declarative::ProbeSpec` 1:1 — forwarded
 /// verbatim by `reconcile_container_group`, so the field shapes must match.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct ProbeSpec {
@@ -410,7 +410,7 @@ pub struct EnvVarSpec {
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct VolumeMountSpec {
     /// Host path on the node the container's Pod is scheduled to (v1 is
-    /// hostPath-backed only — see fabric's `k8s-pod-client`).
+    /// hostPath-backed only — see Sentra's `k8s-pod-client`).
     pub host: String,
     pub guest: String,
     #[serde(default)]

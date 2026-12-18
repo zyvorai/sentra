@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! Declarative `ContainerGroup` workload — OCI containers scheduled by
-//! fabric's own placement (`container_placement`) onto a Kubernetes cluster,
+//! Sentra's own placement (`container_placement`) onto a Kubernetes cluster,
 //! executed via FluxVM's Secure Containers `RuntimeClass fluxvm`. Sibling to
 //! `declarative::VMSpec`, reusing its `ResourceSpec`/`VolumeMount` shapes
 //! where they already match a container's needs.
@@ -61,7 +61,7 @@ pub struct ContainerSpec {
 }
 
 /// Mirrors `k8s_openapi::api::core::v1::Probe`'s tunables — the same knobs
-/// a Kubernetes manifest would expose, no fabric-specific defaults layered
+/// a Kubernetes manifest would expose, no Sentra-specific defaults layered
 /// on top beyond what the Kubernetes API itself already defaults
 /// server-side when a field is left unset.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -129,14 +129,14 @@ pub struct ContainerGroupSpec {
     /// Names of `kubernetes.io/dockerconfigjson` Secrets, already present in
     /// the target namespace, to pull this group's images with. Pod-level in
     /// the Kubernetes API (applies to every container in the group), so it
-    /// lives here rather than on `ContainerSpec`. Fabric does not create or
+    /// lives here rather than on `ContainerSpec`. Sentra does not create or
     /// manage these Secrets itself — provisioning them is the operator's job
     /// (e.g. via a separate `kubectl create secret docker-registry`).
     #[serde(default)]
     pub image_pull_secrets: Vec<String>,
     /// Kubernetes `NetworkPolicy` isolating this group's Pods. `None`
     /// (default) creates no policy at all — unrestricted, matching today's
-    /// behavior. A standard K8s `NetworkPolicy` rather than fabric's own
+    /// behavior. A standard K8s `NetworkPolicy` rather than Sentra's own
     /// Cilium-identity-based `VmNetworkPolicy` (which VMs use): that engine
     /// keys policy on a FluxVM VM id, and a ContainerGroup's underlying
     /// per-Pod microVM id is only knowable by polling FluxVM and matching
@@ -278,7 +278,7 @@ fn err(status: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<serde_js
 
 /// Whether `name` is a valid Kubernetes object name (RFC 1123 DNS
 /// subdomain) — used for `image_pull_secrets` entries, which reference an
-/// existing `Secret` by name rather than one fabric itself validated at
+/// existing `Secret` by name rather than one Sentra itself validated at
 /// creation time the way `validate_vm_name` covers VM/ContainerGroup names.
 fn is_valid_k8s_object_name(name: &str) -> bool {
     if name.is_empty() || name.len() > 253 {
@@ -710,7 +710,7 @@ pub async fn apply_container_group_spec(
     let client = state.k8s_pod_client.clone().ok_or_else(|| {
         err(
             StatusCode::SERVICE_UNAVAILABLE,
-            "ContainerGroup support is not enabled/configured on this fabric instance \
+            "ContainerGroup support is not enabled/configured on this Sentra instance \
              (set container_groups.enabled = true and a reachable kubeconfig)",
         )
     })?;

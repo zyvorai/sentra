@@ -221,7 +221,7 @@ pub struct AgentRuntimeConfig {
 }
 
 /// Gates the `ContainerGroup` workload (FluxVM Secure Containers, scheduled
-/// by fabric's own placement onto a Kubernetes cluster). Default **off** —
+/// by Sentra's own placement onto a Kubernetes cluster). Default **off** —
 /// Secure Containers is developer-preview/non-conformance-tested upstream
 /// (see `docs/secure-containers-set3.md` in the fluxvm repo).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -317,12 +317,12 @@ pub struct DriverConfig {
     #[serde(default)]
     pub fluxvm_token: Option<String>,
     /// Extra FluxVM nodes for Maglev service fan-out via `service-lb`.
-    /// When empty, Fabric applies services only to `fluxvm_url`.
+    /// When empty, Sentra applies services only to `fluxvm_url`.
     #[serde(default)]
     pub fluxvm_nodes: Vec<FluxVmNodeConfig>,
     /// Prometheus text scrape URL for FluxVM MicroVM histograms
     /// (`MICROVM_METRICS_ADDR`, default `http://127.0.0.1:9108/metrics`).
-    /// Set to `off` to disable the Fabric proxy.
+    /// Set to `off` to disable the Sentra proxy.
     #[serde(default = "default_microvm_metrics_url")]
     pub microvm_metrics_url: Option<String>,
 }
@@ -393,7 +393,7 @@ pub struct NetworkConfig {
     pub networkd_config_dir: String,
     #[serde(default = "default_networkd_file_prefix")]
     pub networkd_file_prefix: String,
-    /// Optional URL for an external Cilium Hubble UI. Fabric does not embed
+    /// Optional URL for an external Cilium Hubble UI. Sentra does not embed
     /// Hubble; when set, the console surfaces a link (coexistence only).
     #[serde(default)]
     pub hubble_ui_url: Option<String>,
@@ -788,9 +788,9 @@ mod tests {
         let cfg = base_config(
             "0.0.0.0:9095",
             true,
-            Some("https://fabric.example.com:9443/"),
+            Some("https://sentra.example.com:9443/"),
         );
-        assert_eq!(cfg.public_base_url(), "https://fabric.example.com:9443");
+        assert_eq!(cfg.public_base_url(), "https://sentra.example.com:9443");
     }
 
     #[test]

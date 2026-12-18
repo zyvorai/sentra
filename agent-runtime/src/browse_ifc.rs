@@ -33,7 +33,7 @@ pub struct BrowseState {
     /// Bound Keep goal (goal-bound tabs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal_id: Option<Uuid>,
-    /// Fabric network identity label for the renderer (SNI / dataplane).
+    /// Sentra network identity label for the renderer (SNI / dataplane).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network_identity: Option<String>,
     /// Dead-man counters (wire limits, soft).
@@ -170,7 +170,7 @@ pub fn host_from_url(url: &str) -> Option<String> {
         .and_then(|u| u.host_str().map(normalize_host))
 }
 
-/// Fabric network identity for the Chromium renderer (dataplane / PacketWolf).
+/// Sentra network identity for the Chromium renderer (dataplane / PacketWolf).
 pub fn browser_network_identity(tenant: &str, session_id: Uuid) -> String {
     format!("merion-browser/{tenant}/{session_id}")
 }
@@ -282,7 +282,7 @@ pub fn overlay_mismatch(a11y_name: &str, pixel_label: Option<&str>) -> bool {
 }
 
 /// Witness vote scaffold: allow unless the proposed act looks like a high-risk submit
-/// without matching snapshot context (full witness model is a Fabric inference VIP).
+/// without matching snapshot context (full witness model is a Sentra inference VIP).
 pub fn witness_vote(proposed_op: &str, ref_name: Option<&str>, snapshot_text: &str) -> WitnessVote {
     let name = ref_name.unwrap_or("").to_ascii_lowercase();
     let snap = snapshot_text.to_ascii_lowercase();

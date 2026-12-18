@@ -6,7 +6,7 @@
 //! This crate deliberately contains no HTTP or persistence code. It provides
 //! SCIM 2.0 resource models, provisioning models, filter/patch handling,
 //! provisioning-token helpers, and deterministic role resolution. The API
-//! server persists these types through Fabric's existing `StateStore`.
+//! server persists these types through Sentra's existing `StateStore`.
 
 use chrono::{DateTime, Utc};
 use security::Role;
@@ -21,7 +21,7 @@ pub const SCIM_GROUP_SCHEMA: &str = "urn:ietf:params:scim:schemas:core:2.0:Group
 pub const SCIM_LIST_SCHEMA: &str = "urn:ietf:params:scim:api:messages:2.0:ListResponse";
 pub const SCIM_PATCH_SCHEMA: &str = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
 pub const SCIM_ERROR_SCHEMA: &str = "urn:ietf:params:scim:api:messages:2.0:Error";
-pub const FABRIC_USER_EXTENSION: &str = "urn:zyvor:params:scim:schemas:extension:fabric:2.0:User";
+pub const SENTRA_USER_EXTENSION: &str = "urn:zyvor:params:scim:schemas:extension:fabric:2.0:User";
 
 #[derive(Debug, thiserror::Error)]
 pub enum IdentityError {
@@ -66,7 +66,7 @@ pub struct ScimGroupRef {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub struct FabricUserExtension {
+pub struct SentraUserExtension {
     pub effective_role: Role,
     #[serde(default)]
     pub managed: bool,
@@ -143,7 +143,7 @@ pub struct ScimUserResource {
         default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub fabric: Option<FabricUserExtension>,
+    pub sentra: Option<SentraUserExtension>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -233,14 +233,14 @@ pub struct ScimPatchOperation {
 pub struct ProvisioningProfile {
     pub id: String,
     pub name: String,
-    /// Existing Fabric auth-provider ID (OIDC/SAML/LDAP) this provisioning
+    /// Existing Sentra auth-provider ID (OIDC/SAML/LDAP) this provisioning
     /// profile governs. When set, login can require a matching active SCIM user.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_provider_id: Option<String>,
     pub enabled: bool,
     pub require_provisioned_user: bool,
     pub default_role: Role,
-    /// Exact group display-name -> Fabric role mapping. Matching is
+    /// Exact group display-name -> Sentra role mapping. Matching is
     /// case-insensitive; highest privilege wins if a user is in multiple groups.
     #[serde(default)]
     pub group_role_mapping: HashMap<String, Role>,
@@ -832,7 +832,7 @@ pub fn to_scim_user(
     ScimUserResource {
         schemas: vec![
             SCIM_USER_SCHEMA.to_string(),
-            FABRIC_USER_EXTENSION.to_string(),
+            SENTRA_USER_EXTENSION.to_string(),
         ],
         id: user.id.clone(),
         external_id: user.external_id.clone(),
@@ -852,7 +852,7 @@ pub fn to_scim_user(
                 user.id
             )),
         },
-        fabric: Some(FabricUserExtension {
+        sentra: Some(SentraUserExtension {
             effective_role: user.effective_role.clone(),
             managed: true,
         }),
@@ -906,8 +906,8 @@ mod tests {
             require_provisioned_user: true,
             default_role: Role::Viewer,
             group_role_mapping: HashMap::from([
-                ("Fabric Admins".into(), Role::Admin),
-                ("Fabric Operators".into(), Role::User),
+                ("Sentra Admins".into(), Role::Admin),
+                ("Sentra Operators".into(), Role::User),
             ]),
             created: Utc::now(),
             updated: Utc::now(),
@@ -949,7 +949,7 @@ mod tests {
     fn highest_group_role_wins() {
         let p = profile();
         assert_eq!(
-            resolve_role(&p, vec!["Fabric Operators".into(), "Fabric Admins".into()]),
+            resolve_role(&p, vec!["Sentra Operators".into(), "Sentra Admins".into()]),
             Role::Admin
         );
     }

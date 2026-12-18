@@ -23,7 +23,7 @@
 //!   snapshots. It is an upper bound: merging a snapshot frees only what the
 //!   neighbouring snapshots do not share.
 //! * Tenant-scoped tokens see only their tenant's VMs.
-//! * Nothing is deleted. Fabric does not have a snapshot-quiesce or merge
+//! * Nothing is deleted. Sentra does not have a snapshot-quiesce or merge
 //!   estimate, so the report says what to look at, not what a delete frees.
 
 use std::collections::{BTreeMap, BTreeSet};

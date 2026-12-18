@@ -156,7 +156,7 @@ Agents can call a Sentra `InferenceEndpoint` Maglev VIP without an external
 provider API key. Add a credential with `"kind": "fabric"` (see
 `credentials.example.json`), grant it on the agent, set
 `SENTRA_INFERENCE_BASE` to the VIP base URL, and optionally
-`FABRIC_AI_API_KEY` when endpoint keys are enabled. HTTP to private Maglev
+`SENTRA_AI_API_KEY` (or the old `FABRIC_AI_API_KEY`) when endpoint keys are enabled. HTTP to private Maglev
 ports is allowed for `kind: fabric` only.
 
 ## Approvals and the action journal

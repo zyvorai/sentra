@@ -40,7 +40,7 @@ impl VMDriver for FluxVmDriver {
         if let Some(record) = self.client.find_by_name(&vm.name).await? {
             // Direct uplink, netns tap, and user NAT are fixed at FluxVM
             // create time. A later start must not replay a stale record
-            // after Fabric's stored network changed (same reason port
+            // after Sentra's stored network changed (same reason port
             // forwards delete the record). MAC is ignored: it is pinned
             // fresh on each create and must not force a recreate.
             let desired = network_key(vm, opts)?;
@@ -379,7 +379,7 @@ fn translate_start_options(vm: &VM, opts: &VMStartOptions) -> Result<CreateVmReq
         vfio_devices: opts.vfio_devices.clone(),
         pod_uid: None,
         migration_incoming: false,
-        // Prefer explicit label `tenant=…` so Fabric project/billing labels
+        // Prefer explicit label `tenant=…` so Sentra project/billing labels
         // flow into FluxVM's first-class tenant filter (`GET /v1/vms?tenant=`).
         tenant: vm
             .labels

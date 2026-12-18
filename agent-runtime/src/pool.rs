@@ -3,7 +3,7 @@
 
 //! Single-use prewarmed FluxVM sandboxes for low-latency agent starts.
 //!
-//! A warm sandbox contains only the generic Fabric worker. It is paused before
+//! A warm sandbox contains only the generic Sentra worker. It is paused before
 //! entering the pool, is claimed exactly once, and is never returned after user
 //! code has executed. That preserves per-session filesystem/process isolation.
 

@@ -22,7 +22,7 @@
 //! * Growth: bytes of snapshots created in the last 7 days divided by 7.
 //!   `projected_bytes_30d` is current usage plus 30 days of that growth,
 //!   capped by what `keep_last` retention allows when the policy sets it.
-//!   Fabric does not know free disk space, so this is a forecast of snapshot
+//!   Sentra does not know free disk space, so this is a forecast of snapshot
 //!   usage, not of the disk filling.
 //! * Tenant-scoped tokens see only their tenant's VMs.
 

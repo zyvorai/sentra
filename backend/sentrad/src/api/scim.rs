@@ -4,7 +4,7 @@
 //! SCIM 2.0 provisioning API for enterprise identity providers.
 //!
 //! The `/scim/v2/*` endpoints use dedicated provisioning bearer tokens rather
-//! than Fabric session JWTs. Token administration is protected by Fabric's
+//! than Sentra session JWTs. Token administration is protected by Sentra's
 //! normal Admin RBAC and is intentionally separate from the SCIM data plane.
 
 use axum::{
@@ -52,7 +52,7 @@ fn store_error(e: impl std::fmt::Display) -> ScimApiError {
 }
 
 // ============================================================================
-// Provisioning profiles and token administration (normal Fabric admin JWT)
+// Provisioning profiles and token administration (normal Sentra admin JWT)
 // ============================================================================
 
 pub async fn list_profiles(
@@ -354,7 +354,7 @@ pub async fn resource_types(
                 "endpoint": "/Users",
                 "schema": SCIM_USER_SCHEMA,
                 "schemaExtensions": [{
-                    "schema": enterprise_identity::FABRIC_USER_EXTENSION,
+                    "schema": enterprise_identity::SENTRA_USER_EXTENSION,
                     "required": false
                 }]
             },
@@ -380,7 +380,7 @@ pub async fn schemas(
         "Resources": [
             { "id": SCIM_USER_SCHEMA, "name": "User" },
             { "id": SCIM_GROUP_SCHEMA, "name": "Group" },
-            { "id": enterprise_identity::FABRIC_USER_EXTENSION, "name": "Sentra User" }
+            { "id": enterprise_identity::SENTRA_USER_EXTENSION, "name": "Sentra User" }
         ]
     })))
 }

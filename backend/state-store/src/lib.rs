@@ -109,7 +109,7 @@ impl StateStore {
 
     /// Insert an entity only when its file does not exist.
     ///
-    /// `create_new` is the cross-process lease: two fabricd processes cannot
+    /// `create_new` is the cross-process lease: two sentrad processes cannot
     /// both win the same id. Returns an error containing `entity already exists`
     /// on conflict (`is_entity_conflict`).
     pub fn try_create_entity<T: Serialize>(

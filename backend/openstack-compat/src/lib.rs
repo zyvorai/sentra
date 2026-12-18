@@ -44,7 +44,7 @@ pub fn volume_router(cloud: Cloud) -> Router {
     volume::router(cloud)
 }
 
-/// Combined OpenStack surface for a single Fabric daemon port.
+/// Combined OpenStack surface for a single Sentra daemon port.
 pub fn router(public_url: impl Into<String>) -> Router {
     let cloud = Cloud::new(public_url);
     router_with_cloud(cloud)

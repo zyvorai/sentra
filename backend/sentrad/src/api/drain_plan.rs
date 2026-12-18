@@ -10,7 +10,7 @@
 //!
 //! Inputs and rules
 //! * A VM belongs to a host when its label [`HOST_LABEL`] equals the host's
-//!   id or hostname. Fabric does not otherwise track VM placement, so VMs
+//!   id or hostname. Sentra does not otherwise track VM placement, so VMs
 //!   without the label are not considered (the plan warns with their count).
 //! * Targets are other hosts in the same cluster with status `connected`.
 //!   Capacity is `floor(total * ratio)` using the overcommit policy when it is

@@ -27,7 +27,7 @@ pub struct AiSite {
     pub last_sync_unix: i64,
     #[serde(default)]
     pub generation: u64,
-    /// fabricd base URL of this site. Empty means bytes are not copied.
+    /// sentrad base URL of this site. Empty means bytes are not copied.
     #[serde(default)]
     pub peer_url: String,
 }

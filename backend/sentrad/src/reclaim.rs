@@ -5,11 +5,11 @@
 //!
 //! VMware Aria Operations flags powered-off VMs after a configurable number
 //! of days and reports orphaned or oversized resources, leaving the delete to
-//! the operator. `GET /api/reclaim/report` does the same with what Fabric
+//! the operator. `GET /api/reclaim/report` does the same with what Sentra
 //! knows, read-only:
 //!
 //! * Idle VMs: state `Stopped` or `Failed` whose last recorded change is at
-//!   least `stopped_days` old (default 30). Fabric does not store when a VM
+//!   least `stopped_days` old (default 30). Sentra does not store when a VM
 //!   was stopped, so "idle" is measured from the VM record's `updated` time
 //!   (set on lifecycle changes and edits), falling back to `created`. A tag
 //!   edit therefore restarts the clock; the report says which date it used.

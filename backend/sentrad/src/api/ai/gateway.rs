@@ -4,9 +4,9 @@
 //! OpenAI-compatible AI gateway (preview).
 //!
 //! Clients point `OPENAI_BASE_URL` at:
-//!   `https://<fabric>/api/ai/openai/<endpoint-name>`
+//!   `https://<sentra>/api/ai/openai/<endpoint-name>`
 //! and send `Authorization: Bearer <fvai_…>` (InferenceApiKey).
-//! Fabric validates the key, enforces request quotas, then proxies to the
+//! Sentra validates the key, enforces request quotas, then proxies to the
 //! Maglev VIP or a ready replica. JWT is not required on this path.
 
 use axum::{
@@ -1794,7 +1794,7 @@ fn dry_run_response(method: &Method, path: &str, model: &str, body_bytes: &[u8])
                 "index": 0,
                 "message": {
                     "role": "assistant",
-                    "content": "Fabric AI gateway dry-run: API key accepted."
+                    "content": "Sentra AI gateway dry-run: API key accepted."
                 },
                 "finish_reason": "stop"
             }],
@@ -1832,7 +1832,7 @@ pub fn wants_stream(body: &[u8]) -> bool {
 /// Two SSE chunks. The gateway yields them as separate stream items.
 pub fn dry_run_sse_chunks(model: &str) -> Vec<String> {
     vec![
-        format!("data: {{\"model\":\"{model}\",\"choices\":[{{\"delta\":{{\"content\":\"Fabric\"}}}}]}}\n\n"),
+        format!("data: {{\"model\":\"{model}\",\"choices\":[{{\"delta\":{{\"content\":\"Sentra\"}}}}]}}\n\n"),
         "data: [DONE]\n\n".into(),
     ]
 }
@@ -2122,7 +2122,7 @@ mod tests {
         let chunks = dry_run_sse_chunks("mistral");
         assert_eq!(chunks.len(), 2);
         assert!(chunks[0].starts_with("data: "));
-        assert!(chunks[0].contains("Fabric"));
+        assert!(chunks[0].contains("Sentra"));
         assert!(!chunks[0].contains("[DONE]"));
         assert!(chunks[1].contains("[DONE]"));
     }

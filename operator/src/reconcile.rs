@@ -126,8 +126,8 @@ pub fn error_policy(
     Action::requeue(Duration::from_secs(60))
 }
 
-/// Thin translator to fabric's `/api/container-groups/*` REST API — never
-/// creates a Pod directly (that's fabric's own placement + `k8s-pod-client`
+/// Thin translator to Sentra's `/api/container-groups/*` REST API — never
+/// creates a Pod directly (that's Sentra's own placement + `k8s-pod-client`
 /// job), exactly like `reconcile()` above never calls FluxVM directly.
 /// Unlike VM's create-once dance, `apply_container_group_spec` is
 /// idempotent (server-side apply on the Pod objects it creates), so every
@@ -387,7 +387,7 @@ async fn ensure_json(
     let response = request.json(&body).send().await?;
     if !response.status().is_success() {
         tracing::error!(
-            "fabricd {} {} returned {}",
+            "sentrad {} {} returned {}",
             method,
             write_url,
             response.status()
@@ -762,7 +762,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reconcile_sends_the_configured_bearer_token_to_the_fabric_api() {
+    async fn reconcile_sends_the_configured_bearer_token_to_the_sentra_api() {
         let server = MockServer::start().await;
         let name = "web-03";
 

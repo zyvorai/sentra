@@ -38,8 +38,8 @@ pub struct CredentialDescriptor {
     #[serde(default)]
     pub allowed_ports: Vec<u16>,
     /// `provider` (default) injects a host env secret over HTTPS.
-    /// `fabric` routes to a Fabric InferenceEndpoint VIP with no external API key
-    /// (optional `FABRIC_AI_API_KEY` when endpoint keys are enabled).
+    /// `fabric` routes to a Sentra InferenceEndpoint VIP with no external API key
+    /// (optional `SENTRA_AI_API_KEY`, or legacy `FABRIC_AI_API_KEY`, when endpoint keys are enabled).
     #[serde(default = "default_kind")]
     pub kind: String,
     /// Methods (or `*` for any) that need a human decision before this credential
@@ -857,14 +857,16 @@ impl CredentialVault {
         user: Option<&str>,
     ) -> Result<(&CredentialDescriptor, String)> {
         let descriptor = self.descriptor(name).with_context(|| {
-            format!("credential '{name}' is not configured on this Fabric host")
+            format!("credential '{name}' is not configured on this Sentra host")
         })?;
         if descriptor.source.is_some() {
             bail!("credential '{name}' has a source and can only be resolved asynchronously");
         }
         if descriptor.kind.eq_ignore_ascii_case("fabric") {
             // Optional endpoint API key; empty means no Authorization header.
-            let value = std::env::var("FABRIC_AI_API_KEY").unwrap_or_default();
+            let value = std::env::var("SENTRA_AI_API_KEY")
+                .or_else(|_| std::env::var("FABRIC_AI_API_KEY"))
+                .unwrap_or_default();
             if value.is_empty() {
                 return Ok((descriptor, String::new()));
             }
@@ -1111,7 +1113,7 @@ impl CredentialVault {
         ctx: &ResolveContext<'_>,
     ) -> Result<(&CredentialDescriptor, String)> {
         let descriptor = self.descriptor(name).with_context(|| {
-            format!("credential '{name}' is not configured on this Fabric host")
+            format!("credential '{name}' is not configured on this Sentra host")
         })?;
         if !host_matches(&descriptor.host, ctx.host) {
             bail!("credential '{name}' cannot be used for host {}", ctx.host);
@@ -2958,9 +2960,9 @@ mod tests {
             .to_string()
             .contains("both env and source"));
         // not for fabric or oauth
-        let mut fabric = base(src.clone());
-        fabric["kind"] = "fabric".into();
-        assert!(load(fabric)
+        let mut endpoint = base(src.clone());
+        endpoint["kind"] = "fabric".into();
+        assert!(load(endpoint)
             .await
             .unwrap_err()
             .to_string()

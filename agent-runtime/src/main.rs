@@ -81,14 +81,14 @@ async fn main() -> Result<()> {
     let egress_listener = tokio::net::TcpListener::bind(egress_addr).await?;
     if let Some(proxy_addr) = state.config.proxy_listen {
         let proxy_listener = tokio::net::TcpListener::bind(proxy_addr).await?;
-        tracing::info!(%proxy_addr, "Fabric Agent Runtime CONNECT proxy listening");
+        tracing::info!(%proxy_addr, "Sentra Agent Runtime CONNECT proxy listening");
         tokio::spawn(sentra_agent_runtime::proxy::serve(
             state.clone(),
             proxy_listener,
         ));
     }
-    tracing::info!(%public_addr, "Fabric Agent Runtime API listening");
-    tracing::info!(%egress_addr, "Fabric Agent Runtime egress broker listening");
+    tracing::info!(%public_addr, "Sentra Agent Runtime API listening");
+    tracing::info!(%egress_addr, "Sentra Agent Runtime egress broker listening");
 
     tokio::try_join!(
         axum::serve(public_listener, public),

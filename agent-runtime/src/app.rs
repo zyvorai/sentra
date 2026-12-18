@@ -957,7 +957,7 @@ pub(crate) async fn validate_deploy(
     for credential in &req.manifest.credentials {
         if state.credentials.descriptor(credential).is_none() {
             return Err(ApiError::bad_request(format!(
-                "credential '{credential}' is not configured on this Fabric host"
+                "credential '{credential}' is not configured on this Sentra host"
             )));
         }
     }

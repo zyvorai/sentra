@@ -3,7 +3,7 @@
 
 //! Minimal ClusterMesh-like remote identity directory.
 //!
-//! Fabric owns publish/pull of peer identities keyed by
+//! Sentra owns publish/pull of peer identities keyed by
 //! `(route_domain, identity_id)`. Reconcile fans CIDRs into FluxVM remote
 //! ipcache on target nodes so service policy compile can resolve cross-site
 //! `allow_identities` / `deny_identities`. Remote backend mesh lives in
@@ -35,7 +35,7 @@ pub struct RemoteIdentity {
     pub cidrs: Vec<String>,
     #[serde(default)]
     pub labels: BTreeMap<String, String>,
-    /// Filled by Fabric on upsert when omitted / zero.
+    /// Filled by Sentra on upsert when omitted / zero.
     #[serde(default)]
     pub updated_unix_ms: u64,
 }
@@ -58,7 +58,7 @@ pub struct RemoteIdentityState {
     pub identities: BTreeMap<String, RemoteIdentity>,
 }
 
-/// Durable Fabric-owned remote identity catalog.
+/// Durable Sentra-owned remote identity catalog.
 #[derive(Debug, Clone)]
 pub struct RemoteIdentityDirectory {
     path: PathBuf,
