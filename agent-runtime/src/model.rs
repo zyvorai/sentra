@@ -1280,6 +1280,9 @@ pub struct WebhookRecord {
     pub stopped_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_id: Option<String>,
+    /// `x-github-event` names this webhook accepts (`pull_request`, `issues`, ...). Empty: every delivery runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1291,6 +1294,8 @@ pub struct WebhookView {
     pub runs: u32,
     pub bounds: LoopBounds,
     pub stopped_reason: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<String>,
 }
 
 impl From<&WebhookRecord> for WebhookView {
@@ -1303,6 +1308,7 @@ impl From<&WebhookRecord> for WebhookView {
             runs: v.runs,
             bounds: v.bounds.clone(),
             stopped_reason: v.stopped_reason.clone(),
+            events: v.events.clone(),
         }
     }
 }
@@ -1316,6 +1322,8 @@ pub struct CreateWebhookRequest {
     pub bounds: LoopBounds,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
