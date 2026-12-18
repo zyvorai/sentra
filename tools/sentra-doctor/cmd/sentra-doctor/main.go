@@ -43,16 +43,19 @@ func run(args []string) int {
 }
 
 func commonFlags(fs *flag.FlagSet, cfg *doctor.Config, format *string) {
-	fs.StringVar(&cfg.FabricURL, "fabric-url", cfg.FabricURL, "Fabric liveness endpoint URL (/health)")
-	fs.StringVar(&cfg.FabricReadyURL, "fabric-ready-url", cfg.FabricReadyURL, "Fabric readiness endpoint URL (/readyz)")
+	fs.StringVar(&cfg.SentraURL, "sentra-url", cfg.SentraURL, "Sentra liveness endpoint URL (/health)")
+	fs.StringVar(&cfg.SentraReadyURL, "sentra-ready-url", cfg.SentraReadyURL, "Sentra readiness endpoint URL (/readyz)")
+	// Deprecated aliases kept so existing scripts and CI keep working.
+	fs.StringVar(&cfg.SentraURL, "fabric-url", cfg.SentraURL, "deprecated alias of --sentra-url")
+	fs.StringVar(&cfg.SentraReadyURL, "fabric-ready-url", cfg.SentraReadyURL, "deprecated alias of --sentra-ready-url")
 	fs.StringVar(&cfg.FluxVMAddress, "fluxvm-address", cfg.FluxVMAddress, "FluxVM TCP address")
 	fs.StringVar(&cfg.FluxVMReadyURL, "fluxvm-ready-url", cfg.FluxVMReadyURL, "FluxVM readiness endpoint URL (/readyz)")
-	fs.StringVar(&cfg.DataDir, "data-dir", cfg.DataDir, "Fabric state/data directory")
+	fs.StringVar(&cfg.DataDir, "data-dir", cfg.DataDir, "Sentra state/data directory")
 	fs.Uint64Var(&cfg.MinimumFreeGiB, "min-free-gib", cfg.MinimumFreeGiB, "minimum free space required")
 	fs.DurationVar(&cfg.HTTPTimeout, "http-timeout", cfg.HTTPTimeout, "HTTP check timeout")
 	fs.DurationVar(&cfg.TCPTimeout, "tcp-timeout", cfg.TCPTimeout, "FluxVM TCP check timeout")
-	fs.BoolVar(&cfg.StrictServices, "strict-services", false, "treat Fabric/FluxVM unreachability as failure instead of warning")
-	fs.BoolVar(&cfg.SkipServicePing, "skip-service-ping", false, "skip Fabric and FluxVM reachability checks")
+	fs.BoolVar(&cfg.StrictServices, "strict-services", false, "treat Sentra/FluxVM unreachability as failure instead of warning")
+	fs.BoolVar(&cfg.SkipServicePing, "skip-service-ping", false, "skip Sentra and FluxVM reachability checks")
 	fs.StringVar(format, "output", "table", "output format: table or json")
 }
 
@@ -94,8 +97,8 @@ func runBundle(args []string) int {
 	fs.SetOutput(os.Stderr)
 	commonFlags(fs, &cfg, &format)
 	fs.StringVar(&output, "file", "", "output .tar.gz path")
-	fs.StringVar(&configPath, "config", "/etc/sentrad/sentrad.toml", "Fabric config path; only metadata is included by default")
-	fs.BoolVar(&includeConfig, "include-config", false, "include a redacted copy of the Fabric config")
+	fs.StringVar(&configPath, "config", "/etc/sentrad/sentrad.toml", "Sentra config path; only metadata is included by default")
+	fs.BoolVar(&includeConfig, "include-config", false, "include a redacted copy of the Sentra config")
 	fs.BoolVar(&includeLogs, "include-logs", false, "include redacted recent service journal output")
 	if err := fs.Parse(args); err != nil {
 		return 2

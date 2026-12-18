@@ -13,7 +13,7 @@ from pathlib import Path
 
 def dir_path() -> Path:
     import os
-    raw = os.environ.get("FABRIC_DATAPLANE_TIMER_DIR")
+    raw = os.environ.get("SENTRA_DATAPLANE_TIMER_DIR") or os.environ.get("FABRIC_DATAPLANE_TIMER_DIR")
     if raw:
         return Path(raw)
     return Path("/tmp/zyvor-dataplane-timers")

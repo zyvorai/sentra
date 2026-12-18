@@ -1,6 +1,6 @@
-# Terraform example: Fabric AI Workloads (preview)
+# Terraform example: Sentra AI Workloads (preview)
 #
-# Requires fabricd with FLUXVM_AI_DRY_RUN=1 (or real GPUs) and a JWT token.
+# Requires sentrad with FLUXVM_AI_DRY_RUN=1 (or real GPUs) and a JWT token.
 
 terraform {
   required_providers {

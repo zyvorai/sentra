@@ -51,8 +51,8 @@ func Run(ctx context.Context, cfg Config, version string) Report {
 
 	if !cfg.SkipServicePing {
 		results = append(results,
-			checkFabricHealth(ctx, cfg),
-			checkFabricReadyz(ctx, cfg),
+			checkSentraHealth(ctx, cfg),
+			checkSentraReadyz(ctx, cfg),
 			checkFluxVMTCP(ctx, cfg),
 			checkFluxVMReadyz(ctx, cfg),
 		)
@@ -86,7 +86,7 @@ func timed(id, category string, fn func() (Status, string, string)) CheckResult 
 func checkLinux(_ context.Context, _ Config) CheckResult {
 	return timed("host.linux", "host", func() (Status, string, string) {
 		if runtime.GOOS != "linux" {
-			return StatusFail, "Fabric VM hosts require Linux; detected " + runtime.GOOS, "Run Fabric Doctor on the target Linux host."
+			return StatusFail, "Sentra VM hosts require Linux; detected " + runtime.GOOS, "Run Sentra Doctor on the target Linux host."
 		}
 		return StatusPass, "Linux host detected", ""
 	})
@@ -95,7 +95,7 @@ func checkLinux(_ context.Context, _ Config) CheckResult {
 func checkRoot(_ context.Context, _ Config) CheckResult {
 	return timed("host.privilege", "host", func() (Status, string, string) {
 		if os.Geteuid() != 0 {
-			return StatusWarn, fmt.Sprintf("doctor is running as uid %d; some host checks may be incomplete", os.Geteuid()), "Re-run with sudo for the same privilege view Fabric uses on a VM host."
+			return StatusWarn, fmt.Sprintf("doctor is running as uid %d; some host checks may be incomplete", os.Geteuid()), "Re-run with sudo for the same privilege view Sentra uses on a VM host."
 		}
 		return StatusPass, "running with root privileges", ""
 	})
@@ -122,11 +122,11 @@ func checkKVMDevice(_ context.Context, _ Config) CheckResult {
 			return StatusFail, "/dev/kvm is unavailable", "Load the KVM modules and ensure the host exposes /dev/kvm."
 		}
 		if st.Mode()&os.ModeDevice == 0 {
-			return StatusFail, "/dev/kvm exists but is not a device node", "Repair the KVM device node before starting Fabric."
+			return StatusFail, "/dev/kvm exists but is not a device node", "Repair the KVM device node before starting Sentra."
 		}
 		f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
 		if err != nil {
-			return StatusFail, "/dev/kvm exists but cannot be opened read/write: " + err.Error(), "Run Fabric with sufficient privileges or fix /dev/kvm ownership/permissions."
+			return StatusFail, "/dev/kvm exists but cannot be opened read/write: " + err.Error(), "Run Sentra with sufficient privileges or fix /dev/kvm ownership/permissions."
 		}
 		_ = f.Close()
 		return StatusPass, "/dev/kvm exists and is accessible read/write", ""
@@ -148,7 +148,7 @@ func checkKVMModule(_ context.Context, _ Config) CheckResult {
 func checkTunDevice(_ context.Context, _ Config) CheckResult {
 	return timed("network.tun", "network", func() (Status, string, string) {
 		if !pathExists("/dev/net/tun") {
-			return StatusFail, "/dev/net/tun is unavailable", "Load the tun module and expose /dev/net/tun to the Fabric host/container."
+			return StatusFail, "/dev/net/tun is unavailable", "Load the tun module and expose /dev/net/tun to the Sentra host/container."
 		}
 		return StatusPass, "TUN/TAP device is available", ""
 	})
@@ -167,7 +167,7 @@ func checkCgroupV2(_ context.Context, _ Config) CheckResult {
 	return timed("host.cgroup_v2", "host", func() (Status, string, string) {
 		data, err := os.ReadFile("/sys/fs/cgroup/cgroup.controllers")
 		if err != nil {
-			return StatusFail, "cgroup v2 unified hierarchy was not detected", "Boot with cgroup v2 enabled; Fabric/FluxVM use modern cgroup controls."
+			return StatusFail, "cgroup v2 unified hierarchy was not detected", "Boot with cgroup v2 enabled; Sentra/FluxVM use modern cgroup controls."
 		}
 		controllers := strings.Fields(string(data))
 		return StatusPass, fmt.Sprintf("cgroup v2 detected (%d controllers)", len(controllers)), ""
@@ -214,28 +214,28 @@ func checkQEMU(_ context.Context, _ Config) CheckResult {
 func checkDataDirectory(_ context.Context, cfg Config) CheckResult {
 	return timed("storage.data_dir", "storage", func() (Status, string, string) {
 		if cfg.DataDir == "" {
-			return StatusFail, "data directory is empty", "Set --data-dir to Fabric's state directory."
+			return StatusFail, "data directory is empty", "Set --data-dir to Sentra's state directory."
 		}
 		st, err := os.Stat(cfg.DataDir)
 		if os.IsNotExist(err) {
 			parent := filepath.Dir(cfg.DataDir)
 			if !pathExists(parent) {
-				return StatusFail, "data directory and parent do not exist: " + cfg.DataDir, "Create the Fabric state path before first production start."
+				return StatusFail, "data directory and parent do not exist: " + cfg.DataDir, "Create the Sentra state path before first production start."
 			}
-			return StatusWarn, "data directory does not exist yet: " + cfg.DataDir, "Fabric may create it on first start; verify ownership and persistent storage first."
+			return StatusWarn, "data directory does not exist yet: " + cfg.DataDir, "Sentra may create it on first start; verify ownership and persistent storage first."
 		}
 		if err != nil {
-			return StatusFail, "cannot stat data directory: " + err.Error(), "Verify the Fabric data directory path and permissions."
+			return StatusFail, "cannot stat data directory: " + err.Error(), "Verify the Sentra data directory path and permissions."
 		}
 		if !st.IsDir() {
-			return StatusFail, cfg.DataDir + " is not a directory", "Point --data-dir at Fabric's state directory."
+			return StatusFail, cfg.DataDir + " is not a directory", "Point --data-dir at Sentra's state directory."
 		}
 		probe := filepath.Join(cfg.DataDir, ".sentra-doctor-write-probe-"+strconv.Itoa(os.Getpid()))
 		if err := os.WriteFile(probe, []byte("doctor\n"), 0600); err != nil {
-			return StatusFail, "data directory is not writable: " + err.Error(), "Fix ownership/permissions for the Fabric daemon user."
+			return StatusFail, "data directory is not writable: " + err.Error(), "Fix ownership/permissions for the Sentra daemon user."
 		}
 		_ = os.Remove(probe)
-		return StatusPass, "Fabric data directory exists and is writable: " + cfg.DataDir, ""
+		return StatusPass, "Sentra data directory exists and is writable: " + cfg.DataDir, ""
 	})
 }
 
@@ -252,7 +252,7 @@ func checkDataDirectoryFreeSpace(_ context.Context, cfg Config) CheckResult {
 		}
 		var stat syscall.Statfs_t
 		if err := syscall.Statfs(path, &stat); err != nil {
-			return StatusWarn, "unable to read filesystem capacity: " + err.Error(), "Check free space manually for the Fabric state filesystem."
+			return StatusWarn, "unable to read filesystem capacity: " + err.Error(), "Check free space manually for the Sentra state filesystem."
 		}
 		free := stat.Bavail * uint64(stat.Bsize)
 		freeGiB := free / gib
@@ -298,12 +298,12 @@ func checkSecurityLSM(_ context.Context, _ Config) CheckResult {
 	})
 }
 
-func checkFabricHealth(ctx context.Context, cfg Config) CheckResult {
+func checkSentraHealth(ctx context.Context, cfg Config) CheckResult {
 	return timed("service.fabric_api", "service", func() (Status, string, string) {
 		client := &http.Client{Timeout: cfg.HTTPTimeout}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, cfg.FabricURL, nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, cfg.SentraURL, nil)
 		if err != nil {
-			return StatusFail, "invalid Fabric health URL: " + err.Error(), "Set --fabric-url to a valid http(s) health endpoint."
+			return StatusFail, "invalid Sentra health URL: " + err.Error(), "Set --sentra-url to a valid http(s) health endpoint."
 		}
 		resp, err := client.Do(req)
 		if err != nil {
@@ -311,7 +311,7 @@ func checkFabricHealth(ctx context.Context, cfg Config) CheckResult {
 			if cfg.StrictServices {
 				status = StatusFail
 			}
-			return status, "Fabric API is not reachable: " + err.Error(), "Start sentrad or use --skip-service-ping while validating a host before installation."
+			return status, "Sentra API is not reachable: " + err.Error(), "Start sentrad or use --skip-service-ping while validating a host before installation."
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -319,10 +319,10 @@ func checkFabricHealth(ctx context.Context, cfg Config) CheckResult {
 			if cfg.StrictServices {
 				status = StatusFail
 			}
-			return status, fmt.Sprintf("Fabric health endpoint returned HTTP %d", resp.StatusCode), "Inspect sentrad logs and health dependencies."
+			return status, fmt.Sprintf("Sentra health endpoint returned HTTP %d", resp.StatusCode), "Inspect sentrad logs and health dependencies."
 		}
-		msg := fmt.Sprintf("Fabric health endpoint is reachable (HTTP %d)", resp.StatusCode)
-		if u, err := url.Parse(cfg.FabricURL); err == nil && strings.EqualFold(u.Scheme, "https") {
+		msg := fmt.Sprintf("Sentra health endpoint is reachable (HTTP %d)", resp.StatusCode)
+		if u, err := url.Parse(cfg.SentraURL); err == nil && strings.EqualFold(u.Scheme, "https") {
 			if certMsg := tlsCertificateHealth(u, cfg.TCPTimeout); certMsg != "" {
 				msg += "; " + certMsg
 			}
@@ -347,13 +347,13 @@ func checkFluxVMTCP(ctx context.Context, cfg Config) CheckResult {
 	})
 }
 
-func checkFabricReadyz(ctx context.Context, cfg Config) CheckResult {
+func checkSentraReadyz(ctx context.Context, cfg Config) CheckResult {
 	return timed("service.fabric_readyz", "service", func() (Status, string, string) {
-		readyURL := cfg.FabricReadyURL
+		readyURL := cfg.SentraReadyURL
 		if readyURL == "" {
-			readyURL = strings.TrimSuffix(cfg.FabricURL, "/health") + "/readyz"
+			readyURL = strings.TrimSuffix(cfg.SentraURL, "/health") + "/readyz"
 		}
-		return httpProbe(ctx, cfg, readyURL, "Fabric readiness", "Inspect sentrad /readyz (store + FluxVM).")
+		return httpProbe(ctx, cfg, readyURL, "Sentra readiness", "Inspect sentrad /readyz (store + FluxVM).")
 	})
 }
 

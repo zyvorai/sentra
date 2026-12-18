@@ -2,7 +2,7 @@
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-# Unit tests for Fabric AI Workloads (Phases 2–4 pure logic).
+# Unit tests for Sentra AI Workloads (Phases 2–4 pure logic).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # Remote deploys often keep cargo under ~/.cargo; CI has it on PATH.
@@ -11,7 +11,7 @@ if [[ -f "$HOME/.cargo/env" ]]; then
   source "$HOME/.cargo/env"
 fi
 cd "$ROOT/backend"
-# Single filter matches all ai::* unit modules under the fabricd lib.
+# Single filter matches all ai::* unit modules under the sentrad lib.
 cargo test -p sentrad --lib api::ai:: -- --nocapture
 # Focused Preview slices used by the Janus lab path (one filter each).
 cargo test -p sentrad --lib api::ai::janus:: -- --nocapture

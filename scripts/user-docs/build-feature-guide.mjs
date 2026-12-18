@@ -32,7 +32,7 @@ const MARKED_CANDIDATES = [
 const MARKED = MARKED_CANDIDATES.find((p) => existsSync(p))
 
 const THEMES = {
-  'Sentra': { accent: '#2dd4bf', grad: '#042f2e,#115e59,#0d1b2a', brandHtml: 'Zyvor <span>Fabric</span>' },
+  'Sentra': { accent: '#2dd4bf', grad: '#042f2e,#115e59,#0d1b2a', brandHtml: 'Sen<span>tra</span>' },
 }
 const theme = THEMES[PRODUCT] || { accent: '#60a5fa', grad: '#0a0a1a,#1e3a5f,#0d1b2a', brandHtml: PRODUCT }
 const ACCENT = theme.accent

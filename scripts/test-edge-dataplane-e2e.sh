@@ -2,24 +2,31 @@
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 #
-# Fabric → FluxVM edge dataplane (schema v4) e2e via Fabric HTTPS APIs.
+# Sentra → FluxVM edge dataplane (schema v4) e2e via Sentra HTTPS APIs.
 #
 # Usage:
-#   FABRIC_URL=https://HOST:9095 ./scripts/test-edge-dataplane-e2e.sh
+#   SENTRA_URL=https://HOST:9095 ./scripts/test-edge-dataplane-e2e.sh
 #   # or with password:
-#   FABRIC_URL=… FABRIC_USER=admin FABRIC_PASSWORD=… ./scripts/test-edge-dataplane-e2e.sh
+#   SENTRA_URL=… SENTRA_USER=admin SENTRA_PASSWORD=… ./scripts/test-edge-dataplane-e2e.sh
 #   # or token:
-#   FABRIC_URL=… FABRIC_TOKEN=… ./scripts/test-edge-dataplane-e2e.sh
+#   SENTRA_URL=… SENTRA_TOKEN=… ./scripts/test-edge-dataplane-e2e.sh
 #
-# Optional: FABRIC_VM=name — use an existing bridged VM for status/effective checks.
+# Optional: SENTRA_VM=name — use an existing bridged VM for status/effective checks.
 set -euo pipefail
 
-BASE="${FABRIC_URL:-https://127.0.0.1:9095}"
+# Legacy FABRIC_* names are still honoured as fallbacks for SENTRA_*.
+[ -n "${SENTRA_PASSWORD:-}" ] || [ -z "${FABRIC_PASSWORD:-}" ] || SENTRA_PASSWORD=$FABRIC_PASSWORD
+[ -n "${SENTRA_TOKEN:-}" ] || [ -z "${FABRIC_TOKEN:-}" ] || SENTRA_TOKEN=$FABRIC_TOKEN
+[ -n "${SENTRA_URL:-}" ] || [ -z "${FABRIC_URL:-}" ] || SENTRA_URL=$FABRIC_URL
+[ -n "${SENTRA_USER:-}" ] || [ -z "${FABRIC_USER:-}" ] || SENTRA_USER=$FABRIC_USER
+[ -n "${SENTRA_VM:-}" ] || [ -z "${FABRIC_VM:-}" ] || SENTRA_VM=$FABRIC_VM
+
+BASE="${SENTRA_URL:-https://127.0.0.1:9095}"
 BASE="${BASE%/}"
-USER="${FABRIC_USER:-admin}"
-PASS="${FABRIC_PASSWORD:-}"
-TOKEN="${FABRIC_TOKEN:-${SENTRA_TOKEN:-}}"
-VM_NAME="${FABRIC_VM:-}"
+USER="${SENTRA_USER:-admin}"
+PASS="${SENTRA_PASSWORD:-}"
+TOKEN="${SENTRA_TOKEN:-}"
+VM_NAME="${SENTRA_VM:-}"
 
 PASS_N=0
 FAIL_N=0
@@ -36,7 +43,7 @@ login() {
     return 0
   fi
   if [[ -z "$PASS" ]]; then
-    echo "Set FABRIC_TOKEN or FABRIC_PASSWORD" >&2
+    echo "Set SENTRA_TOKEN or SENTRA_PASSWORD" >&2
     exit 1
   fi
   local body
@@ -75,7 +82,7 @@ for p in path:
 print(cur if not isinstance(cur,(dict,list)) else json.dumps(cur))' "$1"
 }
 
-echo "Fabric edge dataplane e2e → $BASE"
+echo "Sentra edge dataplane e2e → $BASE"
 login
 section "health / capabilities"
 
@@ -93,12 +100,12 @@ echo "$HEALTH" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "ok
 
 section "groups"
 
-GNAME="fabric-e2e-web-$$"
+GNAME="sentra-e2e-web-$$"
 GROUP_JSON=$(python3 - <<PY
 import json
 print(json.dumps({
   "name": "$GNAME",
-  "labels": ["app=fabric-e2e"],
+  "labels": ["app=sentra-e2e"],
   "priority": 10,
   "description": "e2e",
   "identity": 0,
@@ -135,7 +142,7 @@ echo "$GETG" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["na
 
 section "cnp / identities / observe / ipcache / refresh-dns"
 
-CNP_NAME="fabric-e2e-cnp-$$"
+CNP_NAME="sentra-e2e-cnp-$$"
 CNP_JSON=$(python3 - <<PY
 import json
 print(json.dumps({
@@ -143,7 +150,7 @@ print(json.dumps({
   "kind": "CiliumNetworkPolicy",
   "metadata": {"name": "$CNP_NAME"},
   "spec": {
-    "endpointSelector": {"matchLabels": {"app": "fabric-e2e"}},
+    "endpointSelector": {"matchLabels": {"app": "sentra-e2e"}},
     "egress": [{
       "toCIDR": ["192.168.0.0/16"],
       "toPorts": [{"ports": [{"port": "80", "protocol": "TCP"}]}]
@@ -170,9 +177,9 @@ echo "$EPS" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "items
   && pass "GET /api/dataplane/endpoints" || fail "GET /api/dataplane/endpoints"
 
 # Soft: MicroVM metrics upstream is optional (fluxvm-microvm may be down).
-MM_CODE="$("${CURL[@]}" -o /tmp/fabric-mm.txt -w '%{http_code}' -X GET "${auth_hdr[@]}" \
+MM_CODE="$("${CURL[@]}" -o /tmp/sentra-mm.txt -w '%{http_code}' -X GET "${auth_hdr[@]}" \
   "$BASE/api/dataplane/microvm-metrics" || true)"
-if [[ "$MM_CODE" == "200" ]] && grep -qE 'fluxvm_microvm_|# HELP|# TYPE|# microvm' /tmp/fabric-mm.txt; then
+if [[ "$MM_CODE" == "200" ]] && grep -qE 'fluxvm_microvm_|# HELP|# TYPE|# microvm' /tmp/sentra-mm.txt; then
   pass "GET /api/dataplane/microvm-metrics"
 elif [[ "$MM_CODE" == "502" || "$MM_CODE" == "000" ]]; then
   pass "GET /api/dataplane/microvm-metrics (upstream optional, HTTP ${MM_CODE:-none})"
@@ -229,7 +236,7 @@ if [[ -n "$VM_NAME" ]]; then
     fail "dataplane status for $VM_NAME ($ST)"
   fi
 else
-  echo "  (skip per-VM checks — no FABRIC_VM and no VMs listed)"
+  echo "  (skip per-VM checks — no SENTRA_VM and no VMs listed)"
 fi
 
 section "cleanup"

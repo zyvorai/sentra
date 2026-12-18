@@ -4,12 +4,16 @@
 # Verify /api/* and /api/v1/* return equivalent JSON for core VM routes.
 set -euo pipefail
 
+# Legacy FABRIC_* names are still honoured as fallbacks for SENTRA_*.
+[ -n "${SENTRA_PASS:-}" ] || [ -z "${FABRIC_PASS:-}" ] || SENTRA_PASS=$FABRIC_PASS
+[ -n "${SENTRA_USER:-}" ] || [ -z "${FABRIC_USER:-}" ] || SENTRA_USER=$FABRIC_USER
+
 HOST="${1:-http://127.0.0.1:9095}"
-USER="${FABRIC_USER:-admin}"
-PASS="${FABRIC_PASS:-}"
+USER="${SENTRA_USER:-admin}"
+PASS="${SENTRA_PASS:-}"
 
 if [[ -z "$PASS" ]]; then
-  echo "Set FABRIC_PASS (or pass credentials via env)" >&2
+  echo "Set SENTRA_PASS (or pass credentials via env)" >&2
   exit 1
 fi
 

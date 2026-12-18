@@ -5,16 +5,19 @@
 # Multi-tenant agent UX path (API-level): User+tenant can deploy/run; another
 # tenant cannot see their agents; Viewer cannot deploy.
 #
-# Requires: fabricd with [agent_runtime] + agent-runtime up, auth enabled.
+# Requires: sentrad with [agent_runtime] + agent-runtime up, auth enabled.
 #
 # Usage:
-#   FABRIC_URL=https://127.0.0.1:9095 \
+#   SENTRA_URL=https://127.0.0.1:9095 \
 #   ADMIN_USER=demo ADMIN_PASS=demo \
 #   ./scripts/test-agent-multitenant.sh
 #
 set -euo pipefail
 
-URL="${FABRIC_URL:-https://127.0.0.1:9095}"
+# Legacy FABRIC_* names are still honoured as fallbacks for SENTRA_*.
+[ -n "${SENTRA_URL:-}" ] || [ -z "${FABRIC_URL:-}" ] || SENTRA_URL=$FABRIC_URL
+
+URL="${SENTRA_URL:-https://127.0.0.1:9095}"
 CURL=(curl -sk)
 ADMIN_USER="${ADMIN_USER:-admin}"
 # Lab default: persisted admin password file, else env, else sudo-readable file.

@@ -1,6 +1,6 @@
 name: sentractl
 
-# Fast gate for the Fabric CLI: fmt, clippy, unit tests, and a smoke of the
+# Fast gate for the Sentra CLI: fmt, clippy, unit tests, and a smoke of the
 # Cilium-style grouped help / color / completion surface. The full workspace
 # suite still runs in ci.yml; this job fails earlier and names the CLI failure.
 

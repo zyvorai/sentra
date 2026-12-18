@@ -6,10 +6,10 @@
 # Read-only by default — safe to run before admitting traffic.
 #
 # Required:
-#   FABRIC_TOKEN or SENTRA_TOKEN   (no lab Admin@321 fallback)
+#   SENTRA_TOKEN (legacy: FABRIC_TOKEN)   (no lab Admin@321 fallback)
 #
 # Env:
-#   FABRIC_URL=https://127.0.0.1:9095
+#   SENTRA_URL=https://127.0.0.1:9095
 #   FLUXVM_URL=http://127.0.0.1:7788
 #   SECTIONS=all|doctor,devops,dataplane_ro,wireguard,edge_mutate
 #   RUN_MUTATING=1     enable wireguard + edge write e2e (off by default)
@@ -17,8 +17,12 @@
 #
 # Exit: 0 all required PASS; 1 FAIL; 2 misconfig
 #
-#   FABRIC_URL=https://fabric:9095 FABRIC_TOKEN=… ./scripts/test-production-readiness.sh
+#   SENTRA_URL=https://sentra:9095 SENTRA_TOKEN=… ./scripts/test-production-readiness.sh
 # Pre-rename names still work: KEEP_<X> is used when MERION_<X> is unset.
+# Legacy FABRIC_* names are still honoured as fallbacks for SENTRA_*.
+[ -n "${SENTRA_TOKEN:-}" ] || [ -z "${FABRIC_TOKEN:-}" ] || SENTRA_TOKEN=$FABRIC_TOKEN
+[ -n "${SENTRA_URL:-}" ] || [ -z "${FABRIC_URL:-}" ] || SENTRA_URL=$FABRIC_URL
+
 [ -n "${MERION_LAB+x}" ] || [ -z "${KEEP_LAB:-}" ] || export MERION_LAB="$KEEP_LAB"
 
 set -euo pipefail
@@ -27,13 +31,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 exec </dev/null
 
-FABRIC_URL="${FABRIC_URL:-https://127.0.0.1:9095}"
+SENTRA_URL="${SENTRA_URL:-https://127.0.0.1:9095}"
 FLUXVM_URL="${FLUXVM_URL:-http://127.0.0.1:7788}"
-export FABRIC_URL FLUXVM_URL
+export SENTRA_URL FLUXVM_URL
 export ZYVOR_ALLOW_OFFLINE=0
 export ZYVOR_CHECK_FLUXVM="${ZYVOR_CHECK_FLUXVM:-1}"
 
-TOKEN="${FABRIC_TOKEN:-${SENTRA_TOKEN:-}}"
+TOKEN="${SENTRA_TOKEN:-}"
 SECTIONS_RAW="${SECTIONS:-all}"
 RUN_MUTATING="${RUN_MUTATING:-0}"
 BODY="$(mktemp)"
@@ -71,7 +75,7 @@ misconfig() {
   exit 2
 }
 
-[[ -n "$TOKEN" ]] || misconfig "set FABRIC_TOKEN or SENTRA_TOKEN (prod gate forbids lab password fallbacks)"
+[[ -n "$TOKEN" ]] || misconfig "set SENTRA_TOKEN (legacy: FABRIC_TOKEN) (prod gate forbids lab password fallbacks)"
 
 AUTH_H="Authorization: Bearer $TOKEN"
 
@@ -79,11 +83,11 @@ api_code() {
   local method="$1" path="$2"
   curl -sk -m 10 -X "$method" -H "$AUTH_H" -H "Content-Type: application/json" \
     -o "$BODY" -w '%{http_code}' \
-    "${FABRIC_URL}${path}" 2>/dev/null || echo 000
+    "${SENTRA_URL}${path}" 2>/dev/null || echo 000
 }
 
-echo "########## Fabric production readiness ##########"
-echo "  FABRIC_URL=$FABRIC_URL FLUXVM_URL=$FLUXVM_URL"
+echo "########## Sentra production readiness ##########"
+echo "  SENTRA_URL=$SENTRA_URL FLUXVM_URL=$FLUXVM_URL"
 echo "  SECTIONS=$SECTIONS_RAW RUN_MUTATING=$RUN_MUTATING"
 echo ""
 
@@ -104,7 +108,8 @@ if want_section doctor; then
     fi
   else
     set +e
-    "$DOCTOR_BIN" check --strict-services --fabric-url "$FABRIC_URL" \
+    # --fabric-url is kept (not --sentra-url) so an older installed sentra-doctor still works.
+    "$DOCTOR_BIN" check --strict-services --fabric-url "$SENTRA_URL" \
       >/tmp/sentra-doctor.out 2>&1
     dc=$?
     set -e
@@ -122,14 +127,14 @@ if want_section devops; then
   echo "=== devops ==="
   chmod +x "$ROOT/scripts/devops-gate.sh" 2>/dev/null || true
   set +e
-  "$ROOT/scripts/devops-gate.sh" >/tmp/fabric-devops.out 2>&1
+  "$ROOT/scripts/devops-gate.sh" >/tmp/sentra-devops.out 2>&1
   dc=$?
   set -e
   if [[ $dc -eq 0 ]]; then
     pass "devops" "health+readyz"
   else
     fail "devops" "devops-gate exit $dc"
-    cat /tmp/fabric-devops.out >&2 || true
+    cat /tmp/sentra-devops.out >&2 || true
   fi
 fi
 
@@ -178,15 +183,15 @@ if want_section wireguard; then
   echo "=== wireguard (mutating) ==="
   chmod +x "$ROOT/scripts/test-wireguard-service-fabric.sh" 2>/dev/null || true
   set +e
-  FABRIC_TOKEN="$TOKEN" MERION_LAB="${MERION_LAB:-0}" \
-    "$ROOT/scripts/test-wireguard-service-fabric.sh" >/tmp/fabric-wg.out 2>&1
+  SENTRA_TOKEN="$TOKEN" MERION_LAB="${MERION_LAB:-0}" \
+    "$ROOT/scripts/test-wireguard-service-fabric.sh" >/tmp/sentra-wg.out 2>&1
   dc=$?
   set -e
   if [[ $dc -eq 0 ]]; then
     pass "wireguard" "underlay e2e"
   else
     fail "wireguard" "exit $dc"
-    tail -40 /tmp/fabric-wg.out >&2 || true
+    tail -40 /tmp/sentra-wg.out >&2 || true
   fi
 elif [[ "$SECTIONS_RAW" == "all" ]]; then
   skip "wireguard" "read-only default (RUN_MUTATING=0)"
@@ -197,14 +202,14 @@ if want_section edge_mutate; then
   echo "=== edge_mutate ==="
   chmod +x "$ROOT/scripts/test-edge-dataplane-e2e.sh" 2>/dev/null || true
   set +e
-  FABRIC_TOKEN="$TOKEN" "$ROOT/scripts/test-edge-dataplane-e2e.sh" >/tmp/fabric-edge.out 2>&1
+  SENTRA_TOKEN="$TOKEN" "$ROOT/scripts/test-edge-dataplane-e2e.sh" >/tmp/sentra-edge.out 2>&1
   dc=$?
   set -e
   if [[ $dc -eq 0 ]]; then
     pass "edge_mutate" "edge dataplane e2e"
   else
     fail "edge_mutate" "exit $dc"
-    tail -40 /tmp/fabric-edge.out >&2 || true
+    tail -40 /tmp/sentra-edge.out >&2 || true
   fi
 elif [[ "$SECTIONS_RAW" == "all" ]]; then
   skip "edge_mutate" "read-only default (RUN_MUTATING=0)"
@@ -219,8 +224,8 @@ done
 echo "pass=$PASS_N fail=$FAIL_N skip=$SKIP_N"
 
 if [[ "$FAIL_N" -gt 0 ]]; then
-  echo "########## Fabric production readiness: FAIL ##########" >&2
+  echo "########## Sentra production readiness: FAIL ##########" >&2
   exit 1
 fi
-echo "########## Fabric production readiness: PASS ##########"
+echo "########## Sentra production readiness: PASS ##########"
 exit 0

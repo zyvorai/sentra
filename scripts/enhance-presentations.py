@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
-"""Enhance client presentation decks with Zyvor Fabric positioning."""
+"""Enhance client presentation decks with Sentra positioning."""
 
 from __future__ import annotations
 
@@ -32,11 +32,11 @@ REPLACEMENTS = [
     ),
     (
         "Zyvor Fabric is a production-grade VM management platform built in Rust.",
-        "Zyvor Fabric is a production-grade private cloud control plane built in Rust.",
+        "Sentra is a production-grade private cloud control plane built in Rust.",
     ),
     (
         "# That's it. Your VM platform is running.",
-        "# That's it. Zyvor Fabric is running.",
+        "# That's it. Sentra is running.",
     ),
     (
         "<span class=\"badge\">MIT Licensed</span>",
@@ -93,10 +93,10 @@ def main() -> int:
     # README
     readme = DECKS / "README.md"
     text = readme.read_text(encoding="utf-8")
-    text = text.replace("# vmspawn Client Presentations", "# Zyvor Fabric Client Presentations")
-    text = text.replace("vmspawn Client", "Zyvor Fabric Client")
+    text = text.replace("# vmspawn Client Presentations", "# Sentra Client Presentations")
+    text = text.replace("vmspawn Client", "Sentra Client")
     if "POSITIONING" not in text:
-        text += "\n## Positioning\n\nSee [Product Positioning](../POSITIONING.md) for Zyvor Fabric vs. Machina messaging.\n"
+        text += "\n## Positioning\n\nSee [Product Positioning](../POSITIONING.md) for Sentra vs. Machina messaging.\n"
     readme.write_text(text, encoding="utf-8")
     print("updated: README.md")
     return 0

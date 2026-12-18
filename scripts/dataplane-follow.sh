@@ -3,7 +3,10 @@
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Poll Hubble-lite flows. --max-seconds makes it testable.
 set -euo pipefail
-HOST="${FABRIC_HOST:-http://127.0.0.1:3000}"
+# Legacy FABRIC_* names are still honoured as fallbacks for SENTRA_*.
+[ -n "${SENTRA_HOST:-}" ] || [ -z "${FABRIC_HOST:-}" ] || SENTRA_HOST=$FABRIC_HOST
+
+HOST="${SENTRA_HOST:-http://127.0.0.1:3000}"
 MAX="${1:-2}"
 I=0
 while [ "$I" -lt "$MAX" ]; do

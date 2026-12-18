@@ -1,24 +1,30 @@
 #!/usr/bin/env bash
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
-# Create or update the Fabric Kubernetes credentials Secret (not systemd files).
+# Create or update the Sentra Kubernetes credentials Secret (not systemd files).
 #
 # Password resolution (never silent Admin@321):
-#   1. FABRIC_ADMIN_PASSWORD or SENTRAD_ADMIN_PASSWORD if set
-#   2. else FABRIC_LAB_DEFAULTS=1 → Admin@321 (convenient lab only)
+#   1. SENTRA_ADMIN_PASSWORD or SENTRAD_ADMIN_PASSWORD if set
+#   2. else SENTRA_LAB_DEFAULTS=1 → Admin@321 (convenient lab only)
 #   3. else generate a random password (openssl / python3)
 #
 # Usage:
 #   ./scripts/k8s-set-admin-secret.sh                 # create if missing
 #   ./scripts/k8s-set-admin-secret.sh --apply         # create or replace
-#   FABRIC_LAB_DEFAULTS=1 ./scripts/k8s-set-admin-secret.sh --apply
-#   FABRIC_ADMIN_PASSWORD='Secret!' ./scripts/k8s-set-admin-secret.sh --apply
+#   SENTRA_LAB_DEFAULTS=1 ./scripts/k8s-set-admin-secret.sh --apply
+#   SENTRA_ADMIN_PASSWORD='Secret!' ./scripts/k8s-set-admin-secret.sh --apply
 #   ./scripts/k8s-set-admin-secret.sh --apply --restart
 set -euo pipefail
 
+# Legacy FABRIC_* names are still honoured as fallbacks for SENTRA_*.
+[ -n "${SENTRA_ADMIN_PASSWORD:-}" ] || [ -z "${FABRIC_ADMIN_PASSWORD:-}" ] || SENTRA_ADMIN_PASSWORD=$FABRIC_ADMIN_PASSWORD
+[ -n "${SENTRA_ADMIN_USERNAME:-}" ] || [ -z "${FABRIC_ADMIN_USERNAME:-}" ] || SENTRA_ADMIN_USERNAME=$FABRIC_ADMIN_USERNAME
+[ -n "${SENTRA_JWT_SECRET:-}" ] || [ -z "${FABRIC_JWT_SECRET:-}" ] || SENTRA_JWT_SECRET=$FABRIC_JWT_SECRET
+[ -n "${SENTRA_LAB_DEFAULTS:-}" ] || [ -z "${FABRIC_LAB_DEFAULTS:-}" ] || SENTRA_LAB_DEFAULTS=$FABRIC_LAB_DEFAULTS
+
 NAMESPACE="${NAMESPACE:-sentra}"
 SECRET_NAME="${SECRET_NAME:-sentra-secrets}"
-ADMIN_USER="${FABRIC_ADMIN_USERNAME:-admin}"
+ADMIN_USER="${SENTRA_ADMIN_USERNAME:-admin}"
 APPLY=false
 RESTART=false
 GENERATED_PASS=false
@@ -43,15 +49,15 @@ gen_random_password() {
     python3 -c 'import secrets; print(secrets.token_urlsafe(18)[:24])'
     return 0
   fi
-  echo "error: need openssl or python3 to generate admin password (or set FABRIC_ADMIN_PASSWORD / FABRIC_LAB_DEFAULTS=1)" >&2
+  echo "error: need openssl or python3 to generate admin password (or set SENTRA_ADMIN_PASSWORD / SENTRA_LAB_DEFAULTS=1)" >&2
   exit 1
 }
 
-if [[ -n "${FABRIC_ADMIN_PASSWORD:-}" ]]; then
-  ADMIN_PASS="${FABRIC_ADMIN_PASSWORD}"
+if [[ -n "${SENTRA_ADMIN_PASSWORD:-}" ]]; then
+  ADMIN_PASS="${SENTRA_ADMIN_PASSWORD}"
 elif [[ -n "${SENTRAD_ADMIN_PASSWORD:-}" ]]; then
   ADMIN_PASS="${SENTRAD_ADMIN_PASSWORD}"
-elif [[ "${FABRIC_LAB_DEFAULTS:-}" == "1" ]]; then
+elif [[ "${SENTRA_LAB_DEFAULTS:-}" == "1" ]]; then
   ADMIN_PASS='Admin@321'
 else
   ADMIN_PASS="$(gen_random_password)"
@@ -63,7 +69,7 @@ if kubectl get secret "${SECRET_NAME}" -n "${NAMESPACE}" &>/dev/null && ! $APPLY
   exit 0
 fi
 
-JWT_SECRET="${FABRIC_JWT_SECRET:-$(openssl rand -base64 32 2>/dev/null || head -c 32 /dev/urandom | base64)}"
+JWT_SECRET="${SENTRA_JWT_SECRET:-$(openssl rand -base64 32 2>/dev/null || head -c 32 /dev/urandom | base64)}"
 
 kubectl create namespace "${NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 
@@ -80,10 +86,10 @@ if $GENERATED_PASS; then
   echo "  admin-password: (generated — not printed)"
   echo "Retrieve:"
   echo "  kubectl -n ${NAMESPACE} get secret ${SECRET_NAME} -o jsonpath='{.data.admin-password}' | base64 -d; echo"
-elif [[ "${FABRIC_LAB_DEFAULTS:-}" == "1" ]] && [[ -z "${FABRIC_ADMIN_PASSWORD:-}" ]] && [[ -z "${SENTRAD_ADMIN_PASSWORD:-}" ]]; then
-  echo "  admin-password: Admin@321 (FABRIC_LAB_DEFAULTS=1)"
+elif [[ "${SENTRA_LAB_DEFAULTS:-}" == "1" ]] && [[ -z "${SENTRA_ADMIN_PASSWORD:-}" ]] && [[ -z "${SENTRAD_ADMIN_PASSWORD:-}" ]]; then
+  echo "  admin-password: Admin@321 (SENTRA_LAB_DEFAULTS=1)"
 else
-  echo "  admin-password: (from FABRIC_ADMIN_PASSWORD / SENTRAD_ADMIN_PASSWORD)"
+  echo "  admin-password: (from SENTRA_ADMIN_PASSWORD / SENTRAD_ADMIN_PASSWORD)"
 fi
 
 if $RESTART; then

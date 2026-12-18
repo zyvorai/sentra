@@ -17,5 +17,5 @@ if [ $# -eq 0 ] && [ -z "${HOST}" ]; then
   exit 1
 fi
 
-deploy_ui_banner "Fabric K8s remote → ${HOST:-?}" "${USER:-}"
+deploy_ui_banner "Sentra K8s remote → ${HOST:-?}" "${USER:-}"
 exec "${SCRIPT_DIR}/deploy-k8s-all-remote.sh" "$@"

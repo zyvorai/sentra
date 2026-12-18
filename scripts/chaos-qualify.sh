@@ -4,6 +4,9 @@
 # Track-1 (always) + track-2 live probes (optional).
 set -euo pipefail
 
+# Legacy FABRIC_* names are still honoured as fallbacks for SENTRA_*.
+[ -n "${SENTRA_URL:-}" ] || [ -z "${FABRIC_URL:-}" ] || SENTRA_URL=$FABRIC_URL
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REPORT_DIR=""
 LIVE=0
@@ -73,7 +76,7 @@ else
 fi
 
 if [[ "$LIVE" -eq 1 ]]; then
-  url="${FABRIC_URL:-http://127.0.0.1:9095}"
+  url="${SENTRA_URL:-http://127.0.0.1:9095}"
   code="$(curl -sS -m 2 -o /dev/null -w '%{http_code}' "$url/health" || true)"
   if [[ "$code" == "200" ]]; then
     record "live_health" PASS "GET /health $code"
@@ -87,7 +90,7 @@ if [[ "$LIVE" -eq 1 ]]; then
     record "live_readyz" FAIL "GET /readyz $ready"
   fi
 else
-  record "live_skipped" PASS "pass --live and FABRIC_URL to inject fabricd/FluxVM faults"
+  record "live_skipped" PASS "pass --live and SENTRA_URL to inject sentrad/FluxVM faults"
 fi
 
 echo "summary pass=$pass fail=$fail"

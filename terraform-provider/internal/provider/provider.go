@@ -13,9 +13,9 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
-var _ provider.Provider = &fabricdProvider{}
+var _ provider.Provider = &sentradProvider{}
 
-type fabricdProvider struct {
+type sentradProvider struct {
 	version string
 }
 
@@ -26,16 +26,16 @@ type providerModel struct {
 
 func New(version string) func() provider.Provider {
 	return func() provider.Provider {
-		return &fabricdProvider{version: version}
+		return &sentradProvider{version: version}
 	}
 }
 
-func (p *fabricdProvider) Metadata(_ context.Context, _ provider.MetadataRequest, resp *provider.MetadataResponse) {
+func (p *sentradProvider) Metadata(_ context.Context, _ provider.MetadataRequest, resp *provider.MetadataResponse) {
 	resp.TypeName = "sentrad"
 	resp.Version = p.version
 }
 
-func (p *fabricdProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
+func (p *sentradProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		Description: "Sentra control plane (sentrad REST API).",
 		Attributes: map[string]schema.Attribute{
@@ -52,7 +52,7 @@ func (p *fabricdProvider) Schema(_ context.Context, _ provider.SchemaRequest, re
 	}
 }
 
-func (p *fabricdProvider) Configure(ctx context.Context, req provider.ConfigureRequest, resp *provider.ConfigureResponse) {
+func (p *sentradProvider) Configure(ctx context.Context, req provider.ConfigureRequest, resp *provider.ConfigureResponse) {
 	var config providerModel
 	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
 	if resp.Diagnostics.HasError() {
@@ -69,7 +69,7 @@ func (p *fabricdProvider) Configure(ctx context.Context, req provider.ConfigureR
 	resp.ResourceData = client
 }
 
-func (p *fabricdProvider) Resources(_ context.Context) []func() resource.Resource {
+func (p *sentradProvider) Resources(_ context.Context) []func() resource.Resource {
 	return []func() resource.Resource{
 		NewVMResource,
 		NewStoragePoolResource,
@@ -83,7 +83,7 @@ func (p *fabricdProvider) Resources(_ context.Context) []func() resource.Resourc
 	}
 }
 
-func (p *fabricdProvider) DataSources(_ context.Context) []func() datasource.DataSource {
+func (p *sentradProvider) DataSources(_ context.Context) []func() datasource.DataSource {
 	return []func() datasource.DataSource{
 		NewVMDataSource,
 	}

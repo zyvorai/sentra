@@ -41,7 +41,7 @@ func (r *inferenceEndpointResource) Metadata(_ context.Context, req resource.Met
 
 func (r *inferenceEndpointResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Fabric AI InferenceEndpoint (OpenAI-compatible Maglev frontend).",
+		Description: "Sentra AI InferenceEndpoint (OpenAI-compatible Maglev frontend).",
 		Attributes: map[string]schema.Attribute{
 			"name": schema.StringAttribute{
 				Required: true,
@@ -79,7 +79,7 @@ func (r *inferenceEndpointResource) Schema(_ context.Context, _ resource.SchemaR
 			},
 			"gateway_path": schema.StringAttribute{
 				Computed:    true,
-				Description: "API-key OpenAI gateway path under fabricd",
+				Description: "API-key OpenAI gateway path under sentrad",
 			},
 		},
 	}

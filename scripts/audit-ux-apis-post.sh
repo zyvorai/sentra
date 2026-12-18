@@ -4,9 +4,13 @@
 # POST smoke tests for sandbox CRUD objects (network policy scaffold).
 set -euo pipefail
 
+# Legacy FABRIC_* names are still honoured as fallbacks for SENTRA_*.
+[ -n "${SENTRA_PASS:-}" ] || [ -z "${FABRIC_PASS:-}" ] || SENTRA_PASS=$FABRIC_PASS
+[ -n "${SENTRA_USER:-}" ] || [ -z "${FABRIC_USER:-}" ] || SENTRA_USER=$FABRIC_USER
+
 HOST="${1:-http://127.0.0.1:9095}"
-USER="${FABRIC_USER:-admin}"
-PASS="${FABRIC_PASS:-max}"
+USER="${SENTRA_USER:-admin}"
+PASS="${SENTRA_PASS:-max}"
 
 login() {
   curl -sf -X POST "${HOST}/api/auth/login" \

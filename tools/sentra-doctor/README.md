@@ -1,10 +1,10 @@
-# Fabric Doctor
+# Sentra Doctor
 
 `sentra-doctor` is the production preflight and safe support-bundle utility for Sentra.
 
 It answers two operator questions before a VM host is admitted into service:
 
-1. **Can this Linux host safely run Fabric/FluxVM workloads?**
+1. **Can this Linux host safely run Sentra/FluxVM workloads?**
 2. **If something is wrong, can I collect a useful diagnostic bundle without casually leaking secrets?**
 
 ## Checks
@@ -17,15 +17,15 @@ It answers two operator questions before a VM host is admitted into service:
 - cgroup v2
 - `ip`, `nft`, `bridge`, `tc`
 - QEMU presence (warning only because FluxVM may use another backend)
-- Fabric data directory writability
+- Sentra data directory writability
 - configurable minimum free space
 - NTP/time synchronization
 - active Linux Security Modules
-- Fabric `/health` (liveness) and `/readyz` (readiness: store + FluxVM) reachability
+- Sentra `/health` (liveness) and `/readyz` (readiness: store + FluxVM) reachability
 - FluxVM TCP reachability and HTTP `/readyz` (state dir + dataplane when required)
-- HTTPS certificate lifetime when the Fabric health URL uses TLS
+- HTTPS certificate lifetime when the Sentra health URL uses TLS
 
-Flags: `--fabric-url`, `--fabric-ready-url`, `--fluxvm-address`, `--fluxvm-ready-url`.
+Flags: `--sentra-url`, `--sentra-ready-url` (the old `--fabric-url` and `--fabric-ready-url` still work), `--fluxvm-address`, `--fluxvm-ready-url`.
 
 ## Build
 

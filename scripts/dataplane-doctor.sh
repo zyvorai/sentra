@@ -2,7 +2,10 @@
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 set -euo pipefail
-HOST="${FABRIC_HOST:-http://127.0.0.1:3000}"
+# Legacy FABRIC_* names are still honoured as fallbacks for SENTRA_*.
+[ -n "${SENTRA_HOST:-}" ] || [ -z "${FABRIC_HOST:-}" ] || SENTRA_HOST=$FABRIC_HOST
+
+HOST="${SENTRA_HOST:-http://127.0.0.1:3000}"
 echo "dataplane-doctor host=$HOST"
 curl -fsS "${HOST}/api/dataplane/health" >/tmp/dataplane-health.json || {
   echo "health endpoint unreachable (offline ok for unit wrap)"

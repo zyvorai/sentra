@@ -4,14 +4,20 @@
 
 # End-to-end smoke for trace capture, the decision router and A/B reports.
 # Needs no GPU: two mock OpenAI backends stand in for model arms.
-#   FABRIC_URL=http://127.0.0.1:19095 FABRIC_PASS=... ./scripts/smoke-ai-traces-router.sh
-# Requires a running fabricd, python3 and curl. Creates ai-smoke-* resources and
+#   SENTRA_URL=http://127.0.0.1:19095 SENTRA_PASS=... ./scripts/smoke-ai-traces-router.sh
+# Requires a running sentrad, python3 and curl. Creates ai-smoke-* resources and
 # removes them on exit (KEEP=1 leaves them, and the mock backends, running).
 set -euo pipefail
 
-FABRIC_URL="${FABRIC_URL:-http://127.0.0.1:9095}"
-FABRIC_USER="${FABRIC_USER:-admin}"
-FABRIC_PASS="${FABRIC_PASS:?set FABRIC_PASS}"
+# Legacy FABRIC_* names are still honoured as fallbacks for SENTRA_*.
+[ -n "${SENTRACTL:-}" ] || [ -z "${FABRICCTL:-}" ] || SENTRACTL=$FABRICCTL
+[ -n "${SENTRA_PASS:-}" ] || [ -z "${FABRIC_PASS:-}" ] || SENTRA_PASS=$FABRIC_PASS
+[ -n "${SENTRA_URL:-}" ] || [ -z "${FABRIC_URL:-}" ] || SENTRA_URL=$FABRIC_URL
+[ -n "${SENTRA_USER:-}" ] || [ -z "${FABRIC_USER:-}" ] || SENTRA_USER=$FABRIC_USER
+
+SENTRA_URL="${SENTRA_URL:-http://127.0.0.1:9095}"
+SENTRA_USER="${SENTRA_USER:-admin}"
+SENTRA_PASS="${SENTRA_PASS:?set SENTRA_PASS}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PORT_BIG="${PORT_BIG:-18001}" PORT_SMALL="${PORT_SMALL:-18002}"
 N="${N:-120}"
@@ -41,9 +47,9 @@ jget() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok   $*"; }
 
-TOKEN=$("${CURL[@]}" -X POST "$FABRIC_URL/api/auth/login" -H 'content-type: application/json' \
-  -d "{\"username\":\"$FABRIC_USER\",\"password\":\"$FABRIC_PASS\"}" | jget 'd["token"]')
-api() { local m=$1 p=$2; shift 2; "${CURL[@]}" -X "$m" "$FABRIC_URL$p" -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' "$@"; }
+TOKEN=$("${CURL[@]}" -X POST "$SENTRA_URL/api/auth/login" -H 'content-type: application/json' \
+  -d "{\"username\":\"$SENTRA_USER\",\"password\":\"$SENTRA_PASS\"}" | jget 'd["token"]')
+api() { local m=$1 p=$2; shift 2; "${CURL[@]}" -X "$m" "$SENTRA_URL$p" -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' "$@"; }
 
 reset
 python3 "$HERE/mock-openai.py" "$PORT_BIG" big 0 & pids+=($!)
@@ -62,7 +68,7 @@ KEY=$(api POST /api/ai/keys -d '{"name":"ai-smoke-key","endpoint":"ai-smoke-fron
 SECRET=$(echo "$KEY" | jget 'd.get("secret", "")')
 KEYID=$(echo "$KEY" | jget 'd.get("key", {}).get("id", "")')
 [[ -n "$SECRET" ]] || fail "no API key secret in: $KEY"
-GW="$FABRIC_URL/api/ai/openai/ai-smoke-front/v1/chat/completions"
+GW="$SENTRA_URL/api/ai/openai/ai-smoke-front/v1/chat/completions"
 chat() { # user prompt [extra-json-fields] -> headers, blank line, body
   "${CURL[@]}" -i -X POST "$GW" -H "authorization: Bearer $SECRET" -H 'content-type: application/json' \
     -H "x-user-id: $1" -d "{\"model\":\"m\",\"messages\":[{\"role\":\"user\",\"content\":\"$2\"}]${3:+,$3}}"
@@ -200,12 +206,12 @@ ok "bandit moved most traffic to the higher-scoring arm"
 api GET "/api/ai/routers/ai-smoke-front/report?min_samples=10" | jget 'all("p_sequential" in v["vs_control"] for v in d["variants"] if "vs_control" in v)' | grep -q True || fail "report lacks sequential p-value"
 ok "report carries the always-valid sequential p-value"
 
-if [[ -n "${FABRICCTL:-}" ]]; then
+if [[ -n "${SENTRACTL:-}" ]]; then
   echo "== 12. sentractl =="
-  export SENTRA_URL="$FABRIC_URL/api" SENTRA_TOKEN="$TOKEN"
-  "$FABRICCTL" ai trace policies >/dev/null && "$FABRICCTL" ai trace list --endpoint ai-smoke-front --limit 2 >/dev/null \
-    && "$FABRICCTL" ai router report ai-smoke-front --min-samples 20 >/dev/null || fail "sentractl"
-  "$FABRICCTL" ai trace export --router ai-smoke-front --variant small --format sft --limit 3 | head -1 | grep -q messages || fail "sentractl export"
+  export SENTRA_TOKEN="$TOKEN"  # sentractl reads SENTRA_URL (host root) and appends /api itself
+  "$SENTRACTL" ai trace policies >/dev/null && "$SENTRACTL" ai trace list --endpoint ai-smoke-front --limit 2 >/dev/null \
+    && "$SENTRACTL" ai router report ai-smoke-front --min-samples 20 >/dev/null || fail "sentractl"
+  "$SENTRACTL" ai trace export --router ai-smoke-front --variant small --format sft --limit 3 | head -1 | grep -q messages || fail "sentractl export"
   ok "sentractl trace and router commands"
 fi
 echo "PASS"

@@ -40,7 +40,7 @@ func Create(report doctor.Report, opts Options) (string, error) {
 	path := opts.OutputPath
 	if path == "" {
 		stamp := time.Now().UTC().Format("20060102T150405Z")
-		path = "fabric-support-" + stamp + ".tar.gz"
+		path = "sentra-support-" + stamp + ".tar.gz"
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
 	if err != nil {
@@ -108,7 +108,7 @@ func (c *collector) addText(name, text string) error {
 
 func (c *collector) addBytes(name string, data []byte) error {
 	if len(data) > maxCollectedBytes {
-		data = append(data[:maxCollectedBytes], []byte("\n[TRUNCATED BY FABRIC DOCTOR]\n")...)
+		data = append(data[:maxCollectedBytes], []byte("\n[TRUNCATED BY SENTRA DOCTOR]\n")...)
 	}
 	h := &tar.Header{
 		Name:    filepath.ToSlash(name),

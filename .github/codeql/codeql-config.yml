@@ -1,4 +1,4 @@
-name: Fabric CodeQL
+name: Sentra CodeQL
 disable-default-queries: false
 # The local model pack is not a published query pack. `packs:` only accepts
 # scope/name refs, and a relative path is ignored ("Invalid CodeQL pack
