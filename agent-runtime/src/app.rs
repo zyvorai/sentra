@@ -658,6 +658,7 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         .route("/v1/sessions/{id}/recording", get(session_recording))
         .route("/v1/recordings/verify", post(verify_recording))
         .route("/v1/evidence", get(crate::evidence::get_evidence))
+        .route("/v1/controls", get(crate::controls::get_controls))
         .route(
             "/v1/agents/{name}/shadow",
             post(crate::shadow::start_shadow),

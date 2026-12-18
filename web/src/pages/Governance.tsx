@@ -10,6 +10,7 @@ import { ancestry, quotaRows, timeline, validScope } from '../lib/controlReview'
 import TimedGrant from './TimedGrant'
 import KillSwitch from './KillSwitch'
 import EvidencePack from './EvidencePack'
+import ControlsMap from './ControlsMap'
 import '../styles/governance.css'
 
 async function snapshot() {
@@ -108,6 +109,7 @@ export default function Governance() {
     {report.missing.length > 0 && <p role="alert">Unavailable data · {report.missing.join(', ')}</p>}
     <KillSwitch agents={report.agents.map(a => a.name)} admin={user?.role === 'admin'} />
     {user?.role === 'admin' && <EvidencePack />}
+    {user?.role === 'admin' && <ControlsMap />}
     <div className="gov-line">
       <h2>Your execution quotas</h2>
       <Link className="auth-link" to="/app/usage">Usage and budgets</Link>
