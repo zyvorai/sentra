@@ -466,7 +466,7 @@ Agents can call Sentra-managed inference without an external provider key:
 
 Set `SENTRA_INFERENCE_BASE=http://10.96.0.50:8000` in the guest harness
 so OpenAI-compatible CLIs hit the Maglev VIP through the egress broker.
-Optional `FABRIC_AI_API_KEY` injects an endpoint key created via
+Optional `SENTRA_AI_API_KEY` (the old `FABRIC_AI_API_KEY` still works) injects an endpoint key created via
 `sentractl ai key create`.
 
 ## Golden image runbook

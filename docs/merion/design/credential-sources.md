@@ -24,7 +24,7 @@ exactly as they are.
 Checked against the code (`agent-runtime/src/credentials.rs` unless stated):
 
 - A `CredentialDescriptor` has `env` (the variable name) and `kind`: `provider` (default, injects the env secret), `fabric` (optional
-  `FABRIC_AI_API_KEY`) or `oauth-refresh` (client id, client secret and refresh token, each from an env variable, and a token minted and cached in
+  `SENTRA_AI_API_KEY` (or the old `FABRIC_AI_API_KEY`)) or `oauth-refresh` (client id, client secret and refresh token, each from an env variable, and a token minted and cached in
   memory by a background task).
 - Descriptors come from the file named by `ZYVOR_AGENT_CREDENTIALS_FILE`, read **once at startup** (`CredentialVault::load`). No API route writes a
   descriptor. That is worth keeping: a network caller can never change where a secret is read from.

@@ -14,7 +14,7 @@ python3 scripts/docs/agent_env.py          # write this page
 python3 scripts/docs/agent_env.py --check  # exit 1 if this page is out of date
 ```
 
-123 variables for the agent runtime and 9 for the console daemon (`sentrad`). Most settings loaded at start treat a blank value as unset. The default is the value the code uses when the variable is absent; `unset` means the feature is off or the value is derived elsewhere, as the description says.
+124 variables for the agent runtime and 9 for the console daemon (`sentrad`). Most settings loaded at start treat a blank value as unset. The default is the value the code uses when the variable is absent; `unset` means the feature is off or the value is derived elsewhere, as the description says.
 
 Before the Sentra rename the variables were called `ZYVOR_FABRIC_*` (runtime) and `ZYVOR_FABRICD_*` (daemon). Both programs copy each old name to its new name (`SENTRA_*`, `SENTRAD_*`) at start unless the new one is already set, so an existing service file keeps working. The tables below use the new names, except where a variable keeps its own `ZYVOR_AGENT_*` name.
 
@@ -88,7 +88,8 @@ Read by `sentra-agent-runtime`. The credentials file can also name further varia
 
 | Variable | Default | Description |
 |---|---|---|
-| `FABRIC_AI_API_KEY` | unset | Optional bearer key sent for credentials of kind `fabric` when the inference endpoint requires one. Empty means no Authorization header. |
+| `FABRIC_AI_API_KEY` | unset | Old name of `SENTRA_AI_API_KEY`, still read when the new one is unset. |
+| `SENTRA_AI_API_KEY` | unset | Optional bearer key sent for credentials of kind `fabric` when the inference endpoint requires one. Empty means no Authorization header. Read before `FABRIC_AI_API_KEY`. |
 | `ZYVOR_AGENT_CREDENTIALS_FILE` | unset | Path to the JSON file of credential descriptors that agents may be granted. |
 | `ZYVOR_AGENT_JUDGE_API_KEY` | unset | Optional bearer token sent to the judge. |
 | `ZYVOR_AGENT_JUDGE_MODEL` | unset | Model name for the judge. Required when ZYVOR_AGENT_JUDGE_URL is set. |

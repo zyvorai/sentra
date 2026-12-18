@@ -102,9 +102,13 @@
       "group": "Security and policy",
       "description": "Path to a JSON policy naming which skill scopes each agent `skill_scope` may mount."
     },
+    "SENTRA_AI_API_KEY": {
+      "group": "Model and credentials",
+      "description": "Optional bearer key sent for credentials of kind `fabric` when the inference endpoint requires one. Empty means no Authorization header. Read before `FABRIC_AI_API_KEY`."
+    },
     "FABRIC_AI_API_KEY": {
       "group": "Model and credentials",
-      "description": "Optional bearer key sent for credentials of kind `fabric` when the inference endpoint requires one. Empty means no Authorization header."
+      "description": "Old name of `SENTRA_AI_API_KEY`, still read when the new one is unset."
     },
     "ZYVOR_AGENT_JUDGE_URL": {
       "group": "Model and credentials",
