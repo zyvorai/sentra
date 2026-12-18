@@ -162,3 +162,21 @@ test("drift at admission never falls back to a normal start", async t => {
   assert.equal((await run("run", "plan.json", "state.json")).code, 1);
   assert.deepEqual(requests, ["POST /v1/sessions/verified"]);
 });
+
+test("offline analysis reports violations, separates invalid policy and never contacts the host", async t => {
+  const { cwd, run, requests } = await setup(t);
+  const preview = await run("analyze", "plan.json");
+  assert.equal(preview.code, 0, preview.stderr);
+  assert.equal(JSON.parse(preview.stdout).elapsed, 2);
+  const file = join(cwd, "policy.json");
+  await writeFile(file, JSON.stringify({ requirePins: true, allowTransfers: [] }));
+  const blocked = await run("analyze", "plan.json", "policy.json");
+  assert.equal(blocked.code, 2);
+  assert.deepEqual(JSON.parse(blocked.stdout).violations.map(v => v.kind), ["unpinned", "transfer"]);
+  assert.doesNotMatch(blocked.stdout, /sensitive-input|local-fixture/);
+  await writeFile(file, "{private");
+  const bad = await run("analyze", "plan.json", "policy.json");
+  assert.equal(bad.code, 1);
+  assert.doesNotMatch(bad.stderr, /private/);
+  assert.deepEqual(requests, []);
+});

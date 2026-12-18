@@ -151,3 +151,52 @@ and workflowStatus from `@zyvor/sentra-agent/workflow`. Use an AbortSignal to
 stop scheduling and detach event readers. The caller should also configure
 timeouts for its own HTTP transport. Jobs are returned in declaration order.
 The SDK exposes completed values, while workflowStatus omits them.
+
+## Estimate runtime and review result sharing offline
+
+Run `fabric-agent workflow analyze plan.json` to inspect a fresh run without
+credentials, network access or a checkpoint. Add a JSON policy file as the
+last argument to check a proposed change in CI. For a plan where step
+`read` runs on `reader` and step `summarize` collects its result on `writer`,
+a policy could look like this.
+
+```json
+{
+  "durations": { "read": 4, "summarize": 2 },
+  "maxElapsed": 6,
+  "maxPeak": 2,
+  "requirePins": true,
+  "allowTransfers": [["reader", "writer"]]
+}
+```
+
+```sh
+fabric-agent workflow analyze plan.json policy.json > analysis.json
+```
+
+The command returns 0 on success, 2 for policy violations and 1 for invalid
+input. The SDK exports `analyzeWorkflow(plan, policy)` from
+`@zyvor/sentra-agent/workflow`. It returns the same report and throws on
+invalid input. Treat step IDs and agent names as visible in CI logs. Reports
+omit input payloads, user IDs and digest values.
+
+- **Timing** uses positive integer units per step ID. Omitted durations default
+  to one. The timeline assumes successful execution with no startup overhead,
+  using priority, declaration order, global concurrency and per-agent slots.
+  Equal finish times release all slots together. Each step's wait starts when
+  all prerequisites finish. Per-agent wait sums those delays across jobs.
+- **Capacity** compares simulated elapsed time with a lower bound from the
+  longest dependency path, total work and each agent's work divided by slots.
+  Peak counts concurrent sessions. Both policy maxima are inclusive.
+- **Transfers** follow collected results across multiple steps. An ordering
+  dependency alone carries no result. If a reader feeds an editor and the
+  editor feeds a publisher, the policy must also allow reader to publisher.
+  A pair within a single agent needs no permission. An empty list forbids
+  every cross-agent flow. Omitting the list leaves all flows visible and allowed.
+- **Pins** check that the plan declares a complete digest map. Use preflight
+  separately to check the live deployments.
+
+Analysis is a static estimate. It assumes every collected result can influence
+the next output and cannot observe other channels such as shared storage.
+The runner does not load this policy. Configure CI to require a passing check
+for the same plan and policy before launching it.
