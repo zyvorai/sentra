@@ -101,7 +101,7 @@ fn clean(text: &str) -> String {
 }
 
 /// Does this approval have to be signed by an enrolled phone, so a chat click cannot decide it?
-fn phone_only(state: &AppState, record: &ApprovalRecord) -> bool {
+pub(crate) fn phone_only(state: &AppState, record: &ApprovalRecord) -> bool {
     state.policy_trust.merion_mode || crate::devices::signature_required(state, record)
 }
 
@@ -255,7 +255,40 @@ pub fn notice_text(
     state: &AppState,
     text: String,
 ) -> Option<impl std::future::Future<Output = ()>> {
-    let (slack, teams, telegram) = (slack_webhook(), teams_webhook(), telegram_target());
+    notice_to(
+        state,
+        text,
+        slack_webhook(),
+        teams_webhook(),
+        telegram_target(),
+    )
+}
+
+/// The same plain line, to the second approver's chat: `ZYVOR_AGENT_ESCALATE_SLACK_WEBHOOK`, `ZYVOR_AGENT_ESCALATE_TEAMS_WEBHOOK`
+/// and `ZYVOR_AGENT_ESCALATE_TELEGRAM_CHAT_ID` (sent by the same bot as the first approver's Telegram chat). Never buttons: a
+/// second approver decides in the console or with their own credentials, so this widens who is told, not who may decide.
+pub fn escalation_text(
+    state: &AppState,
+    text: String,
+) -> Option<impl std::future::Future<Output = ()>> {
+    let telegram =
+        telegram_chat_from("ZYVOR_AGENT_ESCALATE_TELEGRAM_CHAT_ID").and_then(telegram_target_for);
+    notice_to(
+        state,
+        text,
+        env_url("ZYVOR_AGENT_ESCALATE_SLACK_WEBHOOK"),
+        env_url("ZYVOR_AGENT_ESCALATE_TEAMS_WEBHOOK"),
+        telegram,
+    )
+}
+
+fn notice_to(
+    state: &AppState,
+    text: String,
+    slack: Option<String>,
+    teams: Option<String>,
+    telegram: Option<(String, String)>,
+) -> Option<impl std::future::Future<Output = ()>> {
     if slack.is_none() && teams.is_none() && telegram.is_none() {
         return None;
     }
@@ -471,7 +504,11 @@ pub fn telegram_users() -> HashMap<String, String> {
 }
 
 fn telegram_chat() -> Option<String> {
-    let chat = env_secret("ZYVOR_AGENT_TELEGRAM_CHAT_ID")?;
+    telegram_chat_from("ZYVOR_AGENT_TELEGRAM_CHAT_ID")
+}
+
+fn telegram_chat_from(name: &str) -> Option<String> {
+    let chat = env_secret(name)?;
     let ok = chat
         .trim_start_matches('-')
         .bytes()
@@ -482,6 +519,11 @@ fn telegram_chat() -> Option<String> {
 
 /// The sendMessage URL (which holds the bot token) and the chat to send to, if both are set and plausible.
 fn telegram_target() -> Option<(String, String)> {
+    telegram_target_for(telegram_chat()?)
+}
+
+/// The Telegram send URL (from the one bot token) paired with `chat`.
+fn telegram_target_for(chat: String) -> Option<(String, String)> {
     let token = env_secret("ZYVOR_AGENT_TELEGRAM_BOT_TOKEN")?;
     let valid = token.split_once(':').is_some_and(|(id, rest)| {
         !id.is_empty()
@@ -498,7 +540,7 @@ fn telegram_target() -> Option<(String, String)> {
         env_url("ZYVOR_AGENT_TELEGRAM_API").unwrap_or_else(|| "https://api.telegram.org".into());
     Some((
         format!("{}/bot{token}/sendMessage", api.trim_end_matches('/')),
-        telegram_chat()?,
+        chat,
     ))
 }
 
