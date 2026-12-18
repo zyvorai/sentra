@@ -1,6 +1,6 @@
 # Sentra user PDFs
 
-Generated: 2026-09-11
+Generated: 2026-12-18
 
 Rebuild: `node scripts/user-docs/build-user-pdfs.mjs`
 

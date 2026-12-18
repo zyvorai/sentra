@@ -22,9 +22,9 @@ th,td{border:1px solid #e5e7eb;padding:6px 8px;text-align:left;vertical-align:to
 hr{border:none;border-top:1px solid #e5e7eb;margin:1.2em 0}
 </style></head><body>
 <section class="cover"><div class="kicker">ZyvorAI Labs · User Documentation</div>
-<h1>Zyvor <span>Fabric</span></h1>
+<h1>Sen<span>tra</span></h1>
 <div class="sub">Page-by-Page Product Manual</div>
-<div class="badge">2026-09-11</div>
+<div class="badge">2026-12-18</div>
 <div class="foot">zyvor.dev · Zyvor Production Licence v2.0</div></section>
 <main><h2>Page-by-page guides</h2>
 <p>Each guide follows: Purpose → When to use it → How to get there → What you can do → Related pages.</p>
@@ -64,7 +64,7 @@ hr{border:none;border-top:1px solid #e5e7eb;margin:1.2em 0}
 </tr>
 <tr>
 <td><a href="core/home.md">Dashboard</a></td>
-<td>Dashboard — the fabric at a glance: how many VMs exist and in what state, live CPU/memory trends, and whether each backend subsystem is actually reachable.</td>
+<td>Dashboard — Sentra at a glance: how many VMs exist and in what state, live CPU/memory trends, and whether each backend subsystem is actually reachable.</td>
 </tr>
 <tr>
 <td><a href="core/machines.md">Machines (removed)</a></td>
@@ -92,7 +92,7 @@ hr{border:none;border-top:1px solid #e5e7eb;margin:1.2em 0}
 </tr>
 <tr>
 <td><a href="core/vms.md">Virtual Machines</a></td>
-<td>Virtual Machines — the fleet view of every VM in the fabric, and the starting point for managing any one of them.</td>
+<td>Virtual Machines — the fleet view of every VM in Sentra, and the starting point for managing any one of them.</td>
 </tr>
 </tbody></table>
 <h3>Infrastructure</h3>
@@ -153,7 +153,7 @@ hr{border:none;border-top:1px solid #e5e7eb;margin:1.2em 0}
 </tr>
 <tr>
 <td><a href="infrastructure/zones.md">Availability Zones</a></td>
-<td>Zones — availability / placement domains for the fabric: named zones (region, status, host count) plus spot instances (max price, priority, eviction policy) that can be requested, evicted, or deleted against those zones.</td>
+<td>Zones — availability / placement domains for Sentra: named zones (region, status, host count) plus spot instances (max price, priority, eviction policy) that can be requested, evicted, or deleted against those zones.</td>
 </tr>
 </tbody></table>
 <h3>Monitoring</h3>
@@ -320,7 +320,7 @@ hr{border:none;border-top:1px solid #e5e7eb;margin:1.2em 0}
 </thead>
 <tbody><tr>
 <td><a href="operations/agents.md">Agents</a></td>
-<td>Deploy and list TypeScript agents via Fabric’s agent-runtime proxy (<code>/api/agents</code>); 503 unless <code>[agent_runtime]</code> is configured. Start sessions from a row.</td>
+<td>Deploy and list agents via Sentra’s agent-runtime proxy (<code>/api/agents</code>); 503 unless <code>[agent_runtime]</code> is configured. An agent is either a JavaScript worker or a <code>claude</code>, <code>codex</code>, or <code>gemini</code> harness. Start sessions from a row.</td>
 </tr>
 <tr>
 <td><a href="operations/autoscale.md">Autoscale</a></td>
@@ -547,7 +547,7 @@ hr{border:none;border-top:1px solid #e5e7eb;margin:1.2em 0}
 </ul>
 <h3>Operate from the console (UX)</h3>
 <ol>
-<li>Read the top-of-page summary cards: total datacenters, clusters, hosts, and VMs across the whole fabric.</li>
+<li>Read the top-of-page summary cards: total datacenters, clusters, hosts, and VMs across the whole of Sentra.</li>
 <li>Click a datacenter to expand it — you&#39;ll see a rollup (cluster count, host count, VM count, and, once summary data loads, total CPUs and memory) plus its list of clusters.</li>
 <li><strong>Create a datacenter</strong> with the button in the header — a modal asks for a name and optional description.</li>
 <li>Inside an expanded datacenter, click <strong>+ Cluster</strong> to create a cluster there (name + description), or the trash icon to delete the datacenter — both are confirmed first.</li>
@@ -556,7 +556,7 @@ hr{border:none;border-top:1px solid #e5e7eb;margin:1.2em 0}
 <li>Toggle a host in or out of maintenance mode with the wrench icon next to it.</li>
 <li>Host rows also surface <strong>Secure Containers readiness</strong> when heartbeats /
 FluxVM <code>/readyz.secure_containers</code> report it (<code>secure_containers_ready</code>).
-Fabric uses that flag to place <a href="../operations/container-groups.md">Container Groups</a>
+Sentra uses that flag to place <a href="../operations/container-groups.md">Container Groups</a>
 — it does not talk to the Secure Containers shim directly.</li>
 </ol>
 <p><strong>Empty / fail:</strong> Error banner, empty table, or failed toast — confirm you are signed in, <code>sentrad</code> is healthy (<code>/readyz</code>), and any backend this page needs (FluxVM, storage, network) is reachable. See <a href="../../admin-basics.md">Admin basics</a>.</p>
@@ -613,7 +613,7 @@ Fabric uses that flag to place <a href="../operations/container-groups.md">Conta
 <hr>
 <h2>Dashboard</h2>
 <h3>Purpose</h3>
-<p>Dashboard — the fabric at a glance: how many VMs exist and in what state, live CPU/memory trends, and whether each backend subsystem is actually reachable.</p>
+<p>Dashboard — Sentra at a glance: how many VMs exist and in what state, live CPU/memory trends, and whether each backend subsystem is actually reachable.</p>
 <p>This is the post-sign-in landing page (<code>/app</code>). Treat capability chips as the first health gate before change windows.</p>
 <h3>When to use it</h3>
 <ul>
@@ -659,7 +659,7 @@ Fabric uses that flag to place <a href="../operations/container-groups.md">Conta
 <p>Use <strong>Virtual Machines</strong> (<code>/app/vms</code>) and the FluxVM-backed VM APIs instead
 (<code>GET/POST /api/vms</code>, lifecycle under <code>/api/vms/{name}/…</code>).</p>
 <p>Historically this page exposed systemd-machined / machinectl operations; that
-backend is gone from Fabric.</p>
+backend is gone from Sentra.</p>
 <hr>
 <h2>Profiles</h2>
 <h3>Purpose</h3>
@@ -815,13 +815,13 @@ backend is gone from Fabric.</p>
 <h2>VM Console</h2>
 <h3>Purpose</h3>
 <p>VM Console — a real, live console into a running VM, from the browser, without SSH or any other client installed.</p>
-<p>Two transports share one page: a text <strong>Terminal</strong> (PTY / xterm.js) and a graphical <strong>VNC</strong> session (noVNC). Both use your existing Fabric session — no separate console password or exposed host port.</p>
+<p>Two transports share one page: a text <strong>Terminal</strong> (PTY / xterm.js) and a graphical <strong>VNC</strong> session (noVNC). Both use your existing Sentra session — no separate console password or exposed host port.</p>
 <h3>When to use it</h3>
 <ul>
 <li>To reach a VM that isn&#39;t network-reachable yet (no IP assigned, no SSH configured)</li>
 <li>To watch or interact with boot output, a serial console, or a full graphical desktop</li>
 <li>To debug a VM that&#39;s otherwise unresponsive over the network</li>
-<li>To confirm a guest came up after create/start without leaving the Fabric UI</li>
+<li>To confirm a guest came up after create/start without leaving the Sentra UI</li>
 <li>During installers or desktop environments where a text shell is not enough (use <strong>VNC</strong>)</li>
 </ul>
 <h3>How to get there</h3>
@@ -859,7 +859,7 @@ backend is gone from Fabric.</p>
 <hr>
 <h2>Virtual Machines</h2>
 <h3>Purpose</h3>
-<p>Virtual Machines — the fleet view of every VM in the fabric, and the starting point for managing any one of them.</p>
+<p>Virtual Machines — the fleet view of every VM in Sentra, and the starting point for managing any one of them.</p>
 <h3>When to use it</h3>
 <ul>
 <li>To see everything running (and everything stopped) at a glance</li>
@@ -924,7 +924,7 @@ backend is gone from Fabric.</p>
 <li>Auto-refresh every 3 seconds; header refresh forces an immediate reload.</li>
 <li>Correlate hot containers with host pressure on <a href="../monitoring/live-metrics.md">Live Metrics</a> / <a href="system-health.md">System Health</a>.</li>
 </ol>
-<p>Typical flow: scan for restarting/exited → note image and resource bars → remediate with your container runtime outside Fabric → confirm the card returns to running. VM workloads stay on <a href="../core/vms.md">Virtual Machines</a>.</p>
+<p>Typical flow: scan for restarting/exited → note image and resource bars → remediate with your container runtime outside Sentra → confirm the card returns to running. VM workloads stay on <a href="../core/vms.md">Virtual Machines</a>.</p>
 <p>Operator tip: high container CPU/memory can starve VMs on the same host — correlate with Live Metrics.</p>
 <p><strong>Empty / fail:</strong> Error banner, empty table, or failed toast — confirm you are signed in, <code>sentrad</code> is healthy (<code>/readyz</code> on <code>http://127.0.0.1:&lt;port&gt;</code> or <code>https://&lt;host&gt;</code>), and any backend this page needs (FluxVM, storage, network) is reachable. See <a href="../../admin-basics.md">Admin basics</a>.</p>
 <p><strong>Success:</strong> Live data loads without error; creates/updates appear in the list or detail view and any confirmation toast clears cleanly.</p>
@@ -949,7 +949,7 @@ backend is gone from Fabric.</p>
 <li>Deny CIDRs that override allows</li>
 <li>Attach <strong>security groups</strong> / labels and inspect <strong>effective</strong> merged policy</li>
 <li>Cap egress Mbps/PPS and sample flows</li>
-<li>Inspect allow/drop counters — without touching Fabric’s host SDN</li>
+<li>Inspect allow/drop counters — without touching Sentra’s host SDN</li>
 </ul>
 <p>This is <strong>not</strong> the same as <a href="network-security.md">Net Security</a> network policies
 (label → host nftables). For cluster-wide groups/CNP/health UI, see
@@ -959,7 +959,7 @@ backend is gone from Fabric.</p>
 <li>Lock down what a sandbox / CI / AI agent VM can reach</li>
 <li>Apply a live deny or rate limit without restarting the guest</li>
 <li>Prove what left the box (stats + flows)</li>
-<li>Confirm eBPF is attached (<code>schema_version=4</code>) before relying on <code>required=true</code></li>
+<li>Confirm eBPF is attached. The schema version is the number FluxVM returns (11 on a current attach), not a hard-coded 4, before relying on <code>required=true</code></li>
 <li>Debug group membership via the <strong>Effective</strong> tab</li>
 </ul>
 <h3>How to get there</h3>
@@ -1112,7 +1112,7 @@ manage <code>…/dataplane/pod-policy</code> (see operator guide).</p>
 CNP, identities, observe, Hubble-style packet flow, health, ipcache, FQDN refresh)
 and <strong>Service Fabric v6 (BPF schema 4)</strong> Maglev VIP services (affinity, drain/health,
 advertisements, conntrack GC, HA delta replication, EDT pacing, FluxScope flows, host-routing).</p>
-<p>This is the <strong>VM edge / service</strong> control plane proxied by Fabric
+<p>This is the <strong>VM edge / service</strong> control plane proxied by Sentra
 (<code>/api/dataplane/*</code>). It does <strong>not</strong> replace <a href="network-security.md">Net Security</a>
 (host SDN / <code>/api/network-policies</code>).</p>
 <p>Per-VM Status / Policy / Effective / Stats / Flows stay on the VM detail
@@ -1125,7 +1125,7 @@ advertisements, conntrack GC, HA delta replication, EDT pacing, FluxScope flows,
 <li>Upsert Maglev VIP services (east-west / north-south, NAT/DSR, drain/health,
 optional <code>max_egress_mbps</code> / <code>flow_sample_rate</code> / <code>host_routing</code>)</li>
 <li>Check dataplane health after upgrades (<code>ok</code>, BPF object, bpffs)</li>
-<li>Inspect Service Sentra host schema, backend health, VIP advertisements, flows</li>
+<li>Inspect Service Fabric host schema, backend health, VIP advertisements, flows</li>
 <li>Inspect reserved + group identities and observe endpoints</li>
 <li>Re-resolve FQDN allowlists after DNS changes</li>
 </ul>
@@ -1498,7 +1498,7 @@ optional <code>max_egress_mbps</code> / <code>flow_sample_rate</code> / <code>ho
 <hr>
 <h2>Availability Zones</h2>
 <h3>Purpose</h3>
-<p>Zones — availability / placement domains for the fabric: named zones (region, status, host count) plus <strong>spot instances</strong> (max price, priority, eviction policy) that can be requested, evicted, or deleted against those zones.</p>
+<p>Zones — availability / placement domains for Sentra: named zones (region, status, host count) plus <strong>spot instances</strong> (max price, priority, eviction policy) that can be requested, evicted, or deleted against those zones.</p>
 <p>In the UI this page is titled <strong>Availability Zones</strong>.</p>
 <h3>When to use it</h3>
 <ul>
@@ -2931,10 +2931,10 @@ optional <code>max_egress_mbps</code> / <code>flow_sample_rate</code> / <code>ho
 <hr>
 <h2>Agents</h2>
 <h3>Purpose</h3>
-<p>Deploy and list TypeScript agents via Fabric’s agent-runtime proxy (<code>/api/agents</code>); 503 unless <code>[agent_runtime]</code> is configured. Start sessions from a row.</p>
+<p>Deploy and list agents via Sentra’s agent-runtime proxy (<code>/api/agents</code>); 503 unless <code>[agent_runtime]</code> is configured. An agent is either a JavaScript worker or a <code>claude</code>, <code>codex</code>, or <code>gemini</code> harness. Start sessions from a row.</p>
 <h3>When to use it</h3>
 <ul>
-<li>See which agents are deployed on this fabric</li>
+<li>See which agents are deployed on this Sentra host</li>
 <li>Start a new session against an agent (opens Sessions)</li>
 </ul>
 <h3>How to get there</h3>
@@ -2951,8 +2951,8 @@ optional <code>max_egress_mbps</code> / <code>flow_sample_rate</code> / <code>ho
 <h3>Related</h3>
 <ul>
 <li><a href="sessions.md">Sessions</a></li>
-<li>Operator walkthrough: <a href="../../../tutorials/11-agent-runtime-quickstart.md">Agent Runtime Quickstart</a></li>
-<li>Daemon docs: <a href="../../../../agent-runtime/README.md">agent-runtime/README.md</a></li>
+<li>Operator walkthrough: <a href="../../../tutorials/14-interacting-with-agents.md">How users interact</a></li>
+<li>Daemon docs: <a href="https://github.com/zyvorai/sentra/blob/main/agent-runtime/README.md">agent-runtime/README.md</a></li>
 <li>Config: <code>[agent_runtime] base_url</code> in <code>configs/sentrad.toml</code></li>
 <li><a href="../../PAGE_INDEX.md">Page index</a></li>
 </ul>
@@ -3078,10 +3078,10 @@ optional <code>max_egress_mbps</code> / <code>flow_sample_rate</code> / <code>ho
 <h2>Container Groups</h2>
 <h3>Purpose</h3>
 <p>Apply and manage ContainerGroup workloads on FluxVM Secure Containers (<code>RuntimeClass fluxvm</code>); placement uses hosts with <code>secure_containers_ready</code>.</p>
-<p>Fabric places Pods via <code>spec.nodeName</code> after DRS filters to ready hosts; it does not talk to the Secure Containers shim directly (heartbeat / <code>/readyz.secure_containers</code>).</p>
+<p>Sentra places Pods via <code>spec.nodeName</code> after DRS filters to ready hosts; it does not talk to the Secure Containers shim directly (heartbeat / <code>/readyz.secure_containers</code>).</p>
 <h3>When to use it</h3>
 <ul>
-<li>Run container workloads on FluxVM Secure Containers through Fabric</li>
+<li>Run container workloads on FluxVM Secure Containers through Sentra</li>
 <li>Inspect live status for a named group</li>
 </ul>
 <h3>How to get there</h3>
@@ -3253,7 +3253,7 @@ optional <code>max_egress_mbps</code> / <code>flow_sample_rate</code> / <code>ho
 <h2>Migration Wizard</h2>
 <h3>Purpose</h3>
 <p>Migration Wizard — a three-step wizard (Source → Configure → Review) for converting an existing disk image (local file or remote host) into a new Sentra VM.</p>
-<p>This imports/converts a <strong>disk image into a new VM</strong>. Live host-to-host moves of an existing Fabric VM live on <a href="migrations.md">Migrations</a>. Spec-only batch builders live under More → Batch Migration.</p>
+<p>This imports/converts a <strong>disk image into a new VM</strong>. Live host-to-host moves of an existing Sentra VM live on <a href="migrations.md">Migrations</a>. Spec-only batch builders live under More → Batch Migration.</p>
 <h3>When to use it</h3>
 <ul>
 <li>To bring in a VM from elsewhere — a disk image on the local filesystem, or one reachable over SSH on a remote host</li>
@@ -3487,6 +3487,7 @@ A checkbox enables the schedule immediately on creation.</li>
 <h3>Related</h3>
 <ul>
 <li><a href="agents.md">Agents</a></li>
+<li><a href="../../../tutorials/14-interacting-with-agents.md">How users interact</a></li>
 <li><a href="../../../tutorials/11-agent-runtime-quickstart.md">Agent Runtime Quickstart</a></li>
 <li><a href="../../PAGE_INDEX.md">Page index</a></li>
 </ul>
@@ -3593,12 +3594,12 @@ Plans can also be <strong>deleted</strong> (confirmation dialog).</li>
 <tr>
 <td>Auto-healer restarting right after start</td>
 <td>Guest/QEMU flapping during boot</td>
-<td>Fabric skips healing for 90s after start; if it continues, check FluxVM console logs and the guest image.</td>
+<td>Sentra skips healing for 90s after start; if it continues, check FluxVM console logs and the guest image.</td>
 </tr>
 <tr>
 <td>Start stuck / Failed with FluxVM timeout</td>
 <td>Disk clone exceeded the old 30s client timeout</td>
-<td>Fixed at 180s — redeploy fabricd if the host is still on an older build.</td>
+<td>Fixed at 180s — redeploy sentrad if the host is still on an older build.</td>
 </tr>
 </tbody></table>
 <h3>How to get there</h3>
@@ -3817,7 +3818,7 @@ Plans can also be <strong>deleted</strong> (confirmation dialog).</li>
 <li><strong>Policies</strong> — provider, algorithm, vMotion encryption, auto-rotate interval. <strong>Create Policy</strong>: name, description, provider dropdown, algorithm (<strong>AES-256-XTS</strong>, <strong>AES-256-CBC</strong>, or <strong>ChaCha20-Poly1305</strong>), Encrypt vMotion toggle, Auto-rotate toggle (+ days).</li>
 <li><strong>Encrypted VMs</strong> — encrypted yes/no, policy, algorithm, last rotation. <strong>Rotate Key</strong> on encrypted VMs (confirmation).</li>
 </ol>
-<p>Typical flow: Add Provider → Create Policy → confirm VMs appear under Encrypted VMs → Rotate Key only when required. Keep endpoints as <code>https://&lt;host&gt;/…</code> (or your KMS URL) — not lab-specific IPs in shared docs.</p>
+<p>Typical flow: Add Provider → Create Policy → confirm VMs appear under Encrypted VMs → Rotate Key only when required. Merion endpoints as <code>https://&lt;host&gt;/…</code> (or your KMS URL) — not lab-specific IPs in shared docs.</p>
 <p><strong>Empty / fail:</strong> Error banner, empty table, or failed toast — confirm you are signed in, <code>sentrad</code> is healthy (<code>/readyz</code> on <code>http://127.0.0.1:&lt;port&gt;</code> or <code>https://&lt;host&gt;</code>), and any backend this page needs (FluxVM, storage, network) is reachable. See <a href="../../admin-basics.md">Admin basics</a>.</p>
 <p><strong>Success:</strong> Live data loads without error; creates/updates appear in the list or detail view and any confirmation toast clears cleanly.</p>
 <h3>Related pages</h3>
@@ -4122,7 +4123,7 @@ Plans can also be <strong>deleted</strong> (confirmation dialog).</li>
 <li>To verify a webhook endpoint is reachable and correctly configured before relying on it</li>
 <li>To audit which webhooks exist, what events they listen for, and whether they&#39;re enabled</li>
 <li>Prefer this page when the job matches the purpose above</li>
-<li>When an external automation needs a simple HTTP callback instead of polling Fabric APIs</li>
+<li>When an external automation needs a simple HTTP callback instead of polling Sentra APIs</li>
 </ul>
 <h3>How to get there</h3>
 <ul>
@@ -4156,7 +4157,7 @@ Plans can also be <strong>deleted</strong> (confirmation dialog).</li>
 <h2>Sentra — Complete page index</h2>
 <p>Marketing: <code>/</code>, <code>/product</code>, <code>/platform</code>, <code>/security</code>, <code>/sign-in</code>.</p>
 <p>Console routes under <code>/app</code> — every primary navigable ops route.</p>
-<p><em>Generated: 2026-09-11 · 88 routes</em></p>
+<p><em>Generated: 2026-12-18 · 88 routes</em></p>
 <p>Regenerate: <code>node scripts/user-docs/generate-page-index.mjs</code></p>
 <h3>Marketing &amp; auth</h3>
 <table>
@@ -4295,7 +4296,7 @@ Plans can also be <strong>deleted</strong> (confirmation dialog).</li>
 <tr>
 <td>Edge Dataplane</td>
 <td><code>/app/edge-dataplane</code></td>
-<td>Edge Dataplane — cluster Network Fabric / Service Sentra console.</td>
+<td>Edge Dataplane — cluster Network Fabric / Service Fabric console.</td>
 <td><a href="pages/infrastructure/edge-dataplane.md">Open</a></td>
 </tr>
 <tr>
@@ -4438,7 +4439,7 @@ Plans can also be <strong>deleted</strong> (confirmation dialog).</li>
 <tr>
 <td>Container Groups</td>
 <td><code>/app/container-groups</code></td>
-<td>Container Groups — Secure Containers workloads via Fabric.</td>
+<td>Container Groups — Secure Containers workloads via Sentra.</td>
 <td><a href="pages/operations/container-groups.md">Open</a></td>
 </tr>
 <tr>
@@ -4663,7 +4664,7 @@ Plans can also be <strong>deleted</strong> (confirmation dialog).</li>
 <tr>
 <td>API Playground</td>
 <td><code>/app/playground</code></td>
-<td>API Playground — try Fabric APIs interactively.</td>
+<td>API Playground — try Sentra APIs interactively.</td>
 <td><a href="pages/tools/playground.md">Open</a></td>
 </tr>
 </tbody></table>
