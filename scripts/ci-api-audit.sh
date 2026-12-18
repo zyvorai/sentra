@@ -4,6 +4,9 @@
 # CI smoke: build sentrad, start on localhost, run audit-ux-apis.sh
 set -euo pipefail
 
+# Legacy FABRIC_* names are still honoured as fallbacks for SENTRA_*.
+[ -n "${SENTRA_PASS:-}" ] || [ -z "${FABRIC_PASS:-}" ] || SENTRA_PASS=$FABRIC_PASS
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$SCRIPT_DIR/.." && pwd)"
 BACKEND="$REPO/backend"
@@ -81,13 +84,13 @@ if [[ "$ready" -ne 1 ]]; then
 fi
 
 echo "==> Running UX API audit..."
-FABRIC_USER=admin FABRIC_PASS="$ADMIN_PASS" "$SCRIPT_DIR/audit-ux-apis.sh" "$API_HOST"
+SENTRA_USER=admin SENTRA_PASS="$ADMIN_PASS" "$SCRIPT_DIR/audit-ux-apis.sh" "$API_HOST"
 
 echo "==> POST smoke tests..."
-FABRIC_USER=admin FABRIC_PASS="$ADMIN_PASS" "$SCRIPT_DIR/audit-ux-apis-post.sh" "$API_HOST"
+SENTRA_USER=admin SENTRA_PASS="$ADMIN_PASS" "$SCRIPT_DIR/audit-ux-apis-post.sh" "$API_HOST"
 
 echo "==> API prefix parity (/api vs /api/v1)..."
-FABRIC_USER=admin FABRIC_PASS="$ADMIN_PASS" "$SCRIPT_DIR/test-api-prefix-parity.sh" "$API_HOST"
+SENTRA_USER=admin SENTRA_PASS="$ADMIN_PASS" "$SCRIPT_DIR/test-api-prefix-parity.sh" "$API_HOST"
 
 echo "==> OpenAPI tier-1 coverage..."
 python3 "$SCRIPT_DIR/check-openapi-coverage.py"

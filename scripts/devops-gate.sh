@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
-# CI/CD gate: Fabric /health + /readyz, optional FluxVM /healthz + /readyz.
+# CI/CD gate: Sentra /health + /readyz, optional FluxVM /healthz + /readyz.
 set -euo pipefail
+
+# Legacy FABRIC_* names are still honoured as fallbacks for SENTRA_*.
+[ -n "${SENTRA_URL:-}" ] || [ -z "${FABRIC_URL:-}" ] || SENTRA_URL=$FABRIC_URL
 
 TIMEOUT="${ZYVOR_DEVOPS_TIMEOUT:-3}"
 CHECK_FLUXVM="${ZYVOR_CHECK_FLUXVM:-1}"
@@ -11,22 +14,22 @@ FLUXVM_URL="${FLUXVM_URL:-http://127.0.0.1:7788}"
 
 probe() {
   local url="$1" code
-  # -k: lab/self-signed TLS (Fabric HTTPS) must not fail the gate on cert verify
+  # -k: lab/self-signed TLS (Sentra HTTPS) must not fail the gate on cert verify
   # curl still prints http_code (often 000) on connect failure; do not append another 000.
   code="$(curl -sS -k -m "$TIMEOUT" -o /tmp/zyvor-devops-body.$$ -w '%{http_code}' "$url" 2>/dev/null || true)"
   echo "${code:-000}"
 }
 
-# Prefer explicit FABRIC_URL; otherwise pick a live lab listener (HTTPS first).
-if [[ -z "${FABRIC_URL:-}" ]]; then
-  FABRIC_URL=""
+# Prefer explicit SENTRA_URL; otherwise pick a live lab listener (HTTPS first).
+if [[ -z "${SENTRA_URL:-}" ]]; then
+  SENTRA_URL=""
   for candidate in https://127.0.0.1:9095 http://127.0.0.1:9095; do
     if [[ "$(probe "$candidate/health")" == "200" ]]; then
-      FABRIC_URL="$candidate"
+      SENTRA_URL="$candidate"
       break
     fi
   done
-  FABRIC_URL="${FABRIC_URL:-https://127.0.0.1:9095}"
+  SENTRA_URL="${SENTRA_URL:-https://127.0.0.1:9095}"
 fi
 
 fail() {
@@ -38,21 +41,21 @@ fail() {
   exit 1
 }
 
-echo "devops-gate: FABRIC_URL=$FABRIC_URL FLUXVM_URL=$FLUXVM_URL"
+echo "devops-gate: SENTRA_URL=$SENTRA_URL FLUXVM_URL=$FLUXVM_URL"
 
-health="$(probe "$FABRIC_URL/health")"
-echo "fabric /health $health"
+health="$(probe "$SENTRA_URL/health")"
+echo "sentra /health $health"
 if [[ "$health" != "200" ]]; then
-  fail "fabric /health"
+  fail "sentra /health"
 fi
 
-ready="$(probe "$FABRIC_URL/readyz")"
-echo "fabric /readyz $ready"
+ready="$(probe "$SENTRA_URL/readyz")"
+echo "sentra /readyz $ready"
 if [[ "$ready" != "200" && "$ready" != "503" ]]; then
-  fail "fabric /readyz unexpected $ready"
+  fail "sentra /readyz unexpected $ready"
 fi
 if [[ "$ready" != "200" ]]; then
-  fail "fabric not ready (HTTP $ready) — check FluxVM"
+  fail "sentra not ready (HTTP $ready) — check FluxVM"
 fi
 
 if [[ "$CHECK_FLUXVM" == "1" ]]; then

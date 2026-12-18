@@ -18,7 +18,7 @@ jobs:
       SENTRAD_LISTEN: "127.0.0.1:9095"
       SENTRAD_ADMIN_PASSWORD: "e2e-ci-only-not-a-secret"
       SENTRAD_JWT_SECRET: "e2e-ci-jwt-secret-not-for-production"
-      FABRIC_DATA_DIR: ${{ github.workspace }}/.e2e-data
+      SENTRA_DATA_DIR: ${{ github.workspace }}/.e2e-data
       BASE_URL: "http://127.0.0.1:9095"
     steps:
       - uses: actions/checkout@v7
@@ -64,15 +64,15 @@ jobs:
 
       - name: Prepare data dirs and config
         run: |
-          mkdir -p "$FABRIC_DATA_DIR"/{images,storage} /tmp/e2e-etc
+          mkdir -p "$SENTRA_DATA_DIR"/{images,storage} /tmp/e2e-etc
           cat > /tmp/e2e-etc/sentrad.toml <<EOF
           [daemon]
           listen = "127.0.0.1:9095"
           cors_origins = ["http://127.0.0.1:9095"]
 
           [storage]
-          path = "${FABRIC_DATA_DIR}"
-          image_path = "${FABRIC_DATA_DIR}/images"
+          path = "${SENTRA_DATA_DIR}"
+          image_path = "${SENTRA_DATA_DIR}/images"
 
           [network]
           bridge = "br0"
@@ -82,7 +82,7 @@ jobs:
 
           [auth]
           enabled = true
-          db_path = "${FABRIC_DATA_DIR}/auth.db"
+          db_path = "${SENTRA_DATA_DIR}/auth.db"
           default_admin_password = "e2e-ci-only-not-a-secret"
 
           [driver]
@@ -109,17 +109,17 @@ jobs:
           touch /var/lib/sentrad/images/e2e-catchup.qcow2
           export SENTRAD_CONFIG=/tmp/e2e-etc/sentrad.toml
           ./backend/target/release/sentrad \
-            > /tmp/fabricd-e2e.log 2>&1 &
-          echo $! > /tmp/fabricd.pid
+            > /tmp/sentrad-e2e.log 2>&1 &
+          echo $! > /tmp/sentrad.pid
           for i in $(seq 1 60); do
             if curl -sf http://127.0.0.1:9095/health >/dev/null; then
-              echo "fabricd healthy"
+              echo "sentrad healthy"
               exit 0
             fi
             sleep 2
           done
-          echo "=== fabricd log ==="
-          cat /tmp/fabricd-e2e.log || true
+          echo "=== sentrad log ==="
+          cat /tmp/sentrad-e2e.log || true
           exit 1
 
       - name: Run E2E API suite (includes catch-up)
@@ -135,13 +135,13 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: fabric-e2e-logs
+          name: sentra-e2e-logs
           path: |
-            /tmp/fabricd-e2e.log
+            /tmp/sentrad-e2e.log
             ${{ github.workspace }}/.e2e-data
 
       - name: Tear down
         if: always()
         run: |
-          if [ -f /tmp/fabricd.pid ]; then kill "$(cat /tmp/fabricd.pid)" 2>/dev/null || true; fi
+          if [ -f /tmp/sentrad.pid ]; then kill "$(cat /tmp/sentrad.pid)" 2>/dev/null || true; fi
           if [ -f /tmp/fluxvm-stub.pid ]; then kill "$(cat /tmp/fluxvm-stub.pid)" 2>/dev/null || true; fi

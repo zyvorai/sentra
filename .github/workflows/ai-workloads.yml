@@ -55,12 +55,12 @@ jobs:
         run: |
           set -euo pipefail
           ROOT="$(mktemp -d)"
-          LOG="${GITHUB_WORKSPACE}/fabricd.log"
-          copy_log() { cp "$ROOT/fabricd.log" "$LOG" 2>/dev/null || true; }
+          LOG="${GITHUB_WORKSPACE}/sentrad.log"
+          copy_log() { cp "$ROOT/sentrad.log" "$LOG" 2>/dev/null || true; }
           trap 'copy_log; if [[ -f "$ROOT/pid" ]]; then kill "$(cat "$ROOT/pid")" >/dev/null 2>&1 || true; fi' EXIT
           cargo build --manifest-path backend/Cargo.toml -p sentrad --bin sentrad
           mkdir -p "$ROOT/images" "$ROOT/ai-model-stub"
-          cat > "$ROOT/fabricd.toml" <<EOF
+          cat > "$ROOT/sentrad.toml" <<EOF
           [daemon]
           listen = "127.0.0.1:19095"
 
@@ -80,14 +80,14 @@ jobs:
           [tls]
           enabled = false
           EOF
-          export SENTRAD_CONFIG="$ROOT/fabricd.toml"
+          export SENTRAD_CONFIG="$ROOT/sentrad.toml"
           export SENTRAD_ADMIN_PASSWORD=smoke-pass
           export FLUXVM_AI_DRY_RUN=1
           export FLUXVM_AI_MODEL_DIR="$ROOT/ai-model-stub"
           export FLUXVM_AI_SITE=lab
           # Janus stays unset here so CI keeps the synthetic dry-run body.
           BIN="$GITHUB_WORKSPACE/backend/target/debug/sentrad"
-          "$BIN" > "$ROOT/fabricd.log" 2>&1 &
+          "$BIN" > "$ROOT/sentrad.log" 2>&1 &
           echo $! > "$ROOT/pid"
           for _ in $(seq 1 90); do
             if curl -sf "http://127.0.0.1:19095/health" >/dev/null; then
@@ -96,14 +96,14 @@ jobs:
             sleep 1
           done
           curl -sf "http://127.0.0.1:19095/health" >/dev/null
-          FABRIC_URL=http://127.0.0.1:19095 FABRIC_PASS=smoke-pass \
-            FABRICD_BIN="$BIN" FABRICD_PIDFILE="$ROOT/pid" FABRICD_LOG="$ROOT/fabricd.log" \
+          SENTRA_URL=http://127.0.0.1:19095 SENTRA_PASS=smoke-pass \
+            SENTRAD_BIN="$BIN" SENTRAD_PIDFILE="$ROOT/pid" SENTRAD_LOG="$ROOT/sentrad.log" \
             ./scripts/smoke-ai-workloads-phases.sh
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: fabricd-log
-          path: fabricd.log
+          name: sentrad-log
+          path: sentrad.log
           if-no-files-found: ignore
 
   operator-admit-chart:

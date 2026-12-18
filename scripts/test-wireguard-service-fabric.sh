@@ -4,7 +4,7 @@
 #
 # WireGuard VPN Mesh underlay + Service Fabric remote-backends / remote-identities.
 #
-# Single-host loopback P2P (two Fabric tunnels, endpoints on 127.0.0.1) then:
+# Single-host loopback P2P (two Sentra tunnels, endpoints on 127.0.0.1) then:
 #   1. handshake + ping over AllowedIPs
 #   2. Maglev service + remote-backend reconcile (peer over WG)
 #   3. remote-identity reconcile → FluxVM ipcache
@@ -12,14 +12,20 @@
 #   5. VpnTab-shaped API list/status smoke
 #
 # Env:
-#   FABRIC_URL=https://127.0.0.1:9095
+#   SENTRA_URL=https://127.0.0.1:9095
 #   FLUXVM_URL=http://127.0.0.1:7788
-#   FABRIC_TOKEN=… | FABRIC_USER/FABRIC_PASSWORD (default admin / Admin@321)
+#   SENTRA_TOKEN=… | SENTRA_USER/SENTRA_PASSWORD (default admin / Admin@321)
 #   MERION_LAB=1          leave lab tunnels/services (default: cleanup)
 #   SKIP_FLUXVM=1       skip Maglev / ipcache checks
 #
 #   ./scripts/test-wireguard-service-fabric.sh
 # Pre-rename names still work: KEEP_<X> is used when MERION_<X> is unset.
+# Legacy FABRIC_* names are still honoured as fallbacks for SENTRA_*.
+[ -n "${SENTRA_PASSWORD:-}" ] || [ -z "${FABRIC_PASSWORD:-}" ] || SENTRA_PASSWORD=$FABRIC_PASSWORD
+[ -n "${SENTRA_TOKEN:-}" ] || [ -z "${FABRIC_TOKEN:-}" ] || SENTRA_TOKEN=$FABRIC_TOKEN
+[ -n "${SENTRA_URL:-}" ] || [ -z "${FABRIC_URL:-}" ] || SENTRA_URL=$FABRIC_URL
+[ -n "${SENTRA_USER:-}" ] || [ -z "${FABRIC_USER:-}" ] || SENTRA_USER=$FABRIC_USER
+
 [ -n "${MERION_LAB+x}" ] || [ -z "${KEEP_LAB:-}" ] || export MERION_LAB="$KEEP_LAB"
 
 set -euo pipefail
@@ -28,10 +34,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 exec </dev/null
 
-FABRIC_URL="${FABRIC_URL:-https://127.0.0.1:9095}"
+SENTRA_URL="${SENTRA_URL:-https://127.0.0.1:9095}"
 FLUXVM_URL="${FLUXVM_URL:-http://127.0.0.1:7788}"
-FABRIC_USER="${FABRIC_USER:-admin}"
-FABRIC_PASSWORD="${FABRIC_PASSWORD:-Admin@321}"
+SENTRA_USER="${SENTRA_USER:-admin}"
+SENTRA_PASSWORD="${SENTRA_PASSWORD:-Admin@321}"
 ROUTE_DOMAIN="${ROUTE_DOMAIN:-lab-wg}"
 VIP="${VIP:-10.96.77.10}"
 SNAT="${SNAT:-10.96.77.1}"
@@ -55,29 +61,29 @@ need python3
 need wg
 
 login() {
-  if [[ -n "${FABRIC_TOKEN:-}" ]]; then
-    printf '%s' "$FABRIC_TOKEN"
+  if [[ -n "${SENTRA_TOKEN:-}" ]]; then
+    printf '%s' "$SENTRA_TOKEN"
     return
   fi
-  curl -sk -X POST "$FABRIC_URL/api/auth/login" \
+  curl -sk -X POST "$SENTRA_URL/api/auth/login" \
     -H "Content-Type: application/json" \
-    -d "{\"username\":\"$FABRIC_USER\",\"password\":\"$FABRIC_PASSWORD\"}" \
+    -d "{\"username\":\"$SENTRA_USER\",\"password\":\"$SENTRA_PASSWORD\"}" \
     | python3 -c 'import sys,json; print(json.load(sys.stdin)["token"])'
 }
 
 TOKEN="$(login)"
-[[ -n "$TOKEN" ]] || fail "fabric login failed"
+[[ -n "$TOKEN" ]] || fail "sentra login failed"
 AUTH=("Authorization: Bearer $TOKEN")
 CT="Content-Type: application/json"
 
 api() {
   local method="$1" path="$2"
   shift 2
-  curl -sk -X "$method" -H "${AUTH[0]}" -H "$CT" "$@" "${FABRIC_URL}${path}"
+  curl -sk -X "$method" -H "${AUTH[0]}" -H "$CT" "$@" "${SENTRA_URL}${path}"
 }
 
 echo "########## WireGuard + Service Fabric underlay ##########"
-echo "  FABRIC_URL=$FABRIC_URL FLUXVM_URL=$FLUXVM_URL"
+echo "  SENTRA_URL=$SENTRA_URL FLUXVM_URL=$FLUXVM_URL"
 
 # Delete prior lab tunnels
 python3 - <<PY
@@ -85,7 +91,7 @@ import json, os, urllib.request, ssl
 ctx = ssl._create_unverified_context()
 token = os.environ.get("TOKEN") or """$TOKEN"""
 req = urllib.request.Request(
-    "$FABRIC_URL/api/vpn-tunnels",
+    "$SENTRA_URL/api/vpn-tunnels",
     headers={"Authorization": f"Bearer {token}"},
 )
 with urllib.request.urlopen(req, context=ctx) as r:
@@ -95,7 +101,7 @@ for t in tunnels:
     iface = t.get("interface_name", "")
     if name.startswith("lab-") or iface in ("$IF_A", "$IF_B"):
         d = urllib.request.Request(
-            f"$FABRIC_URL/api/vpn-tunnels/{t['id']}",
+            f"$SENTRA_URL/api/vpn-tunnels/{t['id']}",
             method="DELETE",
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -305,7 +311,7 @@ import json, urllib.request, ssl
 ctx = ssl._create_unverified_context()
 token = """$TOKEN"""
 req = urllib.request.Request(
-    "$FABRIC_URL/api/vpn-tunnels",
+    "$SENTRA_URL/api/vpn-tunnels",
     headers={"Authorization": f"Bearer {token}"},
 )
 with urllib.request.urlopen(req, context=ctx) as r:
@@ -313,7 +319,7 @@ with urllib.request.urlopen(req, context=ctx) as r:
 for t in tunnels:
     if t.get("name", "").startswith("lab-"):
         d = urllib.request.Request(
-            f"$FABRIC_URL/api/vpn-tunnels/{t['id']}",
+            f"$SENTRA_URL/api/vpn-tunnels/{t['id']}",
             method="DELETE",
             headers={"Authorization": f"Bearer {token}"},
         )

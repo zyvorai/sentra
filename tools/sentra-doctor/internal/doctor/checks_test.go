@@ -27,7 +27,7 @@ func TestSummarize(t *testing.T) {
 	}
 }
 
-func TestFabricHealthPass(t *testing.T) {
+func TestSentraHealthPass(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/health" {
 			t.Fatalf("unexpected path: %s", r.URL.Path)
@@ -37,26 +37,26 @@ func TestFabricHealthPass(t *testing.T) {
 	defer ts.Close()
 
 	cfg := DefaultConfig()
-	cfg.FabricURL = ts.URL + "/health"
+	cfg.SentraURL = ts.URL + "/health"
 	cfg.HTTPTimeout = time.Second
-	result := checkFabricHealth(context.Background(), cfg)
+	result := checkSentraHealth(context.Background(), cfg)
 	if result.Status != StatusPass {
 		t.Fatalf("expected pass, got %+v", result)
 	}
 }
 
-func TestFabricHealthStrictFailure(t *testing.T) {
+func TestSentraHealthStrictFailure(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.FabricURL = "http://127.0.0.1:1/health"
+	cfg.SentraURL = "http://127.0.0.1:1/health"
 	cfg.HTTPTimeout = 50 * time.Millisecond
 	cfg.StrictServices = true
-	result := checkFabricHealth(context.Background(), cfg)
+	result := checkSentraHealth(context.Background(), cfg)
 	if result.Status != StatusFail {
 		t.Fatalf("expected fail, got %+v", result)
 	}
 }
 
-func TestFabricReadyzPass(t *testing.T) {
+func TestSentraReadyzPass(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/readyz" {
 			t.Fatalf("unexpected path: %s", r.URL.Path)
@@ -67,9 +67,9 @@ func TestFabricReadyzPass(t *testing.T) {
 	defer ts.Close()
 
 	cfg := DefaultConfig()
-	cfg.FabricReadyURL = ts.URL + "/readyz"
+	cfg.SentraReadyURL = ts.URL + "/readyz"
 	cfg.HTTPTimeout = time.Second
-	result := checkFabricReadyz(context.Background(), cfg)
+	result := checkSentraReadyz(context.Background(), cfg)
 	if result.Status != StatusPass {
 		t.Fatalf("expected pass, got %+v", result)
 	}

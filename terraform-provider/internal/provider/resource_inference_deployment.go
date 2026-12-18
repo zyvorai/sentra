@@ -41,7 +41,7 @@ func (r *inferenceDeploymentResource) Metadata(_ context.Context, req resource.M
 
 func (r *inferenceDeploymentResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Fabric AI InferenceDeployment (model + profile × replicas).",
+		Description: "Sentra AI InferenceDeployment (model + profile × replicas).",
 		Attributes: map[string]schema.Attribute{
 			"name": schema.StringAttribute{
 				Required: true,

@@ -2,7 +2,7 @@
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-# Live-lab Fabric ↔ FluxVM catch-up verification (real FluxVM / KVM host).
+# Live-lab Sentra ↔ FluxVM catch-up verification (real FluxVM / KVM host).
 # For CI / stubbed FluxVM use scripts/ci-feat-catchup-stub.sh (sourced by tests/e2e-api-test.sh).
 # Run on the deploy host: PASS=… bash scripts/feat-catchup-verify.sh
 set -euo pipefail
@@ -39,7 +39,7 @@ code_body() {
 }
 
 echo "════════════════════════════════════════════════════════"
-echo " Fabric ↔ FluxVM feature verification"
+echo " Sentra ↔ FluxVM feature verification"
 echo " BASE=$BASE  FLUX=$FLUX"
 echo "════════════════════════════════════════════════════════"
 
@@ -85,7 +85,7 @@ MIG_N=$(echo "$BODY" | json_field 'len(d.get("migration",[]))')
 
 code_body GET "$BASE/api/capabilities" "${AUTH[@]}"
 DP_PHASE=$(echo "$BODY" | json_field 'd.get("vm_dataplane",{}).get("phase","")')
-[[ "$DP_PHASE" == "live" ]] && pass "fabric_capabilities" "vm_dataplane=$DP_PHASE" || fail "fabric_capabilities" "$BODY"
+[[ "$DP_PHASE" == "live" ]] && pass "sentra_capabilities" "vm_dataplane=$DP_PHASE" || fail "sentra_capabilities" "$BODY"
 
 # ── 2. Pick / create test VM ─────────────────────────────────
 echo; echo "▸ 2. Test VM selection"
@@ -291,18 +291,18 @@ if [[ -n "$VM" ]]; then
   fi
 fi
 
-# Fabric prepare-receiver without disk should 400/502 not 404 route
+# Sentra prepare-receiver without disk should 400/502 not 404 route
 code_body POST "$BASE/api/vms/${VM:-x}/migration/native/prepare-receiver" "${AUTH[@]}" \
   -d '{"disk_path":"","listen_host":"127.0.0.1"}'
 if [[ "$CODE" == "400" || "$CODE" == "502" || "$CODE" == "404" ]]; then
   # 404 might be VM not found which still means route exists if error mentions VM
   if echo "$BODY" | grep -qi 'disk_path\|listen_host\|required\|FluxVM\|receiver\|not found'; then
-    pass "fabric_prepare_receiver_route" "code=$CODE $(echo "$BODY"|head -c 120)"
+    pass "sentra_prepare_receiver_route" "code=$CODE $(echo "$BODY"|head -c 120)"
   else
-    fail "fabric_prepare_receiver_route" "unexpected 404 page? $BODY"
+    fail "sentra_prepare_receiver_route" "unexpected 404 page? $BODY"
   fi
 else
-  pass "fabric_prepare_receiver_route" "code=$CODE"
+  pass "sentra_prepare_receiver_route" "code=$CODE"
 fi
 
 # Shared-disk prepare → get → abort (single-host; no live cutover)
@@ -349,18 +349,18 @@ if [[ -x "$(command -v qemu-img)" && -f "$RECV_IMG" ]]; then
           && pass "migration_receiver_abort" "code=$CODE" \
           || fail "migration_receiver_abort" "code=$CODE $BODY"
 
-        # Fabric proxy: prepare-receiver → abort (same shared disk)
+        # Sentra proxy: prepare-receiver → abort (same shared disk)
         code_body POST "$BASE/api/vms/$RECV_NAME/migration/native/prepare-receiver" "${AUTH[@]}" \
           -d "{\"disk_path\":\"$RECV_DISK\",\"listen_host\":\"127.0.0.1\",\"receiver_ttl_seconds\":90}"
         FAB_RID=$(echo "$BODY" | json_field 'd.get("receiver_id","")')
         if [[ "$CODE" == "200" && -n "$FAB_RID" ]]; then
-          pass "fabric_prepare_receiver" "receiver_id=$FAB_RID $(echo "$BODY"|head -c 80)"
+          pass "sentra_prepare_receiver" "receiver_id=$FAB_RID $(echo "$BODY"|head -c 80)"
           code_body DELETE "$BASE/api/migration/receivers/$FAB_RID" "${AUTH[@]}"
           [[ "$CODE" == "204" || "$CODE" == "200" ]] \
-            && pass "fabric_abort_receiver" "code=$CODE" \
-            || fail "fabric_abort_receiver" "code=$CODE $BODY"
+            && pass "sentra_abort_receiver" "code=$CODE" \
+            || fail "sentra_abort_receiver" "code=$CODE $BODY"
         else
-          fail "fabric_prepare_receiver" "code=$CODE $BODY"
+          fail "sentra_prepare_receiver" "code=$CODE $BODY"
         fi
       else
         fail "migration_receiver_create" "code=$CODE $BODY"

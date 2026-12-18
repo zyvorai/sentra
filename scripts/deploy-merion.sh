@@ -2,7 +2,7 @@
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # ============================================================================
-# deploy-keep — Fabric + the Keep runtime on a host that already runs FluxVM
+# deploy-keep — Sentra + the Keep runtime on a host that already runs FluxVM
 # ============================================================================
 #   ./scripts/deploy keep sus@host
 #   ./scripts/deploy keep sus@host --dev        # no Keep mode: unsigned packs allowed
@@ -11,10 +11,10 @@
 #
 # What it does, in order:
 #   1. makes (or reuses) a Keep signer seed on THIS machine, never sent to the host
-#   2. deploys fabricd + the web console (scripts/deploy-remote.sh --quick)
+#   2. deploys sentrad + the web console (scripts/deploy-remote.sh --quick)
 #   3. on the host: builds agent-runtime, installs its systemd unit, writes its env
 #      file (API token generated there, your signer's PUBLIC key registered), points
-#      fabricd at it, restarts both
+#      sentrad at it, restarts both
 #   4. runs the CSV cleanup once as a smoke test (the PDF demos also need pdftotext in the template)
 #
 # It does not install FluxVM or bake VM templates (bake the cell template on the host with
@@ -35,7 +35,7 @@ REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 TARGET=""
 DEV=0
 DRY=0
-SKIP_FABRIC=0
+SKIP_SENTRA=0
 SEED_FILE="${MERION_SEED_FILE:-$HOME/.config/zyvor/keep-signer.seed}"
 
 usage() {
@@ -48,7 +48,7 @@ while [[ $# -gt 0 ]]; do
     -h|--help) usage 0 ;;
     --dev) DEV=1 ;;
     --dry-run) DRY=1 ;;
-    --skip-fabric) SKIP_FABRIC=1 ;;
+    --skip-sentra|--skip-fabric) SKIP_SENTRA=1 ;;
     --seed-file) SEED_FILE="${2:?--seed-file needs a path}"; shift ;;
     -*) echo "unknown option: $1" >&2; usage 64 ;;
     *)
@@ -60,7 +60,7 @@ while [[ $# -gt 0 ]]; do
 done
 [[ "$TARGET" == *@* || "$TARGET" == local ]] || { echo "usage: deploy keep USER@HOST|local [--dev] [--dry-run]" >&2; exit 64; }
 if [[ "$TARGET" == local ]]; then
-  SKIP_FABRIC=1                         # `local` installs the Keep runtime only; fabricd and the console are a separate deploy
+  SKIP_SENTRA=1                         # `local` installs the Keep runtime only; sentrad and the console are a separate deploy
   REMOTE_USER="$(id -un)"
 else
   REMOTE_USER="${TARGET%@*}"
@@ -100,21 +100,21 @@ fi
 
 if [[ "$DRY" == "1" ]]; then
   step "Plan (dry run, nothing changed)"
-  [[ "$SKIP_FABRIC" == "1" ]] || say "  1. ./scripts/deploy-remote.sh $TARGET --quick   (fabricd + console + sources)"
+  [[ "$SKIP_SENTRA" == "1" ]] || say "  1. ./scripts/deploy-remote.sh $TARGET --quick   (sentrad + console + sources)"
   say "  2. on the host: check FluxVM at 127.0.0.1:7788, build agent-runtime, install the systemd unit"
   if [[ "$DEV" == "1" ]]; then
     say "  3. write /etc/sentrad/sentra-agent.env (API token generated on the host; dev mode, no signer)"
   else
     say "  3. write /etc/sentrad/sentra-agent.env (API token generated on the host; Keep mode, trusted signer $PUBKEY)"
   fi
-  say "  4. add [agent_runtime] to sentrad.toml if fabricd is installed; restart the runtime (and fabricd if present)"
+  say "  4. add [agent_runtime] to sentrad.toml if sentrad is installed; restart the runtime (and sentrad if present)"
   say "  5. smoke test: merion-demo.sh csv-clean on the host"
   exit 0
 fi
 
-# ── 2. Fabric + console ─────────────────────────────────────────────────────
-if [[ "$SKIP_FABRIC" != "1" ]]; then
-  step "Fabric daemon and console"
+# ── 2. Sentra + console ─────────────────────────────────────────────────────
+if [[ "$SKIP_SENTRA" != "1" ]]; then
+  step "Sentra daemon and console"
   "$SCRIPT_DIR/deploy-remote.sh" "$TARGET" --quick
 fi
 
@@ -140,7 +140,7 @@ run_on_host() {
 set +e
 run_on_host <<'REMOTE'
 set -euo pipefail
-# Non-interactive ssh has a minimal PATH; the Fabric deploy adds the same directories.
+# Non-interactive ssh has a minimal PATH; the Sentra deploy adds the same directories.
 export PATH="$HOME/.cargo/bin:/usr/local/cargo/bin:/usr/local/bin:/usr/bin:$PATH"
 SUDO=""; [ "$(id -u)" = 0 ] || SUDO="sudo -n"
 ok()   { printf '  ✓ %s\n' "$*"; }
@@ -151,8 +151,8 @@ curl -fsS -m 5 http://127.0.0.1:7788/readyz >/dev/null 2>&1 \
   || die "FluxVM is not answering on 127.0.0.1:7788. Install and start FluxVM first: https://github.com/zyvorai/fluxvm" 2
 ok "FluxVM is ready"
 
-[ -d "$DIR/agent-runtime" ] || die "sources not found at $DIR (the Fabric deploy step must run first)"
-command -v cargo >/dev/null || die "cargo (Rust) is not installed for $(id -un); the Fabric deploy needs it too"
+[ -d "$DIR/agent-runtime" ] || die "sources not found at $DIR (the Sentra deploy step must run first)"
+command -v cargo >/dev/null || die "cargo (Rust) is not installed for $(id -un); the Sentra deploy needs it too"
 ( cd "$DIR/agent-runtime" && cargo build --release 2>&1 | tail -3 )
 $SUDO install -m 0755 "$DIR/agent-runtime/target/release/sentra-agent-runtime" /usr/bin/sentra-agent-runtime
 $SUDO install -m 0644 "$DIR/systemd/sentra-agent-runtime.service" /etc/systemd/system/sentra-agent-runtime.service
@@ -196,7 +196,7 @@ else
   ok "set ZYVOR_AGENT_EGRESS_ADVERTISE_HOST=$ZYVOR_AGENT_EGRESS_ADVERTISE_HOST"
 fi
 
-# Point fabricd at the runtime.
+# Point sentrad at the runtime.
 CONF=/etc/sentrad/sentrad.toml
 if $SUDO test -f "$CONF" && ! $SUDO grep -q '^\[agent_runtime\]' "$CONF"; then
   printf '\n[agent_runtime]\nbase_url = "http://127.0.0.1:9096"\n' | $SUDO tee -a "$CONF" >/dev/null
@@ -210,7 +210,7 @@ printf 'SENTRAD_AGENT_RUNTIME_TOKEN=%s\n' "$TOKEN" | $SUDO tee -a "$FENV" >/dev/
 $SUDO systemctl daemon-reload
 $SUDO systemctl enable --now sentra-agent-runtime >/dev/null 2>&1
 $SUDO systemctl restart sentra-agent-runtime
-# fabricd is optional (a Keep-only host has none): restart it only when it is installed
+# sentrad is optional (a Keep-only host has none): restart it only when it is installed
 if systemctl list-unit-files sentrad.service 2>/dev/null | grep -q '^sentrad.service'; then
   $SUDO systemctl restart sentrad
 fi
@@ -247,7 +247,7 @@ set -e
 
 if [[ $rc -ne 0 ]]; then
   step "Stopped (exit $rc)"
-  say "  Fabric is deployed; the Keep runtime step needs attention (see above). Safe to re-run."
+  say "  Sentra is deployed; the Keep runtime step needs attention (see above). Safe to re-run."
   exit $rc
 fi
 

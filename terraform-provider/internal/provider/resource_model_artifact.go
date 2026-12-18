@@ -40,7 +40,7 @@ func (r *modelArtifactResource) Metadata(_ context.Context, req resource.Metadat
 
 func (r *modelArtifactResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Registers a Fabric AI ModelArtifact (hf:// or local path).",
+		Description: "Registers a Sentra AI ModelArtifact (hf:// or local path).",
 		Attributes: map[string]schema.Attribute{
 			"name": schema.StringAttribute{
 				Required: true,

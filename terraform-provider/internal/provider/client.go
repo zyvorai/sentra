@@ -74,7 +74,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 	return json.Unmarshal(data, out)
 }
 
-// APIError is an HTTP failure from fabricd. Status 404 means the object is gone.
+// APIError is an HTTP failure from sentrad. Status 404 means the object is gone.
 type APIError struct {
 	Status int
 	Method string

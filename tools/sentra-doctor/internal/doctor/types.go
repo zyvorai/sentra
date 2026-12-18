@@ -47,8 +47,8 @@ type Report struct {
 
 // Config controls local and service checks.
 type Config struct {
-	FabricURL       string
-	FabricReadyURL  string
+	SentraURL       string
+	SentraReadyURL  string
 	FluxVMAddress   string
 	FluxVMReadyURL  string
 	DataDir         string
@@ -59,11 +59,11 @@ type Config struct {
 	SkipServicePing bool
 }
 
-// DefaultConfig matches the current Fabric defaults documented by the project.
+// DefaultConfig matches the current Sentra defaults documented by the project.
 func DefaultConfig() Config {
 	return Config{
-		FabricURL:      "http://127.0.0.1:9095/health",
-		FabricReadyURL: "http://127.0.0.1:9095/readyz",
+		SentraURL:      "http://127.0.0.1:9095/health",
+		SentraReadyURL: "http://127.0.0.1:9095/readyz",
 		FluxVMAddress:  "127.0.0.1:7788",
 		FluxVMReadyURL: "http://127.0.0.1:7788/readyz",
 		DataDir:        "/var/lib/sentrad",

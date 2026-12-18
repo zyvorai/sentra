@@ -2,7 +2,7 @@
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-# Run Sentra (fabricd + agent-runtime + the web console) as an ordinary user, with no root and no
+# Run Sentra (sentrad + agent-runtime + the web console) as an ordinary user, with no root and no
 # system service. Everything lives under $SENTRA_HOME (default ~/sentra-run), so removing that
 # directory removes the deployment. Both services listen on loopback only: reach the console with
 #   ssh -L 9195:127.0.0.1:9195 <host>      then open https://127.0.0.1:9195 (self-signed certificate)
@@ -11,7 +11,7 @@
 #   sentra-userland.sh start | stop | restart | status
 #
 # Secrets are generated on first install into $SENTRA_HOME/secrets (mode 600) and never printed.
-# The admin password is read once by fabricd on its first start: `cat $SENTRA_HOME/secrets/admin_password`.
+# The admin password is read once by sentrad on its first start: `cat $SENTRA_HOME/secrets/admin_password`.
 # By default both services point FluxVM at a dead address (127.0.0.1:1) so a test deployment cannot act on a FluxVM
 # that runs on the same host. To attach one, give install these (all optional):
 #   SENTRA_FLUXVM_URL=http://127.0.0.1:7788   sets fluxvm_url in fabricd.toml and ZYVOR_AGENT_FLUXVM_URL in secrets/runtime.env
@@ -27,7 +27,7 @@
 # write, e.g. /var/lib/fluxvm/agent-snapshots; the default $SENTRA_HOME/snap works only for a FluxVM that can write under /home.
 set -euo pipefail
 H="${SENTRA_HOME:-$HOME/sentra-run}"
-FABRICD_PORT="${SENTRA_PORT:-9195}"
+SENTRAD_PORT="${SENTRA_PORT:-9195}"
 RUNTIME_PORT="${SENTRA_RUNTIME_PORT:-9096}"
 EGRESS_PORT="${SENTRA_EGRESS_PORT:-18082}"
 EGRESS_HOST="${SENTRA_EGRESS_HOST:-127.0.0.1}"
@@ -58,9 +58,9 @@ install_cmd() {
   fi
   cat > "$H/fabricd.toml" <<TOML
 [daemon]
-listen = "127.0.0.1:$FABRICD_PORT"
-public_url = "https://127.0.0.1:$FABRICD_PORT"
-cors_origins = ["https://127.0.0.1:$FABRICD_PORT"]
+listen = "127.0.0.1:$SENTRAD_PORT"
+public_url = "https://127.0.0.1:$SENTRAD_PORT"
+cors_origins = ["https://127.0.0.1:$SENTRAD_PORT"]
 
 [tls]
 enabled = true
@@ -138,7 +138,7 @@ status_cmd() {
   for s in runtime fabricd; do
     if running $s; then echo "$s: running (pid $(cat "$H/run/$s.pid"))"; else echo "$s: stopped"; fi
   done
-  curl -sk -o /dev/null -w "console https://127.0.0.1:$FABRICD_PORT -> %{http_code}\n" "https://127.0.0.1:$FABRICD_PORT/" || true
+  curl -sk -o /dev/null -w "console https://127.0.0.1:$SENTRAD_PORT -> %{http_code}\n" "https://127.0.0.1:$SENTRAD_PORT/" || true
 }
 
 case "${1:-}" in

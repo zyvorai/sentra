@@ -6,11 +6,16 @@
 # Env:
 #   BUILD_IMAGES=true  — build images first
 #   IMAGE_TAG=local
-#   FABRIC_ADMIN_PASSWORD / SENTRAD_ADMIN_PASSWORD — explicit password
-#   FABRIC_LAB_DEFAULTS=1 — use Admin@321 for convenient lab deploys
+#   SENTRA_ADMIN_PASSWORD / SENTRAD_ADMIN_PASSWORD — explicit password
+#   SENTRA_LAB_DEFAULTS=1 — use Admin@321 for convenient lab deploys
 #   (otherwise a random password is generated; never silent Admin@321)
 #   FORCE_SECRET=1 — recreate secret from defaults/env
 set -euo pipefail
+
+# Legacy FABRIC_* names are still honoured as fallbacks for SENTRA_*.
+[ -n "${SENTRA_ADMIN_PASSWORD:-}" ] || [ -z "${FABRIC_ADMIN_PASSWORD:-}" ] || SENTRA_ADMIN_PASSWORD=$FABRIC_ADMIN_PASSWORD
+[ -n "${SENTRA_ADMIN_USERNAME:-}" ] || [ -z "${FABRIC_ADMIN_USERNAME:-}" ] || SENTRA_ADMIN_USERNAME=$FABRIC_ADMIN_USERNAME
+[ -n "${SENTRA_LAB_DEFAULTS:-}" ] || [ -z "${FABRIC_LAB_DEFAULTS:-}" ] || SENTRA_LAB_DEFAULTS=$FABRIC_LAB_DEFAULTS
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -26,7 +31,7 @@ kubectl apply -f k8s/base/namespace.yaml
 kubectl apply -f k8s/base/fabricd-configmap.yaml
 
 if [ "${FORCE_SECRET:-}" = "1" ] || ! kubectl get secret sentra-secrets -n "${NAMESPACE}" &>/dev/null; then
-  FABRIC_ADMIN_USERNAME="${FABRIC_ADMIN_USERNAME:-admin}" \
+  SENTRA_ADMIN_USERNAME="${SENTRA_ADMIN_USERNAME:-admin}" \
     ./scripts/k8s-set-admin-secret.sh --apply
 else
   echo "Secret sentra-secrets already exists (set FORCE_SECRET=1 to replace)"
@@ -57,8 +62,8 @@ echo ""
 echo "Status:"
 kubectl get pods,svc,secret -n "${NAMESPACE}"
 echo ""
-if [[ "${FABRIC_LAB_DEFAULTS:-}" == "1" ]] && [[ -z "${FABRIC_ADMIN_PASSWORD:-}" ]] && [[ -z "${SENTRAD_ADMIN_PASSWORD:-}" ]]; then
-  echo "Login: admin / Admin@321  (FABRIC_LAB_DEFAULTS=1 · Secret sentra-secrets)"
+if [[ "${SENTRA_LAB_DEFAULTS:-}" == "1" ]] && [[ -z "${SENTRA_ADMIN_PASSWORD:-}" ]] && [[ -z "${SENTRAD_ADMIN_PASSWORD:-}" ]]; then
+  echo "Login: admin / Admin@321  (SENTRA_LAB_DEFAULTS=1 · Secret sentra-secrets)"
 else
   echo "Login: admin / (from Secret sentra-secrets)"
   echo "Retrieve password:"

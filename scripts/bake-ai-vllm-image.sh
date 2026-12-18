@@ -2,7 +2,7 @@
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 #
-# Bake a vLLM + CUDA golden qcow2 for Fabric AI Workloads.
+# Bake a vLLM + CUDA golden qcow2 for Sentra AI Workloads.
 # Run on a GPU host with virt-customize / virt-install available.
 #
 # Usage:
@@ -49,4 +49,4 @@ sudo virt-customize -a "$DST" \
   }
 
 echo "Golden image ready: $DST"
-echo "Set FLUXVM_AI_IMAGE=$DST on the fabricd host."
+echo "Set FLUXVM_AI_IMAGE=$DST on the sentrad host."

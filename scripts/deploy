@@ -7,7 +7,7 @@
 #   ./scripts/deploy remote sus@212.8.252.194
 #   ./scripts/deploy remote sus 212.8.252.194 --quick
 #   ./scripts/deploy remote --quick              # reuse .deploy-last
-#   ./scripts/deploy merion sus@host           # Fabric + Keep runtime (needs FluxVM on the host)
+#   ./scripts/deploy merion sus@host           # Sentra + Keep runtime (needs FluxVM on the host)
 #   ./scripts/deploy check sus@host
 #   ./scripts/deploy status
 # ============================================================================
@@ -24,7 +24,7 @@ usage() {
 Usage:
   $(basename "$0") remote USER@HOST [flags...]
   $(basename "$0") remote USER HOST [PASSWORD] [flags...]
-  $(basename "$0") keep USER@HOST [--dev] [--dry-run] [--skip-fabric]
+  $(basename "$0") keep USER@HOST [--dev] [--dry-run] [--skip-sentra]
   $(basename "$0") k8s USER@HOST [flags...]
   $(basename "$0") k8s HOST [USER] [--quick|--uninstall]
   $(basename "$0") check [USER@HOST | USER HOST]
@@ -54,7 +54,7 @@ Examples:
   $(basename "$0") remote --quick
   $(basename "$0") check sus@host
 
-State: $(fabric_deploy_state_file "$REPO_DIR")
+State: $(sentra_deploy_state_file "$REPO_DIR")
 See also: docs/KUBERNETES.md
 EOF
 }
@@ -68,7 +68,7 @@ case "$cmd" in
         exit 0
         ;;
     status)
-        if fabric_load_deploy_last "$REPO_DIR"; then
+        if sentra_load_deploy_last "$REPO_DIR"; then
             deploy_ui_banner "📊 Deploy status" "${VERSION:-?} @ ${COMMIT:-?}" "🖥️"
             deploy_ui_kv "🎯" "Host" "${HOST:-?}"
             deploy_ui_kv "👤" "User" "${USER:-root}"

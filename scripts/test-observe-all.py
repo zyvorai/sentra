@@ -65,7 +65,7 @@ class ObserveAll(unittest.TestCase):
 
     def test_timers(self):
         import os
-        env = {**os.environ, "FABRIC_DATAPLANE_TIMER_DIR": "/tmp/zyvor-dataplane-timers-test"}
+        env = {**os.environ, "SENTRA_DATAPLANE_TIMER_DIR": "/tmp/zyvor-dataplane-timers-test"}
         r = subprocess.run(
             ["python3", str(ROOT / "scripts/dataplane-timers.py"), "set", "--vm", "t1", "--ttl", "0"],
             check=True,

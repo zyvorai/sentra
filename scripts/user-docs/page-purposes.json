@@ -28,7 +28,7 @@
   "/autoscale": "Autoscale \u2014 Operations surface.",
   "/snapshots": "Snapshots \u2014 Operations surface.",
   "/backups": "Backups \u2014 Operations surface.",
-  "/container-groups": "Container Groups \u2014 Secure Containers workloads via Fabric.",
+  "/container-groups": "Container Groups \u2014 Secure Containers workloads via Sentra.",
   "/agents": "Agents \u2014 agent-runtime proxy list / deploy.",
   "/sessions": "Sessions \u2014 agent-runtime session control.",
   "/quotas": "Quotas \u2014 Operations surface.",
@@ -85,6 +85,6 @@
   "/zones": "Zones \u2014 Infrastructure surface for placement domains.",
   "/settings": "Settings \u2014 Core product and console preferences.",
   "/vm-pools": "VM Pools \u2014 warm / capacity pools for fast provisioning.",
-  "/playground": "API Playground \u2014 try Fabric APIs interactively.",
+  "/playground": "API Playground \u2014 try Sentra APIs interactively.",
   "/vm-wizard": "VM Wizard \u2014 guided VM creation flow."
 }

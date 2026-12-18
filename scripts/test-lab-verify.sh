@@ -2,20 +2,27 @@
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 #
-# Lab post-deploy verify for Fabric:
+# Lab post-deploy verify for Sentra:
 #   devops contract + live gate + proven-infra + health/readyz + edge e2e.
 #
 # Auth for edge e2e (first match wins):
-#   FABRIC_TOKEN / SENTRA_TOKEN
-#   FABRIC_PASSWORD / SENTRAD_ADMIN_PASSWORD
+#   SENTRA_TOKEN (legacy: FABRIC_TOKEN)
+#   SENTRA_PASSWORD / SENTRAD_ADMIN_PASSWORD
 #   /var/lib/sentrad/.admin_password (if readable)
-#   lab default Admin@321 (when auth.db was seeded with FABRIC_LAB_DEFAULTS)
+#   lab default Admin@321 (when auth.db was seeded with SENTRA_LAB_DEFAULTS)
 #
 #   ./scripts/test-lab-verify.sh
 #   RUN_CARGO=1 ./scripts/test-lab-verify.sh
-#   FABRIC_URL=https://127.0.0.1:9095 FLUXVM_URL=http://127.0.0.1:7788 \
+#   SENTRA_URL=https://127.0.0.1:9095 FLUXVM_URL=http://127.0.0.1:7788 \
 #     ./scripts/test-lab-verify.sh
 set -euo pipefail
+
+# Legacy FABRIC_* names are still honoured as fallbacks for SENTRA_*.
+[ -n "${SENTRA_LAB_DEFAULTS:-}" ] || [ -z "${FABRIC_LAB_DEFAULTS:-}" ] || SENTRA_LAB_DEFAULTS=$FABRIC_LAB_DEFAULTS
+[ -n "${SENTRA_PASSWORD:-}" ] || [ -z "${FABRIC_PASSWORD:-}" ] || SENTRA_PASSWORD=$FABRIC_PASSWORD
+[ -n "${SENTRA_TOKEN:-}" ] || [ -z "${FABRIC_TOKEN:-}" ] || SENTRA_TOKEN=$FABRIC_TOKEN
+[ -n "${SENTRA_URL:-}" ] || [ -z "${FABRIC_URL:-}" ] || SENTRA_URL=$FABRIC_URL
+[ -n "${SENTRA_USER:-}" ] || [ -z "${FABRIC_USER:-}" ] || SENTRA_USER=$FABRIC_USER
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.."
 cd "$ROOT"
@@ -23,14 +30,14 @@ cd "$ROOT"
 # Keep stdin closed so nested tools never consume an outer ssh/heredoc pipe.
 exec </dev/null
 
-FABRIC_URL="${FABRIC_URL:-https://127.0.0.1:9095}"
+SENTRA_URL="${SENTRA_URL:-https://127.0.0.1:9095}"
 FLUXVM_URL="${FLUXVM_URL:-http://127.0.0.1:7788}"
-FABRIC_USER="${FABRIC_USER:-admin}"
-export FABRIC_URL FLUXVM_URL FABRIC_USER
+SENTRA_USER="${SENTRA_USER:-admin}"
+export SENTRA_URL FLUXVM_URL SENTRA_USER
 
 resolve_password() {
-  if [[ -n "${FABRIC_PASSWORD:-}" ]]; then
-    printf '%s' "$FABRIC_PASSWORD"
+  if [[ -n "${SENTRA_PASSWORD:-}" ]]; then
+    printf '%s' "$SENTRA_PASSWORD"
     return
   fi
   if [[ -n "${SENTRAD_ADMIN_PASSWORD:-}" ]]; then
@@ -45,7 +52,7 @@ resolve_password() {
   if [[ -f "$f" ]] && command -v sudo >/dev/null 2>&1; then
     sudo cat "$f" 2>/dev/null | tr -d '\n' && return
   fi
-  # Lab default used when FABRIC_LAB_DEFAULTS=1 seeded auth.db (file may be stale).
+  # Lab default used when SENTRA_LAB_DEFAULTS=1 seeded auth.db (file may be stale).
   printf '%s' 'Admin@321'
 }
 
@@ -54,46 +61,46 @@ chmod +x scripts/test-proven-infra.sh scripts/test-edge-dataplane-e2e.sh \
   scripts/chaos-qualify.sh scripts/devops-gate.sh scripts/test-devops-gate.sh \
   2>/dev/null || true
 
-echo "########## Fabric: devops contract units ##########"
+echo "########## Sentra: devops contract units ##########"
 python3 -m unittest discover -s examples/devops -p 'test_*.py' -v
 
-echo "########## Fabric: devops-gate (offline contract) ##########"
+echo "########## Sentra: devops-gate (offline contract) ##########"
 bash scripts/test-devops-gate.sh
 
-echo "########## Fabric: devops-gate (live) ##########"
+echo "########## Sentra: devops-gate (live) ##########"
 ZYVOR_ALLOW_OFFLINE=0 bash scripts/devops-gate.sh
 
-echo "########## Fabric: proven-infra ##########"
+echo "########## Sentra: proven-infra ##########"
 ./scripts/test-proven-infra.sh
 
-echo "########## Fabric: health / readyz ##########"
-H=$(curl -sk "$FABRIC_URL/health" || true)
-R=$(curl -sk "$FABRIC_URL/readyz" || true)
+echo "########## Sentra: health / readyz ##########"
+H=$(curl -sk "$SENTRA_URL/health" || true)
+R=$(curl -sk "$SENTRA_URL/readyz" || true)
 echo "  health=$H"
 echo "  readyz=$(echo "$R" | head -c 160)"
-[[ "$H" == "OK" || "$H" == *"ok"* ]] || { echo "fabric /health failed" >&2; exit 1; }
-echo "$R" | grep -qiE 'fluxvm|ok|ready' || { echo "fabric /readyz failed" >&2; exit 1; }
-echo "  [PASS] fabric health+readyz"
+[[ "$H" == "OK" || "$H" == *"ok"* ]] || { echo "sentra /health failed" >&2; exit 1; }
+echo "$R" | grep -qiE 'fluxvm|ok|ready' || { echo "sentra /readyz failed" >&2; exit 1; }
+echo "  [PASS] sentra health+readyz"
 
-echo "########## Fabric: edge dataplane e2e ##########"
-if [[ -z "${FABRIC_TOKEN:-${SENTRA_TOKEN:-}}" ]]; then
-  export FABRIC_PASSWORD
-  FABRIC_PASSWORD="$(resolve_password)"
+echo "########## Sentra: edge dataplane e2e ##########"
+if [[ -z "${SENTRA_TOKEN:-}" ]]; then
+  export SENTRA_PASSWORD
+  SENTRA_PASSWORD="$(resolve_password)"
 fi
 # If file password is stale vs auth.db, try lab default on login failure.
 set +e
 ./scripts/test-edge-dataplane-e2e.sh
 EC=$?
 set -e
-if [[ $EC -ne 0 && -z "${FABRIC_TOKEN:-}" ]]; then
+if [[ $EC -ne 0 && -z "${SENTRA_TOKEN:-}" ]]; then
   echo "  retry edge e2e with lab default Admin@321"
-  FABRIC_PASSWORD='Admin@321' ./scripts/test-edge-dataplane-e2e.sh
+  SENTRA_PASSWORD='Admin@321' ./scripts/test-edge-dataplane-e2e.sh
 fi
 
 if [[ "${SKIP_WIREGUARD_SF:-}" != "1" ]]; then
-  echo "########## Fabric: WireGuard + Service Fabric underlay ##########"
+  echo "########## Sentra: WireGuard + Service Fabric underlay ##########"
   chmod +x scripts/test-wireguard-service-fabric.sh 2>/dev/null || true
   ./scripts/test-wireguard-service-fabric.sh
 fi
 
-echo "########## Fabric lab verify: ALL GREEN ##########"
+echo "########## Sentra lab verify: ALL GREEN ##########"

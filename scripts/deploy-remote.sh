@@ -7,6 +7,14 @@
 # Locals only need rsync + ssh (no Rust/Node locally).
 set -euo pipefail
 
+# Legacy FABRIC_* names are still honoured as fallbacks for SENTRA_*.
+[ -n "${SENTRA_ADMIN_PASSWORD:-}" ] || [ -z "${FABRIC_ADMIN_PASSWORD:-}" ] || SENTRA_ADMIN_PASSWORD=$FABRIC_ADMIN_PASSWORD
+[ -n "${SENTRA_COMMIT:-}" ] || [ -z "${FABRIC_COMMIT:-}" ] || SENTRA_COMMIT=$FABRIC_COMMIT
+[ -n "${SENTRA_LAB_DEFAULTS:-}" ] || [ -z "${FABRIC_LAB_DEFAULTS:-}" ] || SENTRA_LAB_DEFAULTS=$FABRIC_LAB_DEFAULTS
+[ -n "${SENTRA_PASS:-}" ] || [ -z "${FABRIC_PASS:-}" ] || SENTRA_PASS=$FABRIC_PASS
+[ -n "${SENTRA_USER:-}" ] || [ -z "${FABRIC_USER:-}" ] || SENTRA_USER=$FABRIC_USER
+[ -n "${SENTRA_VERSION:-}" ] || [ -z "${FABRIC_VERSION:-}" ] || SENTRA_VERSION=$FABRIC_VERSION
+
 declare -a REST=()
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -29,7 +37,7 @@ tip()  { deploy_ui_note "$@"; }
 
 banner_deploy() {
     local host="$1" user="$2" rdir="$3" mode="$4"
-    local ver="${FABRIC_VERSION:-dev}" commit="${FABRIC_COMMIT:-?}"
+    local ver="${SENTRA_VERSION:-dev}" commit="${SENTRA_COMMIT:-?}"
     deploy_ui_banner "Remote deploy → ${user}@${host}" "${ver} · ${commit}"
     deploy_ui_kv "🎯" "SSH target" "${user}@${host}"
     deploy_ui_kv "📁" "Remote tree" "$rdir"
@@ -38,7 +46,7 @@ banner_deploy() {
     deploy_ui_note "Build runs on the server (sources rsync'd — not compiled locally)"
 }
 
-elapsed_fmt() { fabric_elapsed_fmt "$1"; }
+elapsed_fmt() { sentra_elapsed_fmt "$1"; }
 
 DEPLOY_SSH_OPTS=(
     -o StrictHostKeyChecking=accept-new
@@ -88,7 +96,7 @@ Examples:
   deploy-remote.sh check sus@host
 
 Env: DEPLOY_HOST DEPLOY_USER DEPLOY_DIR SSH_PORT SSHPASS HEALTH_URL STRICT SYNC_ONLY
-     FABRIC_ADMIN_PASSWORD SENTRAD_ADMIN_PASSWORD FABRIC_LAB_DEFAULTS FORCE_ADMIN_RESET
+     SENTRA_ADMIN_PASSWORD SENTRAD_ADMIN_PASSWORD SENTRA_LAB_DEFAULTS FORCE_ADMIN_RESET
 
 After each rsync, sudo chown on the deploy tree so interrupted sudo builds cannot
 leave root-owned target/ (cargo EACCES on --quick).
@@ -100,9 +108,9 @@ EOF
 
 [[ "${1:-}" == -h || "${1:-}" == --help ]] && usage
 
-fabric_build_metadata "$REPO"
+sentra_build_metadata "$REPO"
 
-if [[ $# -gt 0 && "${1:-}" == -* ]] && fabric_load_deploy_last "$REPO"; then
+if [[ $# -gt 0 && "${1:-}" == -* ]] && sentra_load_deploy_last "$REPO"; then
     set -- "${USER}@${HOST}" "$@"
     ok "Using .deploy-last → ${USER}@${HOST}"
 fi
@@ -243,7 +251,7 @@ if [[ "$MODE" == check ]]; then
 fi
 
 if [[ $# -eq 0 ]]; then
-    if fabric_load_deploy_last "$REPO"; then
+    if sentra_load_deploy_last "$REPO"; then
         set -- "${USER}@${HOST}"
         ok "Using .deploy-last → ${USER}@${HOST}"
     elif [[ -n "${DEPLOY_HOST:-}" ]]; then
@@ -271,8 +279,8 @@ else
 fi
 
 REMOTE="${USER}@${HOST}"
-SUDO="$(fabric_sudo_prefix_for_user "$USER")"
-REMOTE_DIR="$(fabric_remote_dir_for_user "$USER")"
+SUDO="$(sentra_sudo_prefix_for_user "$USER")"
+REMOTE_DIR="$(sentra_remote_dir_for_user "$USER")"
 
 if [[ -z "$BIND" ]] && [[ "$HOST" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] && [[ "$HOST" != "127.0.0.1" ]]; then
     BIND="0.0.0.0"
@@ -418,7 +426,7 @@ fi
 $cargo_cmd
 " || die "remote compile failed"
     ok "Remote compile finished — run without --remote-build/--remote-check to install"
-    fabric_save_deploy_last "$REPO" "$HOST" "$USER" "remote-${mk_target}"
+    sentra_save_deploy_last "$REPO" "$HOST" "$USER" "remote-${mk_target}"
     hr
     deploy_ui_celebrate "Compile finished in $(elapsed_fmt $((SECONDS - DEPLOY_T0)))"
     tip "Next: ./scripts/deploy remote ${USER}@${HOST} --quick"
@@ -426,7 +434,7 @@ $cargo_cmd
 fi
 
 if [[ "${SYNC_ONLY:-0}" == 1 ]] || $SKIP_INSTALL; then
-    fabric_save_deploy_last "$REPO" "$HOST" "$USER" "sync-only"
+    sentra_save_deploy_last "$REPO" "$HOST" "$USER" "sync-only"
     hr
     deploy_ui_celebrate "Sync finished in $(elapsed_fmt $((SECONDS - DEPLOY_T0)))"
     tip "Sources live on the server under ${REMOTE_DIR} — run full deploy when ready."
@@ -485,7 +493,7 @@ echo 'System deps installed'
     ok "System dependencies installed"
     install_step=$((install_step + 1))
     if $DEPS_ONLY; then
-        fabric_save_deploy_last "$REPO" "$HOST" "$USER" "deps-only"
+        sentra_save_deploy_last "$REPO" "$HOST" "$USER" "deps-only"
         deploy_ui_celebrate "Deps installed in $(elapsed_fmt $((SECONDS - DEPLOY_T0)))"
         exit 0
     fi
@@ -529,13 +537,13 @@ if $AUTH_DB_EXISTS && [ "${FORCE_ADMIN_RESET:-0}" != 1 ]; then
     ADMIN_APPLIES=false
 fi
 
-# Password: explicit env > FABRIC_LAB_DEFAULTS=1 (Admin@321) > random (never silent Admin@321)
+# Password: explicit env > SENTRA_LAB_DEFAULTS=1 (Admin@321) > random (never silent Admin@321)
 GENERATED_ADMIN_PASS=false
-if [[ -n "${FABRIC_ADMIN_PASSWORD:-}" ]]; then
-    ADMIN_PASS="${FABRIC_ADMIN_PASSWORD}"
+if [[ -n "${SENTRA_ADMIN_PASSWORD:-}" ]]; then
+    ADMIN_PASS="${SENTRA_ADMIN_PASSWORD}"
 elif [[ -n "${SENTRAD_ADMIN_PASSWORD:-}" ]]; then
     ADMIN_PASS="${SENTRAD_ADMIN_PASSWORD}"
-elif [[ "${FABRIC_LAB_DEFAULTS:-}" == "1" ]]; then
+elif [[ "${SENTRA_LAB_DEFAULTS:-}" == "1" ]]; then
     ADMIN_PASS='Admin@321'
 else
     if command -v openssl >/dev/null 2>&1; then
@@ -543,7 +551,7 @@ else
     elif command -v python3 >/dev/null 2>&1; then
         ADMIN_PASS="$(python3 -c 'import secrets; print(secrets.token_urlsafe(18)[:24])')"
     else
-        die "need openssl or python3 to generate admin password (or set FABRIC_ADMIN_PASSWORD / FABRIC_LAB_DEFAULTS=1)"
+        die "need openssl or python3 to generate admin password (or set SENTRA_ADMIN_PASSWORD / SENTRA_LAB_DEFAULTS=1)"
     fi
     GENERATED_ADMIN_PASS=true
 fi
@@ -584,7 +592,7 @@ if [ ! -f /etc/sentrad/sentrad.toml ] && [ -f configs/sentrad.toml ]; then
 fi
 
 # Admin password (resolved on deploy host; never silent Admin@321).
-# FABRIC_ADMIN_PASSWORD / SENTRAD_ADMIN_PASSWORD, or FABRIC_LAB_DEFAULTS=1 → Admin@321.
+# SENTRA_ADMIN_PASSWORD / SENTRAD_ADMIN_PASSWORD, or SENTRA_LAB_DEFAULTS=1 → Admin@321.
 # FORCE_ADMIN_RESET=1 wipes auth.db and reseeds -- note this deletes ALL
 # accounts (auth.db is a single `users` table), not just admin.
 ADMIN_PASS='${ADMIN_PASS}'
@@ -730,7 +738,7 @@ fi
 ELAPSED=$((SECONDS - DEPLOY_T0))
 MODE_SAVE=full
 $QUICK && MODE_SAVE=quick
-fabric_save_deploy_last "$REPO" "$HOST" "$USER" "$MODE_SAVE"
+sentra_save_deploy_last "$REPO" "$HOST" "$USER" "$MODE_SAVE"
 
 deploy_ui_highlight "📋 Post-deploy checklist"
 deploy_ui_checklist "sentrad" "$(ssh_r_bash "$REMOTE" 'systemctl is-active sentrad 2>/dev/null || echo unknown' | tr -d '\r')"
@@ -738,13 +746,13 @@ deploy_ui_checklist "health" "$(curl -skf --connect-timeout 5 "https://${HOST}:$
 deploy_ui_checklist "admin login" "$([ "${ADMIN_APPLIES:-true}" = true ] && echo ok || echo warn)"
 
 deploy_ui_celebrate "Ship it!"
-fabric_print_success "$HOST" "$ELAPSED" "$USER"
+sentra_print_success "$HOST" "$ELAPSED" "$USER"
 deploy_ui_kv "🔗" "SSH" "ssh ${USER}@${HOST}"
 if [[ "${ADMIN_APPLIES:-true}" != true ]]; then
     warn "auth.db already existed on this host — admin credentials were NOT changed by this deploy"
     tip "Live login is whatever was last seeded here. To set a new password now: rerun with FORCE_ADMIN_RESET=1 (wipes auth.db — deletes ALL accounts, not just admin)"
-elif [[ "${FABRIC_LAB_DEFAULTS:-}" == "1" ]] && [[ -z "${FABRIC_ADMIN_PASSWORD:-}" ]] && [[ -z "${SENTRAD_ADMIN_PASSWORD:-}" ]]; then
-    deploy_ui_kv "🔑" "Login" "admin / Admin@321  (FABRIC_LAB_DEFAULTS=1 · reset: FORCE_ADMIN_RESET=1)"
+elif [[ "${SENTRA_LAB_DEFAULTS:-}" == "1" ]] && [[ -z "${SENTRA_ADMIN_PASSWORD:-}" ]] && [[ -z "${SENTRAD_ADMIN_PASSWORD:-}" ]]; then
+    deploy_ui_kv "🔑" "Login" "admin / Admin@321  (SENTRA_LAB_DEFAULTS=1 · reset: FORCE_ADMIN_RESET=1)"
 elif $GENERATED_ADMIN_PASS; then
     deploy_ui_kv "🔑" "Login" "admin / (generated · sudo cat /var/lib/sentrad/.admin_password)"
 else
@@ -766,15 +774,15 @@ if $VERIFY_APIS; then
     deploy_ui_highlight "🔍 UX API audit"
     ADMIN_PW="$(ssh_r_bash "$REMOTE" "sudo cat /var/lib/sentrad/.admin_password 2>/dev/null | tr -d '\r'" || true)"
     if [[ -z "$ADMIN_PW" ]]; then
-        if [[ -n "${FABRIC_ADMIN_PASSWORD:-}" ]]; then
-            ADMIN_PW="${FABRIC_ADMIN_PASSWORD}"
+        if [[ -n "${SENTRA_ADMIN_PASSWORD:-}" ]]; then
+            ADMIN_PW="${SENTRA_ADMIN_PASSWORD}"
         elif [[ -n "${SENTRAD_ADMIN_PASSWORD:-}" ]]; then
             ADMIN_PW="${SENTRAD_ADMIN_PASSWORD}"
-        elif [[ "${FABRIC_LAB_DEFAULTS:-}" == "1" ]]; then
+        elif [[ "${SENTRA_LAB_DEFAULTS:-}" == "1" ]]; then
             ADMIN_PW='Admin@321'
         fi
     fi
-    if [[ -n "$ADMIN_PW" ]] && FABRIC_USER=admin FABRIC_PASS="$ADMIN_PW" "$REPO/scripts/audit-ux-apis.sh" "https://${HOST}:${API_PORT}"; then
+    if [[ -n "$ADMIN_PW" ]] && SENTRA_USER=admin SENTRA_PASS="$ADMIN_PW" "$REPO/scripts/audit-ux-apis.sh" "https://${HOST}:${API_PORT}"; then
         deploy_ui_celebrate "API audit passed"
     else
         warn "API audit failed (deploy itself succeeded)"

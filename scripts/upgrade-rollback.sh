@@ -4,6 +4,9 @@
 # N→N+1 snapshot / verify / rollback for sentrad state + config.
 set -euo pipefail
 
+# Legacy FABRIC_* names are still honoured as fallbacks for SENTRA_*.
+[ -n "${SENTRA_URL:-}" ] || [ -z "${FABRIC_URL:-}" ] || SENTRA_URL=$FABRIC_URL
+
 usage() {
   cat <<'EOF'
 Usage:
@@ -27,7 +30,7 @@ TAG=""
 STATE_DIR="${ZYVOR_STATE_DIR:-/var/lib/sentrad}"
 CONFIG_DIR="${ZYVOR_CONFIG_DIR:-/etc/sentrad}"
 BACKUP_ROOT="${ZYVOR_UPGRADE_BACKUP_ROOT:-/var/lib/sentrad/upgrade-snapshots}"
-BASE_URL="${FABRIC_URL:-http://127.0.0.1:9095}"
+BASE_URL="${SENTRA_URL:-http://127.0.0.1:9095}"
 TIMEOUT="${ZYVOR_VERIFY_TIMEOUT:-2}"
 
 while [[ $# -gt 0 ]]; do
@@ -85,7 +88,7 @@ do_snapshot() {
     echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "state_dir=$STATE_DIR"
     echo "config_dir=$CONFIG_DIR"
-    echo "fabric_version=${SENTRA_VERSION:-unknown}"
+    echo "sentra_version=${SENTRA_VERSION:-unknown}"
     echo "fluxvm_version=${FLUXVM_VERSION:-unknown}"
   } >"$dest/MANIFEST"
   echo "snapshot written: $dest"
@@ -119,16 +122,16 @@ do_list() {
 
 do_verify() {
   local health ready
-  health="$(curl -sS -m "$TIMEOUT" -o /tmp/fabric-verify-health.$$ -w '%{http_code}' "$BASE_URL/health" || true)"
-  ready="$(curl -sS -m "$TIMEOUT" -o /tmp/fabric-verify-ready.$$ -w '%{http_code}' "$BASE_URL/readyz" || true)"
+  health="$(curl -sS -m "$TIMEOUT" -o /tmp/sentra-verify-health.$$ -w '%{http_code}' "$BASE_URL/health" || true)"
+  ready="$(curl -sS -m "$TIMEOUT" -o /tmp/sentra-verify-ready.$$ -w '%{http_code}' "$BASE_URL/readyz" || true)"
   echo "health_http=$health"
   echo "readyz_http=$ready"
   if [[ "$health" != "200" ]]; then
     echo "verify failed: /health" >&2
-    rm -f /tmp/fabric-verify-health.$$ /tmp/fabric-verify-ready.$$
+    rm -f /tmp/sentra-verify-health.$$ /tmp/sentra-verify-ready.$$
     return 1
   fi
-  rm -f /tmp/fabric-verify-health.$$ /tmp/fabric-verify-ready.$$
+  rm -f /tmp/sentra-verify-health.$$ /tmp/sentra-verify-ready.$$
   echo "verify ok"
 }
 

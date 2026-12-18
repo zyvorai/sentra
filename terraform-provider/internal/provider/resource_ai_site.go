@@ -37,7 +37,7 @@ func (r *aiSiteResource) Metadata(_ context.Context, req resource.MetadataReques
 
 func (r *aiSiteResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Fabric AI site record used for residency and failover.",
+		Description: "Sentra AI site record used for residency and failover.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Required: true,

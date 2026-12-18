@@ -2,7 +2,7 @@
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # ============================================================================
-# deploy-k8s-all-remote.sh — Fabric K8s deploy to a remote host (Ragnarok-style)
+# deploy-k8s-all-remote.sh — Sentra K8s deploy to a remote host (Ragnarok-style)
 # ============================================================================
 # Flow:
 #   1. Rsync repo to remote checkout
@@ -18,12 +18,20 @@
 #
 # Env:
 #   DEPLOY_HOST, DEPLOY_USER, DEPLOY_PASS / SSHPASS, DEPLOY_DIR
-#   IMAGE_TAG=local  FABRIC_ADMIN_PASSWORD  FABRIC_SKIP_FLUXVM=1
-#   FABRIC_LAB_DEFAULTS=1 — use Admin@321 for convenient lab deploys
+#   IMAGE_TAG=local  SENTRA_ADMIN_PASSWORD  SENTRA_SKIP_FLUXVM=1
+#   SENTRA_LAB_DEFAULTS=1 — use Admin@321 for convenient lab deploys
 #   (otherwise generate random password; never silent Admin@321)
 #   FLUXVM_DIR / GUESTKIT_DIR — local paths to rsync for fluxvm image build
 # ============================================================================
 set -euo pipefail
+
+# Legacy FABRIC_* names are still honoured as fallbacks for SENTRA_*.
+[ -n "${SENTRA_ADMIN_PASSWORD:-}" ] || [ -z "${FABRIC_ADMIN_PASSWORD:-}" ] || SENTRA_ADMIN_PASSWORD=$FABRIC_ADMIN_PASSWORD
+[ -n "${SENTRA_ADMIN_USERNAME:-}" ] || [ -z "${FABRIC_ADMIN_USERNAME:-}" ] || SENTRA_ADMIN_USERNAME=$FABRIC_ADMIN_USERNAME
+[ -n "${SENTRA_COMMIT:-}" ] || [ -z "${FABRIC_COMMIT:-}" ] || SENTRA_COMMIT=$FABRIC_COMMIT
+[ -n "${SENTRA_LAB_DEFAULTS:-}" ] || [ -z "${FABRIC_LAB_DEFAULTS:-}" ] || SENTRA_LAB_DEFAULTS=$FABRIC_LAB_DEFAULTS
+[ -n "${SENTRA_SKIP_FLUXVM:-}" ] || [ -z "${FABRIC_SKIP_FLUXVM:-}" ] || SENTRA_SKIP_FLUXVM=$FABRIC_SKIP_FLUXVM
+[ -n "${SENTRA_VERSION:-}" ] || [ -z "${FABRIC_VERSION:-}" ] || SENTRA_VERSION=$FABRIC_VERSION
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -34,7 +42,7 @@ SSH_PORT="${SSH_PORT:-22}"
 IMAGE_TAG="${IMAGE_TAG:-local}"
 NAMESPACE="sentra"
 NODE_PORT="${NODE_PORT:-30095}"
-FABRIC_IMAGE="sentrad:${IMAGE_TAG}"
+SENTRA_IMAGE="sentrad:${IMAGE_TAG}"
 FLUXVM_IMAGE="sentra-fluxvm:${IMAGE_TAG}"
 
 QUICK=false
@@ -84,7 +92,7 @@ if [[ -z "${HOST}" ]]; then
 fi
 
 REMOTE="${USER}@${HOST}"
-REMOTE_DIR="$(fabric_remote_dir_for_user "$USER")"
+REMOTE_DIR="$(sentra_remote_dir_for_user "$USER")"
 # Prefer a dedicated K8s checkout under .deployment when DEPLOY_DIR unset
 if [[ -z "${DEPLOY_DIR:-}" && -z "${REMOTE_DIR_OVERRIDE:-}" ]]; then
   if [[ "$USER" == "root" ]]; then
@@ -93,7 +101,7 @@ if [[ -z "${DEPLOY_DIR:-}" && -z "${REMOTE_DIR_OVERRIDE:-}" ]]; then
     REMOTE_DIR="/home/${USER}/.deployment/sentra"
   fi
 fi
-SUDO="$(fabric_sudo_prefix_for_user "$USER")"
+SUDO="$(sentra_sudo_prefix_for_user "$USER")"
 
 SSH_OPTS=(
   -o StrictHostKeyChecking=accept-new
@@ -162,28 +170,28 @@ gen_random_password() {
     python3 -c 'import secrets; print(secrets.token_urlsafe(18)[:24])'
     return 0
   fi
-  echo "error: need openssl or python3 to generate admin password (or set FABRIC_ADMIN_PASSWORD / FABRIC_LAB_DEFAULTS=1)" >&2
+  echo "error: need openssl or python3 to generate admin password (or set SENTRA_ADMIN_PASSWORD / SENTRA_LAB_DEFAULTS=1)" >&2
   exit 1
 }
 
 GENERATED_ADMIN_PASS=false
-if [[ -n "${FABRIC_ADMIN_PASSWORD:-}" ]]; then
-  ADMIN_PASS="${FABRIC_ADMIN_PASSWORD}"
+if [[ -n "${SENTRA_ADMIN_PASSWORD:-}" ]]; then
+  ADMIN_PASS="${SENTRA_ADMIN_PASSWORD}"
 elif [[ -n "${SENTRAD_ADMIN_PASSWORD:-}" ]]; then
   ADMIN_PASS="${SENTRAD_ADMIN_PASSWORD}"
-elif [[ "${FABRIC_LAB_DEFAULTS:-}" == "1" ]]; then
+elif [[ "${SENTRA_LAB_DEFAULTS:-}" == "1" ]]; then
   ADMIN_PASS='Admin@321'
 else
   ADMIN_PASS="$(gen_random_password)"
   GENERATED_ADMIN_PASS=true
 fi
-ADMIN_USER="${FABRIC_ADMIN_USERNAME:-admin}"
+ADMIN_USER="${SENTRA_ADMIN_USERNAME:-admin}"
 
-fabric_build_metadata "$REPO_DIR"
+sentra_build_metadata "$REPO_DIR"
 
 if $UNINSTALL; then
   PHASE_TOTAL=1
-  start_phase "Uninstall Fabric K8s namespace + checkout"
+  start_phase "Uninstall Sentra K8s namespace + checkout"
   _ssh "
     ${SUDO} kubectl delete namespace ${NAMESPACE} --wait=false 2>/dev/null || true
     rm -rf '${REMOTE_DIR}'
@@ -194,9 +202,9 @@ if $UNINSTALL; then
 fi
 
 echo ""
-deploy_ui_banner "Fabric K8s → ${REMOTE}" "${FABRIC_VERSION:-dev} · ${FABRIC_COMMIT:-?}"
+deploy_ui_banner "Sentra K8s → ${REMOTE}" "${SENTRA_VERSION:-dev} · ${SENTRA_COMMIT:-?}"
 deploy_ui_kv "📁" "Remote tree" "${REMOTE_DIR}"
-deploy_ui_kv "🏷️" "Images" "${FABRIC_IMAGE} / ${FLUXVM_IMAGE}"
+deploy_ui_kv "🏷️" "Images" "${SENTRA_IMAGE} / ${FLUXVM_IMAGE}"
 deploy_ui_kv "🔌" "NodePort" "${NODE_PORT}"
 $QUICK && deploy_ui_note "--quick: skip image build (import/apply only)"
 
@@ -208,7 +216,7 @@ _rsync "${REPO_DIR}/" "${REMOTE}:${REMOTE_DIR}/"
 LOCAL_FLUXVM="${FLUXVM_DIR:-${REPO_DIR}/../FluxVM}"
 LOCAL_GUESTKIT="${GUESTKIT_DIR:-${REPO_DIR}/../guestkit}"
 REMOTE_PARENT="$(dirname "${REMOTE_DIR}")"
-if [[ "${FABRIC_SKIP_FLUXVM:-}" != "1" && -d "${LOCAL_FLUXVM}" && -d "${LOCAL_GUESTKIT}" ]]; then
+if [[ "${SENTRA_SKIP_FLUXVM:-}" != "1" && -d "${LOCAL_FLUXVM}" && -d "${LOCAL_GUESTKIT}" ]]; then
   echo "  Syncing FluxVM + guestkit siblings for fluxvm image build..."
   _ssh "mkdir -p '${REMOTE_PARENT}/FluxVM' '${REMOTE_PARENT}/guestkit'"
   _rsync "${LOCAL_FLUXVM}/" "${REMOTE}:${REMOTE_PARENT}/FluxVM/"
@@ -244,11 +252,11 @@ if ! $QUICK; then
     export BUILDER='${CTR_BUILD}'
     export FLUXVM_DIR='${REMOTE_PARENT}/FluxVM'
     export GUESTKIT_DIR='${REMOTE_PARENT}/guestkit'
-    if [ -x scripts/build-container-images.sh ] && [ -d \"\$FLUXVM_DIR\" ] && [ -d \"\$GUESTKIT_DIR\" ] && [ \"${FABRIC_SKIP_FLUXVM:-}\" != \"1\" ]; then
+    if [ -x scripts/build-container-images.sh ] && [ -d \"\$FLUXVM_DIR\" ] && [ -d \"\$GUESTKIT_DIR\" ] && [ \"${SENTRA_SKIP_FLUXVM:-}\" != \"1\" ]; then
       ./scripts/build-container-images.sh
     else
-      echo 'Building sentrad only (FluxVM siblings missing or FABRIC_SKIP_FLUXVM=1)'
-      ${CTR_BUILD} build -t ${FABRIC_IMAGE} .
+      echo 'Building sentrad only (FluxVM siblings missing or SENTRA_SKIP_FLUXVM=1)'
+      ${CTR_BUILD} build -t ${SENTRA_IMAGE} .
     fi
   " 2>&1 | sed -e 's/^/  [img] /'
   end_phase
@@ -258,8 +266,8 @@ if ! $QUICK; then
     k3s)
       K3S_BIN=$(_ssh "command -v k3s 2>/dev/null || echo /usr/local/bin/k3s" | tr -d '\r')
       _ssh "
-        ${CTR_BUILD} save ${FABRIC_IMAGE} | ${SUDO} ${K3S_BIN} ctr -n k8s.io images import -
-        ${SUDO} ${K3S_BIN} ctr -n k8s.io images tag localhost/${FABRIC_IMAGE} docker.io/library/${FABRIC_IMAGE} 2>/dev/null || true
+        ${CTR_BUILD} save ${SENTRA_IMAGE} | ${SUDO} ${K3S_BIN} ctr -n k8s.io images import -
+        ${SUDO} ${K3S_BIN} ctr -n k8s.io images tag localhost/${SENTRA_IMAGE} docker.io/library/${SENTRA_IMAGE} 2>/dev/null || true
         if ${CTR_BUILD} image exists ${FLUXVM_IMAGE} 2>/dev/null || ${CTR_BUILD} inspect ${FLUXVM_IMAGE} >/dev/null 2>&1; then
           ${CTR_BUILD} save ${FLUXVM_IMAGE} | ${SUDO} ${K3S_BIN} ctr -n k8s.io images import -
           ${SUDO} ${K3S_BIN} ctr -n k8s.io images tag localhost/${FLUXVM_IMAGE} docker.io/library/${FLUXVM_IMAGE} 2>/dev/null || true
@@ -269,7 +277,7 @@ if ! $QUICK; then
     rke2)
       RKE2_BIN=$(_ssh "command -v rke2 2>/dev/null || echo /usr/local/bin/rke2" | tr -d '\r')
       _ssh "
-        ${CTR_BUILD} save ${FABRIC_IMAGE} | ${SUDO} ${RKE2_BIN} ctr -n k8s.io images import -
+        ${CTR_BUILD} save ${SENTRA_IMAGE} | ${SUDO} ${RKE2_BIN} ctr -n k8s.io images import -
         if ${CTR_BUILD} image exists ${FLUXVM_IMAGE} 2>/dev/null || ${CTR_BUILD} inspect ${FLUXVM_IMAGE} >/dev/null 2>&1; then
           ${CTR_BUILD} save ${FLUXVM_IMAGE} | ${SUDO} ${RKE2_BIN} ctr -n k8s.io images import -
         fi
@@ -277,7 +285,7 @@ if ! $QUICK; then
       ;;
     microk8s)
       _ssh "
-        ${CTR_BUILD} save ${FABRIC_IMAGE} | microk8s ctr image import -
+        ${CTR_BUILD} save ${SENTRA_IMAGE} | microk8s ctr image import -
         if ${CTR_BUILD} image exists ${FLUXVM_IMAGE} 2>/dev/null || ${CTR_BUILD} inspect ${FLUXVM_IMAGE} >/dev/null 2>&1; then
           ${CTR_BUILD} save ${FLUXVM_IMAGE} | microk8s ctr image import -
         fi
@@ -285,7 +293,7 @@ if ! $QUICK; then
       ;;
     containerd)
       _ssh "
-        ${CTR_BUILD} save ${FABRIC_IMAGE} | ${SUDO} ctr -n k8s.io images import -
+        ${CTR_BUILD} save ${SENTRA_IMAGE} | ${SUDO} ctr -n k8s.io images import -
         if ${CTR_BUILD} image exists ${FLUXVM_IMAGE} 2>/dev/null || ${CTR_BUILD} inspect ${FLUXVM_IMAGE} >/dev/null 2>&1; then
           ${CTR_BUILD} save ${FLUXVM_IMAGE} | ${SUDO} ctr -n k8s.io images import -
         fi
@@ -323,15 +331,15 @@ _ssh "
     echo '[k8s] Keeping existing Secret sentra-secrets (FORCE_SECRET=1 to replace)'
   fi
 
-  if [ \"${FABRIC_SKIP_FLUXVM:-}\" = \"1\" ]; then
-    echo '[k8s] FABRIC_SKIP_FLUXVM=1 — skipping fluxvm DaemonSet'
+  if [ \"${SENTRA_SKIP_FLUXVM:-}\" = \"1\" ]; then
+    echo '[k8s] SENTRA_SKIP_FLUXVM=1 — skipping fluxvm DaemonSet'
   else
     ${SUDO} kubectl apply -f k8s/base/fluxvm-daemonset.yaml
   fi
   ${SUDO} kubectl apply -f k8s/base/fabricd-daemonset.yaml
   ${SUDO} kubectl apply -f k8s/base/fabricd-service.yaml
 
-  ${SUDO} kubectl set image daemonset/sentrad sentrad=${FABRIC_IMAGE} -n ${NAMESPACE} 2>/dev/null || true
+  ${SUDO} kubectl set image daemonset/sentrad sentrad=${SENTRA_IMAGE} -n ${NAMESPACE} 2>/dev/null || true
   if ${SUDO} kubectl get daemonset fluxvm -n ${NAMESPACE} >/dev/null 2>&1; then
     ${SUDO} kubectl set image daemonset/fluxvm fluxvm=${FLUXVM_IMAGE} -n ${NAMESPACE} 2>/dev/null || true
   fi
@@ -357,8 +365,8 @@ end_phase
 elapsed=$(( $(now_epoch) - RUN_STARTED_AT ))
 echo ""
 deploy_ui_kv "💚" "UI / API" "http://${HOST}:${NODE_PORT}/  (also :9095)"
-if [[ "${FABRIC_LAB_DEFAULTS:-}" == "1" ]] && [[ -z "${FABRIC_ADMIN_PASSWORD:-}" ]] && [[ -z "${SENTRAD_ADMIN_PASSWORD:-}" ]]; then
-  deploy_ui_kv "🔑" "Login" "${ADMIN_USER} / Admin@321 (FABRIC_LAB_DEFAULTS=1 · Secret sentra-secrets)"
+if [[ "${SENTRA_LAB_DEFAULTS:-}" == "1" ]] && [[ -z "${SENTRA_ADMIN_PASSWORD:-}" ]] && [[ -z "${SENTRAD_ADMIN_PASSWORD:-}" ]]; then
+  deploy_ui_kv "🔑" "Login" "${ADMIN_USER} / Admin@321 (SENTRA_LAB_DEFAULTS=1 · Secret sentra-secrets)"
 elif $GENERATED_ADMIN_PASS; then
   deploy_ui_kv "🔑" "Login" "${ADMIN_USER} / (generated · Secret sentra-secrets)"
   echo "  Retrieve: kubectl -n ${NAMESPACE} get secret sentra-secrets -o jsonpath='{.data.admin-password}' | base64 -d; echo"
@@ -372,4 +380,4 @@ else
   deploy_ui_warn "Health not 200 yet — check: kubectl -n ${NAMESPACE} get pods -o wide"
 fi
 
-fabric_save_deploy_last "$REPO_DIR" "$HOST" "$USER" "k8s" || true
+sentra_save_deploy_last "$REPO_DIR" "$HOST" "$USER" "k8s" || true

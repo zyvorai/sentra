@@ -2,7 +2,7 @@
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 """
-Minimal FluxVM HTTP stub for Fabric CI / local e2e (no KVM).
+Minimal FluxVM HTTP stub for Sentra CI / local e2e (no KVM).
 
 Usage:
   python3 tests/fixtures/fluxvm-stub.py

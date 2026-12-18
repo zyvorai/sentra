@@ -1,7 +1,7 @@
 name: Hermes Agent Smoke Test
 
 # Verifies that NousResearch/hermes-agent (https://github.com/nousresearch/hermes-agent)
-# still installs and runs cleanly, as a candidate agent workload for Fabric-hosted
+# still installs and runs cleanly, as a candidate agent workload for Sentra-hosted
 # VMs/sandboxes. This installs and executes a THIRD-PARTY project's own installer
 # script (curl | bash) -- intentionally not run on every push/PR since it depends on
 # an external service unrelated to this repo's own code changes, and a transient

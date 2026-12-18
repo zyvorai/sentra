@@ -41,7 +41,7 @@ func (r *inferenceProfileResource) Metadata(_ context.Context, req resource.Meta
 
 func (r *inferenceProfileResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Fabric AI InferenceProfile (runtime + GPU/CPU shape).",
+		Description: "Sentra AI InferenceProfile (runtime + GPU/CPU shape).",
 		Attributes: map[string]schema.Attribute{
 			"name": schema.StringAttribute{
 				Required: true,

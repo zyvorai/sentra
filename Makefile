@@ -121,7 +121,7 @@ test-devops:
 	bash scripts/test-devops-gate.sh
 
 bench:
-	python3 benchmarks/harness.py --allow-offline --out /tmp/fabric-bench-offline.json
+	python3 benchmarks/harness.py --allow-offline --out /tmp/sentra-bench-offline.json
 
 doctor:
 	$(MAKE) -C tools/sentra-doctor build
