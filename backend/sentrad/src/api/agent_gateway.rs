@@ -374,6 +374,9 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         (["agents", name], "DELETE") if is_agent_name(name) => {
             Some(rule(format!("/v1/agents/{name}"), Access::Admin))
         }
+        // Alert rules and the alerts fired carry spend and latency figures: admin only, like model usage.
+        (["alert-rules"], "GET" | "PUT") => Some(rule("/v1/alert-rules".into(), Access::Admin)),
+        (["alerts"], "GET") => Some(rule("/v1/alerts".into(), Access::Admin)),
         // A canary sends a share of new sessions to another version: seeing it is read, changing it is admin.
         (["agents", name, "canary"], "GET") if is_agent_name(name) => {
             Some(rule(format!("/v1/agents/{name}/canary"), Access::Read))
@@ -876,6 +879,22 @@ mod tests {
             upstream_query(&claims(Role::User, "Alice", None), &h, q)["user_id"],
             "alice"
         );
+    }
+
+    #[test]
+    fn alert_rules_and_alerts_are_admin_only_and_nothing_else_passes() {
+        for (m, path) in [
+            (Method::GET, "alert-rules"),
+            (Method::PUT, "alert-rules"),
+            (Method::GET, "alerts"),
+        ] {
+            let c = classify(&m, path).unwrap();
+            assert_eq!(c.access, Access::Admin, "{m} {path}");
+            assert_eq!(c.upstream, format!("/v1/{path}"));
+        }
+        assert!(classify(&Method::POST, "alert-rules").is_none());
+        assert!(classify(&Method::DELETE, "alerts").is_none());
+        assert!(classify(&Method::GET, "alerts/x").is_none());
     }
 
     #[test]

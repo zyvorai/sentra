@@ -20,6 +20,7 @@ macro_rules! fs_checked {
 pub mod a2a;
 pub mod advisor;
 pub mod agui;
+pub mod alerts;
 pub mod app;
 pub mod artifact_diff;
 pub mod attestation;
