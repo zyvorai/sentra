@@ -60,6 +60,7 @@ pub mod halt;
 pub mod identity;
 pub mod knowledge;
 pub mod l7;
+pub mod mail;
 pub mod mcp;
 pub mod mcp_gateway;
 pub mod mcp_pins;

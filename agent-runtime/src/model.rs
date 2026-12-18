@@ -1283,6 +1283,12 @@ pub struct WebhookRecord {
     /// `x-github-event` names this webhook accepts (`pull_request`, `issues`, ...). Empty: every delivery runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub events: Vec<String>,
+    /// `"email"` for an inbound-mail trigger (the body is a normalized message from a relay); empty for a plain webhook.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    /// Email only: sender addresses (`alice@example.com`) or whole domains (`@example.com`) that may start a run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub senders: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1296,6 +1302,10 @@ pub struct WebhookView {
     pub stopped_reason: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub events: Vec<String>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub senders: Vec<String>,
 }
 
 impl From<&WebhookRecord> for WebhookView {
@@ -1309,6 +1319,8 @@ impl From<&WebhookRecord> for WebhookView {
             bounds: v.bounds.clone(),
             stopped_reason: v.stopped_reason.clone(),
             events: v.events.clone(),
+            kind: v.kind.clone(),
+            senders: v.senders.clone(),
         }
     }
 }
@@ -1324,6 +1336,11 @@ pub struct CreateWebhookRequest {
     pub user_id: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub events: Vec<String>,
+    /// `"email"` makes this an inbound-mail trigger; needs `senders`.
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub senders: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
