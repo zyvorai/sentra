@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 export { analyzeWorkflow } from "./workflow-analysis.js";
 export { preflightWorkflow } from "./workflow-preflight.js";
+import { inspectInventory } from "./workflow-reconcile.js";
 import { evaluatePolicy } from "./workflow-analysis.js";
 import { randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";
@@ -58,6 +59,36 @@ function requestFor(step, jobs, runId) {
     request.input = { input: step.input ?? null, results };
   }
   return request;
+}
+
+// A preview reads one atomic snapshot. Applying always re-reads under
+// the runner lock and saves all newly identified sessions in one rename.
+export async function reconcileWorkflow(client, source, { checkpoint, policy, signal, apply = false }) {
+  if (typeof apply !== "boolean") throw new TypeError("apply must be a boolean");
+  signal?.throwIfAborted();
+  const plan = compile(source);
+  const evaluation = policy === undefined ? undefined : evaluatePolicy(plan, policy);
+  if (evaluation && !evaluation.report.passed) throw new WorkflowPolicyError(evaluation.report);
+  const path = resolve(checkpoint);
+  const release = apply ? lock(path) : undefined;
+  try {
+    const state = openRun(path, plan, client.baseUrl, true, evaluation?.report.policyHash);
+    const pending = state.jobs.some(job => attached(job) || job.status === "queued");
+    const inventory = pending ? await client.sessions.list() : [];
+    signal?.throwIfAborted();
+    const report = inspectInventory(plan, state, inventory, requestFor);
+    if (!apply || !report.ready || !report.rows.some(row => row.action === "attach")) return report;
+    for (const [index, row] of report.rows.entries()) {
+      if (row.action === "attach") {
+        Object.assign(state.jobs[index], { sessionId: row.sessionId, status: "running" });
+      }
+    }
+    save(path, state);
+    report.applied = true;
+    return report;
+  } finally {
+    release?.();
+  }
 }
 
 async function execute(client, step, job, jobs, runId, persist, signal, pin, checkUser) {

@@ -240,3 +240,46 @@ checkpoint rejects an omitted or changed policy. Resume older unguarded
 runs without a policy. The hash checks consistency and cannot authenticate
 the checkpoint or the policy author. These controls apply to this SDK runner.
 Restrict direct runtime access separately.
+
+## Recover a lost start response without creating another session
+
+If the client disconnected during a start, the checkpoint may say
+`starting` even though the host accepted the request. Stop the local runner
+and use the original plan, endpoint, credentials and policy. Omit the policy
+flag for an unguarded run.
+
+```sh
+fabric-agent workflow reconcile plan.json state.json --policy policy.json
+fabric-agent workflow reconcile plan.json state.json --policy policy.json --apply
+fabric-agent workflow resume plan.json state.json --policy policy.json
+```
+
+The first command previews matches. The second takes the runner lock, reads
+fresh inventory and saves all new session IDs together. Neither command starts
+sessions, reads event streams, cancels work or releases downstream tasks.
+Resume reconnects to the saved IDs and can start queued steps.
+
+| Action | Meaning |
+| --- | --- |
+| local | The checkpoint already records a terminal outcome. |
+| queued | No start has been attempted and no visible session uses this key. |
+| attach | One matching session can be recorded as running for event replay. |
+| confirmed | The recorded ID still matches the visible session. |
+| missing | No session was visible for an outstanding start. Check user scope and retention before retrying. |
+| conflict | A key is ambiguous, unexpected or inconsistent with the checkpoint. Inspect the host before resuming. |
+
+A missing match or conflict blocks all changes and returns exit code 2.
+A successful check returns 0, including when there is nothing to repair.
+File, policy mismatch and inventory retrieval errors return 1. The report
+describes the snapshot before repair. `applied` indicates a checkpoint write.
+An already finished remote session is saved as running until resume replays
+its terminal event.
+
+The SDK exports `reconcileWorkflow(client, plan, { checkpoint, policy, apply })`
+from `@zyvor/sentra-agent/workflow`. Omit `apply` for a read-only preview.
+The report includes step, agent and matching session identifiers. Keep them
+private. Inventory may contain sensitive inputs even though the report omits
+them. Matching checks the original request key, input, start policy, explicit
+owner and lifetime, parentage and pinned version prefix when configured.
+Inventory cannot verify the full deployment digest or prove that an absent
+session never existed. A preview can become stale while another runner works.
