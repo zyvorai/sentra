@@ -14,7 +14,7 @@ Open **Agents → Operations Lab** at `/app/operations-lab`. Use a deployment wi
 
 | Capability | Available in the lab | Further work |
 | --- | --- | --- |
-| Agent Arena | Parallel starts and side-by-side host evidence | Repeatable benchmark suites |
+| Agent Arena | Parallel starts, fixed trials, host comparisons and human review | Scheduled suites and shared reviews |
 | Time Machine | Parent-linked retries of finished runs with fresh input | VM checkpoint restoration |
 | AI SRE | Console signal counts and incident assignments | Multi-source incident correlation |
 | Production Twin | In-browser resource and state rehearsal | Isolated workload replicas |
@@ -36,3 +36,15 @@ The console sends `POST /api/sessions/verified` with `request` and `expected_dig
 ## Checks
 
 From `web/`, run `npm run typecheck`, `npm test -- --maxWorkers=3` and `npm run build`. With Chromium installed, run `node operations-lab-smoke.mjs` after building to exercise desktop and mobile views with mocked APIs. The Rust unit test is named `verified_envelope_never_downgrades_an_invalid_pin`.
+
+## Repeatable Arena benchmarks
+
+1. Select one to three deployments under Agent Arena. Detach any previous run before starting a trial. Use restricted deployments even for synthetic tasks. The fixture's tool restriction is a prompt instruction.
+2. In **Arena benchmarks**, choose memory pressure, disk exhaustion, migration cutover or GPU placement. Read the facts and expand the review criteria. The criteria stay in the console.
+3. Choose **Review benchmark launch** and inspect the exact request. The synthetic task replaces the normal objective, specialist roles and VM scenario for this launch. Confirm to start one cold session per deployment. Each repetition requires fresh confirmation and may incur costs.
+4. Repeat with another agent or version. Use **Refresh trial history** to load the latest visible sessions. The console matches the full versioned task input, including ordered facts, and requires an independent cold session with a lab request ID. This filter helps locate similar runs. It does not authenticate how a run originated.
+5. Compare two finished sessions. The default candidate is the newest finished run, and the default baseline is the previous one. Change either selection to compare a different pair. Timing shows median startup per deployment version across available samples. Missing times are excluded. This measures startup only.
+6. Inspect changed checks and open each linked run in a separate tab. A matching source and label identify a check. Added and removed checks are reported separately. Duplicate identities or mismatched reports block the comparison. Empty reports provide no evidence of correctness.
+7. Grade each response against the three criteria. A partial review stays incomplete. Download the JSON before switching runs, comparing again, refreshing or leaving. Ratings live only in the current view. The download includes session identifiers, deployment names and versions, timings, counts, criteria and ratings. It omits task inputs, raw host check labels and logs.
+
+Operators can compare deployments with different policies and resources. Review those differences before attributing a change to the agent version. The console neither ranks agents automatically nor promotes deployments.
