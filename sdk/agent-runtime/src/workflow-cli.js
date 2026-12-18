@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { readFile } from "node:fs/promises";
 import { Fabric } from "./index.js";
-import { settleWorkflowRetry, fundWorkflowRetry, workflowUsage, workflowHistory, retryWorkflow, WorkflowPolicyError, reconcileWorkflow, analyzeWorkflow, preflightWorkflow, runWorkflow, validateWorkflow, workflowStatus } from "./workflow.js";
+import { compareWorkflows, settleWorkflowRetry, fundWorkflowRetry, workflowUsage, workflowHistory, retryWorkflow, WorkflowPolicyError, reconcileWorkflow, analyzeWorkflow, preflightWorkflow, runWorkflow, validateWorkflow, workflowStatus } from "./workflow.js";
 
 function retryOptions(args) {
   const options = {};
@@ -19,6 +19,17 @@ function retryOptions(args) {
 export async function workflowCommand(args) {
   const [command, file, checkpoint] = args;
   const print = data => console.log(JSON.stringify(data, null, 2));
+  if (command === "diff") {
+    if (![3, 4].includes(args.length)) throw new Error("expected diff BASELINE CANDIDATE [OPTIONS]");
+    const values = [];
+    for (const path of args.slice(1)) {
+      const data = await readFile(path, "utf8");
+      try { values.push(JSON.parse(data)); } catch { throw new Error("invalid workflow comparison JSON"); }
+    }
+    const report = compareWorkflows(...values);
+    print(report);
+    return report.passed ? 0 : 2;
+  }
   if (command === "history") {
     const paths = args.slice(1);
     let limits;

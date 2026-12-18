@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+export { compareWorkflows } from "./workflow-diff.js";
 export { workflowHistory } from "./workflow-history.js";
 export { analyzeWorkflow } from "./workflow-analysis.js";
 export { preflightWorkflow } from "./workflow-preflight.js";

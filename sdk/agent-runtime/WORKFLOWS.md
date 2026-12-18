@@ -565,3 +565,51 @@ means an overrun or incomplete evidence. Invalid receipts, changed prices,
 identity mismatches and command errors return 1. Use trusted local files.
 This estimate cannot verify provider invoices, revise older charges or
 account for work outside the receipt.
+
+## Review a workflow change before merging
+
+Compare two plans without connecting to a runtime or opening a checkpoint.
+The first plan is the baseline. Supply a third file to set optional CI limits
+and duration estimates.
+
+```sh
+fabric-agent workflow diff released.json proposed.json review.json
+```
+
+For example, reject a new cross-agent result path, loss of deployment pins,
+or an increase of more than two time units in the simulated schedule.
+
+```json
+{
+  "limits": {
+    "newTransfers": 0,
+    "lostPins": 0,
+    "extraElapsed": 2
+  }
+}
+```
+
+The SDK equivalent is `compareWorkflows(baseline, candidate, options)` from
+`@zyvor/sentra-agent/workflow`. The CLI returns 0 if all supplied limits
+hold, 2 for exceeded limits and 1 for invalid plans or settings. Limits
+are inclusive nonnegative integers. Unspecified metrics are informational.
+
+| Metrics | Interpretation |
+| --- | --- |
+| `added`, `removed`, `modified` | Compare steps by ID. A rename counts as a removal and an addition. Modified fields include relative order among retained steps, effective agent capacity and deployment changes. |
+| `affected` | Count added and modified steps and their descendants in the proposed graph. A join counts once and lists all upstream changes. |
+| `lostPins`, `changedPins` | Count proposed agents losing pin coverage and retained agents switching digest. If a pinned plan becomes unpinned, replacement agents also count toward lost coverage. |
+| `newTransfers` | Count new direct and indirect result paths between agents. Changing a route from indirect to direct changes the recorded path. Ordering alone does not transfer data. |
+| `newUserBoundaries` | Count new source and target step pairs where collected results cross users or lack explicit matching user IDs, including within one agent. |
+| `extraElapsed`, `extraPeak` | Count only increases in estimated elapsed time and peak concurrent sessions. |
+
+Use `durations` in the options file to supply positive integer times by step
+ID. Each ID must occur in at least one plan. Both schedules use the same
+duration for a shared ID and default to one unit for any unspecified step.
+The report includes both critical paths and effective agent slot changes.
+Independent branches may contend for slots even without a dependency edge.
+
+The report includes agent names, step IDs and changed field names. It omits
+input values, user IDs and deployment digests. A passing comparison can
+still contain an existing policy violation. Apply the full workflow policy
+separately at launch.
