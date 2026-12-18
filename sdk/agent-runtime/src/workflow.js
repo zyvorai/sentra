@@ -1,11 +1,20 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 export { analyzeWorkflow } from "./workflow-analysis.js";
 export { preflightWorkflow } from "./workflow-preflight.js";
+import { evaluatePolicy } from "./workflow-analysis.js";
 import { randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { resolve } from "node:path";
 import { compile, digest } from "./workflow-plan.js";
 import { lock, readState, save } from "./workflow-store.js";
+
+export class WorkflowPolicyError extends Error {
+  constructor(report) {
+    super("workflow policy rejected the plan");
+    this.name = "WorkflowPolicyError";
+    this.report = report;
+  }
+}
 
 const terminal = new Set(["completed", "failed", "cancelled", "expired", "skipped"]);
 const attached = job => job.status === "starting" || job.status === "running";
@@ -16,15 +25,16 @@ export function validateWorkflow(source) {
 }
 
 export function workflowStatus(path) {
-  const { runId, jobs } = readState(path);
-  return { runId, jobs: jobs.map(({ id, agent, status, sessionId, blockedBy }) =>
+  const { runId, jobs, policyHash } = readState(path);
+  return { runId, ...(policyHash && { policyHash }), jobs: jobs.map(({ id, agent, status, sessionId, blockedBy }) =>
     ({ id, agent, status, sessionId, blockedBy })) };
 }
 
-function openRun(path, plan, endpoint, resume) {
-  const fingerprint = digest([endpoint, plan]);
+function openRun(path, plan, endpoint, resume, policyHash) {
+  const fingerprint = digest(policyHash ? [endpoint, plan, policyHash] : [endpoint, plan]);
   if (resume) {
     const state = readState(path);
+    if (state.policyHash !== policyHash) throw new Error("checkpoint policy mismatch");
     if (state.fingerprint !== fingerprint || state.jobs.length !== plan.steps.length ||
         state.jobs.some((job, i) => job.id !== plan.steps[i].id || job.agent !== plan.steps[i].agent ||
           !(terminal.has(job.status) || attached(job) || job.status === "queued") ||
@@ -35,7 +45,7 @@ function openRun(path, plan, endpoint, resume) {
   }
   if (lstatSync(path, { throwIfNoEntry: false })) throw new Error("checkpoint exists, use resume");
   const jobs = plan.steps.map(({ id, agent }) => ({ id, agent, status: "queued" }));
-  const state = { version: 1, runId: randomUUID(), fingerprint, jobs };
+  const state = { version: 1, runId: randomUUID(), fingerprint, jobs, policyHash };
   save(path, state);
   return state;
 }
@@ -50,7 +60,7 @@ function requestFor(step, jobs, runId) {
   return request;
 }
 
-async function execute(client, step, job, jobs, runId, persist, signal, pin) {
+async function execute(client, step, job, jobs, runId, persist, signal, pin, checkUser) {
   const request = requestFor(step, jobs, runId);
   signal.throwIfAborted();
   // Persist intent before POST. On a lost response the runtime can return
@@ -62,6 +72,9 @@ async function execute(client, step, job, jobs, runId, persist, signal, pin) {
   const session = job.sessionId
     ? await client.sessions.get(job.sessionId)
     : pin ? await client.sessions.createVerified(request, pin) : await client.sessions.create(request);
+  if (checkUser && session.user_id !== step.user_id) {
+    throw new Error("unexpected session user for step " + step.id);
+  }
   if (pin && session.agent_version !== pin.slice(0, 12)) {
     throw new Error("unexpected deployment for step " + step.id);
   }
@@ -98,7 +111,7 @@ async function execute(client, step, job, jobs, runId, persist, signal, pin) {
   throw new Error("missing terminal event for " + step.id + ", resume to reconnect");
 }
 
-async function schedule(client, plan, state, persist, signal) {
+async function schedule(client, plan, state, persist, signal, checkedSteps) {
   const jobs = new Map(state.jobs.map(job => [job.id, job]));
   const active = new Map();
   const controller = new AbortController();
@@ -132,7 +145,7 @@ async function schedule(client, plan, state, persist, signal) {
         if (Object.hasOwn(plan.agentLimits, step.agent) && busy >= plan.agentLimits[step.agent]) continue;
         queue.splice(queue.indexOf(step), 1);
         const work = execute(client, step, job, jobs, state.runId, persist, controller.signal,
-          plan.digests?.[step.agent])
+          plan.digests?.[step.agent], checkedSteps?.has(step.id))
           .catch(error => controller.abort(error))
           .finally(() => active.delete(step));
         active.set(step, work);
@@ -149,14 +162,17 @@ async function schedule(client, plan, state, persist, signal) {
   }
 }
 
-export async function runWorkflow(client, source, { checkpoint, resume = false, signal }) {
+export async function runWorkflow(client, source, { checkpoint, resume = false, signal, policy }) {
   const plan = compile(source);
   signal?.throwIfAborted();
+  const evaluation = policy === undefined ? undefined : evaluatePolicy(plan, policy);
+  if (evaluation && !evaluation.report.passed) throw new WorkflowPolicyError(evaluation.report);
   const path = resolve(checkpoint);
   const release = lock(path);
   try {
-    const state = openRun(path, plan, client.baseUrl, resume);
-    await schedule(client, plan, state, () => save(path, state), signal);
+    const state = openRun(path, plan, client.baseUrl, resume, evaluation?.report.policyHash);
+    await schedule(client, evaluation?.plan ?? plan, state, () => save(path, state), signal,
+      evaluation?.checkedSteps);
     return { runId: state.runId, jobs: state.jobs };
   } finally {
     release();
