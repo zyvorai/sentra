@@ -7,7 +7,7 @@ export interface RuleDraft {
   paths: string
   bytes: string
 }
-type Checks = Required<NonNullable<AgentManifest['guardrails']>>
+type Checks = Required<Pick<NonNullable<AgentManifest['guardrails']>, 'injection' | 'pii'>>
 export interface Controls extends Checks {
   mode: NonNullable<AgentManifest['egress_mode']>
   timeout: string
@@ -141,5 +141,6 @@ export function controlSummary(m: AgentManifest) {
   const g = m.guardrails
   if (g?.injection && g.injection !== 'off') parts.push('Injection ' + g.injection)
   if (g?.pii && g.pii !== 'off') parts.push('Personal data ' + g.pii)
+  if (g?.input_pii && g.input_pii !== 'off') parts.push('Model input personal data ' + g.input_pii)
   return parts.join(' · ')
 }

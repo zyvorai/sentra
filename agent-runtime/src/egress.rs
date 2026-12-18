@@ -130,9 +130,12 @@ async fn proxy_with_chain(
     peer: Option<std::net::SocketAddr>,
     target: &mut AuditTarget,
 ) -> Result<Value, (StatusCode, String)> {
-    let Some((agent, socket)) = socket_call(state, headers, &request).await else {
+    let Some((agent, socket, guardrails)) = socket_call(state, headers, &request).await else {
         return proxy_inner(state, headers, request, peer).await;
     };
+    // Personal data in what the agent sends to its model: before the cache key, the chain and the send, so a
+    // redacted body is what is cached, retargeted and journaled, and a blocked one goes nowhere.
+    let request = apply_input_guardrail(state, headers, peer, guardrails.as_ref(), request).await?;
     // The operator's budget for this agent, over both model paths, before anything is sent.
     let session = header(headers, "x-zyvor-session-id")
         .ok()
@@ -348,7 +351,7 @@ async fn socket_call(
     state: &AppState,
     headers: &HeaderMap,
     request: &EgressRequest,
-) -> Option<(String, crate::model::ModelSocket)> {
+) -> Option<SocketCall> {
     let id = uuid::Uuid::parse_str(header(headers, "x-zyvor-session-id").ok()?).ok()?;
     let session = state.store.get_session(id).await?;
     let agent = state
@@ -357,6 +360,7 @@ async fn socket_call(
         .await
         .ok()?;
     let socket = agent.manifest.model_socket?;
+    let guardrails = agent.manifest.guardrails;
     // Cheap shape check, so ordinary traffic does no further work.
     let probe = crate::model_gateway::Target {
         credential: socket.credential.clone().unwrap_or_default(),
@@ -364,7 +368,80 @@ async fn socket_call(
         model: String::new(),
     };
     crate::model_gateway::retarget(request, &socket, &probe)?;
-    Some((session.agent, socket))
+    Some((session.agent, socket, guardrails))
+}
+
+type SocketCall = (
+    String,
+    crate::model::ModelSocket,
+    Option<crate::guardrails::Guardrails>,
+);
+
+/// `input_pii` on the agent's chat call to its model socket: scans the string values of the JSON body for personal
+/// data and, as the mode says, journals kinds and counts, rewrites the body with placeholders, or refuses (403).
+/// Nothing but kinds and counts is journaled. The session is authenticated first, so a refusal is journaled against
+/// a session the caller owns.
+async fn apply_input_guardrail(
+    state: &AppState,
+    headers: &HeaderMap,
+    peer: Option<std::net::SocketAddr>,
+    guardrails: Option<&crate::guardrails::Guardrails>,
+    mut request: EgressRequest,
+) -> Result<EgressRequest, (StatusCode, String)> {
+    use crate::guardrails::{self as g, InputPiiMode, InputVerdict};
+    use base64::Engine;
+    let mode = guardrails.map_or(InputPiiMode::Off, |r| r.input_pii);
+    if mode == InputPiiMode::Off {
+        return Ok(request);
+    }
+    let Some(raw) = request
+        .body_base64
+        .as_deref()
+        .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
+    else {
+        return Ok(request);
+    };
+    let Ok(mut body) = serde_json::from_slice::<Value>(&raw) else {
+        return Ok(request);
+    };
+    let session = authenticate_session(state, headers).await?;
+    require_session_source(state, &session, peer).await?;
+    let host = url::Url::parse(&request.url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase));
+    let journal = |phase: AuditPhase, action: &'static str, counts: &g::Counts| {
+        let detail = g::input_detail(counts, "model_socket");
+        let (host, id) = (host.clone(), session.id);
+        async move {
+            if let Err(error) = state
+                .store
+                .audit
+                .append(Some(id), phase, action, host, detail)
+                .await
+            {
+                tracing::error!(%error, "failed to write guardrail audit entry");
+            }
+        }
+    };
+    match g::check_input_json(mode, &mut body) {
+        InputVerdict::Clean => {}
+        InputVerdict::Flagged(c) => journal(AuditPhase::Performed, "guardrail.flag", &c).await,
+        InputVerdict::Blocked(c) => {
+            journal(AuditPhase::Denied, "guardrail.block", &c).await;
+            return Err((StatusCode::FORBIDDEN, g::input_block_message(&c)));
+        }
+        InputVerdict::Redacted(c) => {
+            journal(AuditPhase::Performed, "guardrail.redact", &c).await;
+            if let Ok(bytes) = serde_json::to_vec(&body) {
+                request.body_base64 =
+                    Some(base64::engine::general_purpose::STANDARD.encode(bytes));
+                request
+                    .headers
+                    .retain(|n, _| !n.eq_ignore_ascii_case("content-length"));
+            }
+        }
+    }
+    Ok(request)
 }
 
 /// What an egress call is about, captured before the request is consumed.
@@ -483,7 +560,7 @@ async fn apply_guardrails(
     body: bytes::Bytes,
 ) -> Result<bytes::Bytes, (StatusCode, String)> {
     use crate::guardrails::{self as g, InjectionMode, PiiMode};
-    let Some(rules) = guardrails.filter(|r| !r.is_off()) else {
+    let Some(rules) = guardrails.filter(|r| !r.responses_off()) else {
         return Ok(body);
     };
     let journal = |phase: AuditPhase, action: &'static str, detail: Value| async move {
@@ -3739,6 +3816,86 @@ pub(crate) mod ask_tests {
         };
         let mut target = AuditTarget::from_request(&headers, &request);
         proxy_with_chain(state, &headers, request, None, &mut target).await
+    }
+
+    async fn guarded_socket_agent(
+        primary: u16,
+        mode: crate::guardrails::InputPiiMode,
+    ) -> (Arc<AppState>, SessionRecord) {
+        let (state, session) = state_and_session().await;
+        let session = deploy_local_agent(&state, &session, |m| {
+            m.model_socket = Some(crate::model::ModelSocket {
+                base_url: format!("http://127.0.0.1:{primary}/v1"),
+                model: Some("primary-m".into()),
+                credential: None,
+                fallback_chain: None,
+                cache_secs: None,
+            });
+            m.guardrails = Some(crate::guardrails::Guardrails {
+                input_pii: mode,
+                ..Default::default()
+            });
+        })
+        .await;
+        (state, session)
+    }
+
+    fn pii_body() -> Value {
+        json!({"model": "primary-m", "messages": [{"role": "user",
+            "content": "write to ana@example.com, card 4111 1111 1111 1111, ref 123e4567-e89b-12d3-a456-426614174000"}]})
+    }
+
+    #[tokio::test]
+    async fn input_pii_redact_rewrites_the_request_and_journals_only_kinds_and_counts() {
+        use crate::guardrails::InputPiiMode;
+        let (p, seen) = chat_stub(200).await;
+        let (state, session) = guarded_socket_agent(p, InputPiiMode::Redact).await;
+        chat_body(&state, &session, p, pii_body()).await.unwrap();
+        let sent = seen.lock().unwrap().join("");
+        assert!(sent.contains("[redacted:email]") && sent.contains("[redacted:card]"));
+        assert!(!sent.contains("ana@example.com") && !sent.contains("4111"));
+        assert!(sent.contains("123e4567-e89b-12d3-a456-426614174000"));
+        let rows = state.store.audit.list(Some(session.id), 100).await.unwrap();
+        let row = rows
+            .iter()
+            .find(|r| r.action == "guardrail.redact")
+            .expect("a redact row");
+        assert_eq!(row.detail["counts"], json!({"card": 1, "email": 1}));
+        let dump = serde_json::to_string(&rows).unwrap();
+        assert!(!dump.contains("ana@example.com") && !dump.contains("4111 1111"));
+    }
+
+    #[tokio::test]
+    async fn input_pii_block_refuses_before_anything_is_sent_and_flag_only_journals() {
+        use crate::guardrails::InputPiiMode;
+        let (p, seen) = chat_stub(200).await;
+        let (state, session) = guarded_socket_agent(p, InputPiiMode::Block).await;
+        let err = chat_body(&state, &session, p, pii_body())
+            .await
+            .unwrap_err();
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+        assert!(err.1.contains("personal data") && !err.1.contains("ana@"), "{}", err.1);
+        assert!(seen.lock().unwrap().is_empty(), "a blocked call is never sent");
+        let rows = state.store.audit.list(Some(session.id), 100).await.unwrap();
+        assert!(rows.iter().any(|r| r.action == "guardrail.block"));
+        // A request with nothing in it still goes through.
+        chat(&state, &session, p).await.unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 1);
+
+        let (p, seen) = chat_stub(200).await;
+        let (state, session) = guarded_socket_agent(p, InputPiiMode::Flag).await;
+        chat_body(&state, &session, p, pii_body()).await.unwrap();
+        assert!(seen.lock().unwrap().join("").contains("ana@example.com"));
+        let rows = state.store.audit.list(Some(session.id), 100).await.unwrap();
+        assert!(rows.iter().any(|r| r.action == "guardrail.flag"));
+
+        // Off (the default) touches nothing and journals nothing.
+        let (p, seen) = chat_stub(200).await;
+        let (state, session) = guarded_socket_agent(p, InputPiiMode::Off).await;
+        chat_body(&state, &session, p, pii_body()).await.unwrap();
+        assert!(seen.lock().unwrap().join("").contains("ana@example.com"));
+        let rows = state.store.audit.list(Some(session.id), 100).await.unwrap();
+        assert!(!rows.iter().any(|r| r.action.starts_with("guardrail")));
     }
 
     /// Live check of the model socket against the real Claude API. Ignored: it spends a few tokens and needs a key, so

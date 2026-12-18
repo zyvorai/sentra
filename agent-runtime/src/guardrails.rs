@@ -8,6 +8,9 @@
 //! recognisable prefix (AWS, GitHub, Slack, Google, `sk-` keys, PEM private keys). What they give is
 //! a reliable audit trail and an optional hard stop, not a guarantee. They run on text responses only (JSON, XML,
 //! HTML, plain text, up to 1 MiB, not compressed) and journal names of what matched, never the matched text.
+//!
+//! `input_pii` runs the same idea the other way, on what the agent sends to a model, with stricter detectors
+//! (see [`scan_input`]) because a false positive there changes or stops a request. It journals kinds and counts only.
 
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
@@ -37,6 +40,20 @@ pub enum PiiMode {
     Redact,
 }
 
+/// What to do about personal data in a request the agent sends to a model.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum InputPiiMode {
+    #[default]
+    Off,
+    /// Journal kinds and counts and send the request unchanged.
+    Flag,
+    /// Replace each match with `[redacted:<kind>]` before the request leaves.
+    Redact,
+    /// Refuse the model call (403) and journal it.
+    Block,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Guardrails {
@@ -44,10 +61,21 @@ pub struct Guardrails {
     pub injection: InjectionMode,
     #[serde(default)]
     pub pii: PiiMode,
+    /// Personal data in what the agent sends to its model (see [`scan_input`]). Off when absent.
+    #[serde(default, skip_serializing_if = "is_input_off")]
+    pub input_pii: InputPiiMode,
+}
+
+fn is_input_off(m: &InputPiiMode) -> bool {
+    *m == InputPiiMode::Off
 }
 
 impl Guardrails {
     pub fn is_off(&self) -> bool {
+        self.responses_off() && self.input_pii == InputPiiMode::Off
+    }
+    /// Whether the checks on responses (injection, personal data) are all off.
+    pub fn responses_off(&self) -> bool {
         self.injection == InjectionMode::Off && self.pii == PiiMode::Off
     }
 }
@@ -202,6 +230,246 @@ pub fn scan_pii(text: &str) -> Vec<&'static str> {
     redact_pii(text).1
 }
 
+// ---- input side ---------------------------------------------------------
+
+/// Largest single string in a model request that is scanned (inline images and the like are skipped).
+const MAX_INPUT_STRING: usize = 4 * 1024 * 1024;
+
+/// What the input scan found: kind name to number of matches. Never the matched text.
+pub type Counts = std::collections::BTreeMap<&'static str, usize>;
+
+fn input_card() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| {
+        Regex::new(
+            r"\d{4}-\d{6}-\d{5}|\d{4} \d{6} \d{5}|\d{4}-\d{4}-\d{4}-\d{4,7}|\d{4} \d{4} \d{4} \d{4,7}|\d{13,19}",
+        )
+        .expect("input card")
+    })
+}
+fn input_ssn() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r"\d{3}-\d{2}-\d{4}").expect("input ssn"))
+}
+fn input_email() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| {
+        Regex::new(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}")
+            .expect("input email")
+    })
+}
+fn input_phone() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| {
+        Regex::new(
+            r"\+[1-9][\d ().-]{7,18}\d|\([2-9]\d{2}\) ?[2-9]\d{2}[-. ]\d{4}|[2-9]\d{2}[-.][2-9]\d{2}[-.]\d{4}",
+        )
+        .expect("input phone")
+    })
+}
+
+fn char_before(text: &str, at: usize) -> Option<char> {
+    text[..at].chars().next_back()
+}
+fn char_after(text: &str, at: usize) -> Option<char> {
+    text[at..].chars().next()
+}
+
+/// The match stands alone: not glued to letters, digits, `-`, `_` or `/` (UUIDs, ids, paths, hyphenated
+/// codes), and not the middle of a dotted number (versions, IP addresses, decimals).
+fn standalone(text: &str, start: usize, end: usize) -> bool {
+    let glued = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '/');
+    if char_before(text, start).is_some_and(glued) || char_after(text, end).is_some_and(glued) {
+        return false;
+    }
+    let dotted_digit = |c: Option<char>, other: Option<char>| {
+        matches!(c, Some('.') | Some(',')) && other.is_some_and(|d| d.is_ascii_digit())
+    };
+    let before_dot = char_before(text, start);
+    let before_digit = text[..start]
+        .chars()
+        .rev()
+        .nth(1)
+        .filter(|d| d.is_ascii_digit());
+    let after_dot = char_after(text, end);
+    let after_digit = text[end..].chars().nth(1).filter(|d| d.is_ascii_digit());
+    !(dotted_digit(before_dot, before_digit) || dotted_digit(after_dot, after_digit))
+}
+
+/// A card number: a known issuer prefix with that issuer's length, Luhn-valid, not one repeated digit.
+fn plausible_card(m: &str) -> bool {
+    let d: Vec<u8> = m.bytes().filter(u8::is_ascii_digit).map(|b| b - b'0').collect();
+    let n = d.len();
+    if d.iter().all(|x| *x == d[0]) || !luhn(&d.iter().map(|x| x.to_string()).collect::<String>()) {
+        return false;
+    }
+    let p2 = u32::from(d[0]) * 10 + u32::from(d[1]);
+    let p4 = d[..4].iter().fold(0u32, |a, x| a * 10 + u32::from(*x));
+    match d[0] {
+        4 => matches!(n, 13 | 16 | 19),
+        5 => (51..=55).contains(&p2) && n == 16,
+        2 => (2221..=2720).contains(&p4) && n == 16,
+        3 => match p2 {
+            34 | 37 => n == 15,
+            35 => (16..=19).contains(&n),
+            36 | 38 | 39 => (14..=19).contains(&n),
+            30 => (300..=305).contains(&(p4 / 10)) && (14..=19).contains(&n),
+            _ => false,
+        },
+        6 => (p4 == 6011 || p2 == 65 || (644..=649).contains(&(p4 / 10))) && (16..=19).contains(&n),
+        _ => false,
+    }
+}
+
+/// A US social security number by the issuing rules: area not 000, 666 or 9xx; group not 00; serial not 0000.
+fn plausible_ssn(m: &str) -> bool {
+    let area: u32 = m[..3].parse().unwrap_or(0);
+    let group: u32 = m[4..6].parse().unwrap_or(0);
+    let serial: u32 = m[7..].parse().unwrap_or(0);
+    area != 0 && area != 666 && area < 900 && group != 0 && serial != 0
+}
+
+/// Total digits of a `+` number, 9 to 15 (E.164 allows 15), with no run of two separators.
+fn plausible_intl_phone(m: &str) -> bool {
+    if !m.starts_with('+') {
+        return true;
+    }
+    let digits = m.bytes().filter(u8::is_ascii_digit).count();
+    (9..=15).contains(&digits) && !m.contains("  ") && !m.contains("--") && !m.contains("..")
+}
+
+/// An address on a real-looking domain. `git@host` (an ssh clone URL) is not personal data.
+fn plausible_email(m: &str) -> bool {
+    !m.to_ascii_lowercase().starts_with("git@")
+}
+
+fn replace_where(
+    text: &str,
+    re: &Regex,
+    kind: &'static str,
+    counts: &mut Counts,
+    keep: &dyn Fn(&str) -> bool,
+) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0;
+    for m in re.find_iter(text) {
+        if m.start() < last || !standalone(text, m.start(), m.end()) || !keep(m.as_str()) {
+            continue;
+        }
+        out.push_str(&text[last..m.start()]);
+        out.push_str("[redacted:");
+        out.push_str(kind);
+        out.push(']');
+        last = m.end();
+        *counts.entry(kind).or_insert(0) += 1;
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+/// `text` with personal data replaced by `[redacted:<kind>]`, and how many of each kind. The detectors are
+/// deliberately stricter than the response ones, since a hit here rewrites or stops the agent's own request:
+/// cards need a known issuer prefix, that issuer's length and a valid Luhn sum; SSNs follow the issuing rules;
+/// phone numbers need a `+` prefix or a US shape with a valid area code; emails need a letter-led domain; and
+/// every match must stand alone (not part of a UUID, a hyphenated code, a path, a version or an IP address).
+/// Plus the credential shapes of [`secret`]. A heuristic: it will miss unformatted or unusual data.
+pub fn redact_input_pii(text: &str) -> (String, Counts) {
+    let mut counts = Counts::new();
+    let mut out = replace_where(text, input_card(), "card", &mut counts, &plausible_card);
+    out = replace_where(&out, input_ssn(), "ssn", &mut counts, &plausible_ssn);
+    out = replace_where(&out, input_email(), "email", &mut counts, &plausible_email);
+    out = replace_where(&out, secret(), "secret", &mut counts, &|_| true);
+    out = replace_where(&out, input_phone(), "phone", &mut counts, &plausible_intl_phone);
+    (out, counts)
+}
+
+/// Counts of personal data in `text`, without changing it.
+pub fn scan_input(text: &str) -> Counts {
+    redact_input_pii(text).1
+}
+
+/// What the input check decided for one model request.
+#[derive(Debug, PartialEq, Eq)]
+pub enum InputVerdict {
+    /// Nothing found, or the mode is off.
+    Clean,
+    /// Found and journaled; send unchanged.
+    Flagged(Counts),
+    /// Found; send this body instead.
+    Redacted(Counts),
+    /// Found; refuse the call.
+    Blocked(Counts),
+}
+
+fn walk(v: &mut serde_json::Value, f: &mut dyn FnMut(&str) -> Option<String>) {
+    match v {
+        serde_json::Value::String(s) => {
+            if s.len() <= MAX_INPUT_STRING && !s.starts_with("data:") {
+                if let Some(new) = f(s) {
+                    *s = new;
+                }
+            }
+        }
+        serde_json::Value::Array(a) => a.iter_mut().for_each(|x| walk(x, f)),
+        serde_json::Value::Object(o) => o.values_mut().for_each(|x| walk(x, f)),
+        _ => {}
+    }
+}
+
+/// Applies `mode` to every string value of a JSON request body (keys are not scanned), in place for `Redact`.
+pub fn check_input_json(mode: InputPiiMode, body: &mut serde_json::Value) -> InputVerdict {
+    if mode == InputPiiMode::Off {
+        return InputVerdict::Clean;
+    }
+    let mut counts = Counts::new();
+    walk(body, &mut |s| {
+        let (clean, c) = redact_input_pii(s);
+        if c.is_empty() {
+            return None;
+        }
+        for (k, n) in c {
+            *counts.entry(k).or_insert(0) += n;
+        }
+        Some(clean)
+    });
+    verdict(mode, counts)
+}
+
+/// Applies `mode` to plain text; returns the verdict and, for `Redact`, the cleaned text.
+pub fn check_input_text(mode: InputPiiMode, text: &str) -> (InputVerdict, Option<String>) {
+    if mode == InputPiiMode::Off {
+        return (InputVerdict::Clean, None);
+    }
+    let (clean, counts) = redact_input_pii(text);
+    let redact = mode == InputPiiMode::Redact && !counts.is_empty();
+    (verdict(mode, counts), redact.then_some(clean))
+}
+
+fn verdict(mode: InputPiiMode, counts: Counts) -> InputVerdict {
+    if counts.is_empty() {
+        return InputVerdict::Clean;
+    }
+    match mode {
+        InputPiiMode::Off => InputVerdict::Clean,
+        InputPiiMode::Flag => InputVerdict::Flagged(counts),
+        InputPiiMode::Redact => InputVerdict::Redacted(counts),
+        InputPiiMode::Block => InputVerdict::Blocked(counts),
+    }
+}
+
+/// The journal detail for an input finding: kinds and counts only.
+pub fn input_detail(counts: &Counts, path: &str) -> serde_json::Value {
+    serde_json::json!({ "kind": "input_pii", "path": path, "matched": counts.keys().collect::<Vec<_>>(), "counts": counts })
+}
+
+/// The refusal text for a blocked request: names the kinds, never the data.
+pub fn input_block_message(counts: &Counts) -> String {
+    format!(
+        "model request blocked by guardrail: it contains personal data ({})",
+        counts.keys().copied().collect::<Vec<_>>().join(", ")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,5 +565,101 @@ mod tests {
             (InjectionMode::Block, PiiMode::Redact)
         );
         assert!(serde_json::from_str::<Guardrails>(r#"{"injection":"nope"}"#).is_err());
+    }
+
+    fn kinds(text: &str) -> Vec<&'static str> {
+        scan_input(text).keys().copied().collect()
+    }
+
+    #[test]
+    fn input_scan_finds_real_personal_data_and_counts_it() {
+        let c = scan_input(
+            "mail ana@example.com and bo@corp.example.org, ssn 123-45-6789, card 4111 1111 1111 1111, \
+             amex 3782 822463 10005, call +1 415 555 2671 or (415) 555-2671 or 415-555-2671",
+        );
+        assert_eq!(c.get("email"), Some(&2));
+        assert_eq!(c.get("ssn"), Some(&1));
+        assert_eq!(c.get("card"), Some(&2));
+        assert_eq!(c.get("phone"), Some(&3));
+        let (out, _) = redact_input_pii("card 5555555555554444 and 4012888888881881.");
+        assert_eq!(out, "card [redacted:card] and [redacted:card].");
+        assert_eq!(kinds("key AKIAABCDEFGHIJKLMNOP"), vec!["secret"]);
+    }
+
+    #[test]
+    fn input_scan_leaves_ids_dates_versions_and_codes_alone() {
+        for text in [
+            "id 123e4567-e89b-12d3-a456-426614174000",
+            "uuid 4111111111111111-aaaa and 9f4111111111111111",
+            "at 2024-01-15T10:30:00Z on 2024-01-15",
+            "order 1234 5678 9012 3456 shipped",
+            "order 4111111111111112 failed luhn",
+            "ts 1700000000000 and 1700000000123456",
+            "ticket ABC-123-4567 and INV-2024-000123",
+            "po 20240115123456789",
+            "version 1.2.3, 10.123.456.7890, ip 192.168.100.1234, pi 3.14159265358979",
+            "see react@18.2.0 and pkg@1.2.beta and lodash@4.17.21",
+            "git clone git@github.com:org/repo.git",
+            "ssn-like 000-12-3456 666-12-3456 900-12-3456 123-00-4567 123-45-0000",
+            "range 12-345-67-8901 and 1234-56-7890",
+            "sum 555 + 1234567890 and a+12345678901",
+            "phone-ish 123-456-7890 (area starts with 1) 11/22/3333",
+            "same digits 4444444444444444 and 0000000000000000",
+            "sha 9fceb02d0ae598e95dc970b74767f19372d61724",
+            "path /var/log/4111111111111111/x",
+        ] {
+            assert!(kinds(text).is_empty(), "{text}: {:?}", kinds(text));
+        }
+    }
+
+    #[test]
+    fn input_json_is_scanned_by_value_not_by_key_and_redacted_in_place() {
+        let mut body = serde_json::json!({
+            "model": "m",
+            "messages": [
+                {"role": "user", "content": "line one\n4111111111111111\nmail ana@example.com"},
+                {"role": "user", "content": [{"type": "text", "text": "ssn 123-45-6789"},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,4111111111111111"}}]},
+            ],
+            "ana@example.com": "a key is not scanned",
+        });
+        let v = check_input_json(InputPiiMode::Redact, &mut body);
+        let InputVerdict::Redacted(c) = v else { panic!("{v:?}") };
+        assert_eq!((c["card"], c["email"], c["ssn"]), (1, 1, 1));
+        let s = body.to_string();
+        assert!(s.contains("[redacted:card]") && s.contains("[redacted:ssn]"));
+        assert!(!s.contains("4111111111111111\\n") && !s.contains("123-45-6789"));
+        assert!(s.contains("data:image/png;base64,4111111111111111"));
+        assert!(s.contains("\"ana@example.com\":"));
+    }
+
+    #[test]
+    fn input_modes_pick_the_verdict() {
+        let text = "mail ana@example.com";
+        assert_eq!(check_input_text(InputPiiMode::Off, text), (InputVerdict::Clean, None));
+        let (v, t) = check_input_text(InputPiiMode::Flag, text);
+        assert!(matches!(v, InputVerdict::Flagged(_)) && t.is_none());
+        let (v, t) = check_input_text(InputPiiMode::Redact, text);
+        assert!(matches!(v, InputVerdict::Redacted(_)));
+        assert_eq!(t.as_deref(), Some("mail [redacted:email]"));
+        let (v, _) = check_input_text(InputPiiMode::Block, text);
+        let InputVerdict::Blocked(c) = v else { panic!() };
+        let msg = input_block_message(&c);
+        assert!(msg.contains("email") && !msg.contains("ana"));
+        assert!(!input_detail(&c, "x").to_string().contains("ana"));
+        assert_eq!(check_input_text(InputPiiMode::Block, "nothing").0, InputVerdict::Clean);
+    }
+
+    #[test]
+    fn input_pii_parses_validates_and_stays_off_by_default() {
+        let g: Guardrails = serde_json::from_str(r#"{"input_pii":"block"}"#).unwrap();
+        assert_eq!(g.input_pii, InputPiiMode::Block);
+        assert!(!g.is_off() && g.responses_off());
+        assert!(serde_json::from_str::<Guardrails>(r#"{"input_pii":"yes"}"#).is_err());
+        assert_eq!(Guardrails::default().input_pii, InputPiiMode::Off);
+        assert_eq!(
+            serde_json::to_string(&Guardrails::default()).unwrap(),
+            r#"{"injection":"off","pii":"off"}"#
+        );
     }
 }
