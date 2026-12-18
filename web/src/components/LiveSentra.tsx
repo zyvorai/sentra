@@ -16,7 +16,7 @@ const CORE = { x: 100, y: 90 }
 /** The fleet as a constellation (`decorative` hides it from assistive tech, for a backdrop that says nothing a person needs): a core with one node per real VM (up to eight, running ones first), each in the colour of
     its state. A running VM's line has moving dashes; every other line is still. With no VMs it shows the empty core. The svg
     carries one sentence for a screen reader that says what it shows, and the VM table below lists every VM. */
-export function LiveFabric({ vms, decorative = false }: { vms: FleetVM[]; decorative?: boolean }) {
+export function LiveSentra({ vms, decorative = false }: { vms: FleetVM[]; decorative?: boolean }) {
   const counts = fleetCounts(vms)
   const { nodes, overflow } = fabricNodes(vms, { cx: CORE.x, cy: CORE.y, r: 62, max: 8 })
   return (

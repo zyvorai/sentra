@@ -15,7 +15,7 @@ import { formatUserError } from '../utils/apiError'
 import { toastFailure } from '../utils/toastError'
 import { hintsForError } from '../utils/daemonHints'
 import { GettingStarted } from '../components/GettingStarted'
-import { LiveFabric } from '../components/LiveFabric'
+import { LiveSentra } from '../components/LiveSentra'
 import { VMLoad } from '../components/VMLoad'
 import { fleetCounts, vmLoadFrom } from '../lib/fleet'
 import { StatTile } from '../components/StatTile'
@@ -197,7 +197,7 @@ export default function Dashboard() {
       <div className="glass-panel sn-hero relative overflow-hidden">
         <AuroraBackdrop />
         <div className="pointer-events-none absolute right-2 top-2 hidden h-72 w-80 md:block lg:right-8">
-          <LiveFabric vms={vms} />
+          <LiveSentra vms={vms} />
         </div>
         <div className="relative max-w-3xl">
           <span className="sn-eyebrow">{greeting} · infrastructure</span>
