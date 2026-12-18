@@ -1547,11 +1547,14 @@ mod tests {
     }
 
     /// Points the session at a freshly deployed version of its agent whose guardrails carry `input_pii`.
-    async fn with_input_pii(state: &Arc<AppState>, session: &SessionRecord, mode: &str) -> SessionRecord {
-        let manifest = serde_json::from_value(
-            json!({"template": "t", "guardrails": {"input_pii": mode}}),
-        )
-        .unwrap();
+    async fn with_input_pii(
+        state: &Arc<AppState>,
+        session: &SessionRecord,
+        mode: &str,
+    ) -> SessionRecord {
+        let manifest =
+            serde_json::from_value(json!({"template": "t", "guardrails": {"input_pii": mode}}))
+                .unwrap();
         let deployed = state
             .store
             .deploy_agent(crate::model::DeployAgentRequest {
@@ -1574,23 +1577,40 @@ mod tests {
         let (state, session) = state_for(port).await;
         let session = with_input_pii(&state, &session, "redact").await;
         let op = operator(state.clone(), ApprovalStatus::Approved);
-        call(&state, &session, "uc", &spec(port), "mail ana@example.com now")
-            .await
-            .unwrap();
+        call(
+            &state,
+            &session,
+            "uc",
+            &spec(port),
+            "mail ana@example.com now",
+        )
+        .await
+        .unwrap();
         op.await.unwrap();
         let sent = seen.lock().unwrap()[0].1.clone();
         assert!(sent.contains("[redacted:email]") && !sent.contains("ana@example.com"));
         let rows = state.store.audit.list(Some(session.id), 100).await.unwrap();
-        let row = rows.iter().find(|r| r.action == "guardrail.redact").unwrap();
+        let row = rows
+            .iter()
+            .find(|r| r.action == "guardrail.redact")
+            .unwrap();
         assert_eq!(row.detail["counts"], json!({"email": 1}));
-        assert!(!serde_json::to_string(&rows).unwrap().contains("ana@example.com"));
+        assert!(!serde_json::to_string(&rows)
+            .unwrap()
+            .contains("ana@example.com"));
 
         let (port, seen) = stub(200, "ok").await;
         let (state, session) = state_for(port).await;
         let session = with_input_pii(&state, &session, "block").await;
-        let err = call(&state, &session, "uc", &spec(port), "mail ana@example.com now")
-            .await
-            .unwrap_err();
+        let err = call(
+            &state,
+            &session,
+            "uc",
+            &spec(port),
+            "mail ana@example.com now",
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.status(), StatusCode::FORBIDDEN);
         assert!(!err.message().contains("ana@"), "{}", err.message());
         assert!(seen.lock().unwrap().is_empty());

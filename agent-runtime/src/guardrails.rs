@@ -254,8 +254,10 @@ fn input_ssn() -> &'static Regex {
 fn input_email() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| {
-        Regex::new(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}")
-            .expect("input email")
+        Regex::new(
+            r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}",
+        )
+        .expect("input email")
     })
 }
 fn input_phone() -> &'static Regex {
@@ -298,7 +300,11 @@ fn standalone(text: &str, start: usize, end: usize) -> bool {
 
 /// A card number: a known issuer prefix with that issuer's length, Luhn-valid, not one repeated digit.
 fn plausible_card(m: &str) -> bool {
-    let d: Vec<u8> = m.bytes().filter(u8::is_ascii_digit).map(|b| b - b'0').collect();
+    let d: Vec<u8> = m
+        .bytes()
+        .filter(u8::is_ascii_digit)
+        .map(|b| b - b'0')
+        .collect();
     let n = d.len();
     if d.iter().all(|x| *x == d[0]) || !luhn(&d.iter().map(|x| x.to_string()).collect::<String>()) {
         return false;
@@ -379,7 +385,13 @@ pub fn redact_input_pii(text: &str) -> (String, Counts) {
     out = replace_where(&out, input_ssn(), "ssn", &mut counts, &plausible_ssn);
     out = replace_where(&out, input_email(), "email", &mut counts, &plausible_email);
     out = replace_where(&out, secret(), "secret", &mut counts, &|_| true);
-    out = replace_where(&out, input_phone(), "phone", &mut counts, &plausible_intl_phone);
+    out = replace_where(
+        &out,
+        input_phone(),
+        "phone",
+        &mut counts,
+        &plausible_intl_phone,
+    );
     (out, counts)
 }
 
@@ -624,7 +636,9 @@ mod tests {
             "ana@example.com": "a key is not scanned",
         });
         let v = check_input_json(InputPiiMode::Redact, &mut body);
-        let InputVerdict::Redacted(c) = v else { panic!("{v:?}") };
+        let InputVerdict::Redacted(c) = v else {
+            panic!("{v:?}")
+        };
         assert_eq!((c["card"], c["email"], c["ssn"]), (1, 1, 1));
         let s = body.to_string();
         assert!(s.contains("[redacted:card]") && s.contains("[redacted:ssn]"));
@@ -636,18 +650,26 @@ mod tests {
     #[test]
     fn input_modes_pick_the_verdict() {
         let text = "mail ana@example.com";
-        assert_eq!(check_input_text(InputPiiMode::Off, text), (InputVerdict::Clean, None));
+        assert_eq!(
+            check_input_text(InputPiiMode::Off, text),
+            (InputVerdict::Clean, None)
+        );
         let (v, t) = check_input_text(InputPiiMode::Flag, text);
         assert!(matches!(v, InputVerdict::Flagged(_)) && t.is_none());
         let (v, t) = check_input_text(InputPiiMode::Redact, text);
         assert!(matches!(v, InputVerdict::Redacted(_)));
         assert_eq!(t.as_deref(), Some("mail [redacted:email]"));
         let (v, _) = check_input_text(InputPiiMode::Block, text);
-        let InputVerdict::Blocked(c) = v else { panic!() };
+        let InputVerdict::Blocked(c) = v else {
+            panic!()
+        };
         let msg = input_block_message(&c);
         assert!(msg.contains("email") && !msg.contains("ana"));
         assert!(!input_detail(&c, "x").to_string().contains("ana"));
-        assert_eq!(check_input_text(InputPiiMode::Block, "nothing").0, InputVerdict::Clean);
+        assert_eq!(
+            check_input_text(InputPiiMode::Block, "nothing").0,
+            InputVerdict::Clean
+        );
     }
 
     #[test]

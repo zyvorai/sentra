@@ -433,8 +433,7 @@ async fn apply_input_guardrail(
         InputVerdict::Redacted(c) => {
             journal(AuditPhase::Performed, "guardrail.redact", &c).await;
             if let Ok(bytes) = serde_json::to_vec(&body) {
-                request.body_base64 =
-                    Some(base64::engine::general_purpose::STANDARD.encode(bytes));
+                request.body_base64 = Some(base64::engine::general_purpose::STANDARD.encode(bytes));
                 request
                     .headers
                     .retain(|n, _| !n.eq_ignore_ascii_case("content-length"));
@@ -3874,8 +3873,15 @@ pub(crate) mod ask_tests {
             .await
             .unwrap_err();
         assert_eq!(err.0, StatusCode::FORBIDDEN);
-        assert!(err.1.contains("personal data") && !err.1.contains("ana@"), "{}", err.1);
-        assert!(seen.lock().unwrap().is_empty(), "a blocked call is never sent");
+        assert!(
+            err.1.contains("personal data") && !err.1.contains("ana@"),
+            "{}",
+            err.1
+        );
+        assert!(
+            seen.lock().unwrap().is_empty(),
+            "a blocked call is never sent"
+        );
         let rows = state.store.audit.list(Some(session.id), 100).await.unwrap();
         assert!(rows.iter().any(|r| r.action == "guardrail.block"));
         // A request with nothing in it still goes through.
