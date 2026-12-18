@@ -308,6 +308,12 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         )
         .route("/v1/agents/{name}/promote", post(promote_agent))
         .route(
+            "/v1/agents/{name}/canary",
+            get(crate::canary::get_canary)
+                .post(crate::canary::start_canary)
+                .delete(crate::canary::end_canary),
+        )
+        .route(
             "/v1/agents/{name}/warm-pool",
             get(get_warm_pool).post(reconcile_warm_pool),
         )
@@ -1226,6 +1232,8 @@ async fn admit_session(
 ) -> ApiResult<(StatusCode, Json<SessionView>)> {
     let admission_started = std::time::Instant::now();
     let admitted_at = Utc::now();
+    // A pinned version, a shadow run and a caller that names a digest are never part of a canary.
+    let canary_eligible = pinned.is_none() && !shadow && expected_digest.is_none();
     let agent = match pinned {
         Some(agent) => agent,
         None => state
@@ -1233,6 +1241,11 @@ async fn admit_session(
             .get_agent(&req.agent)
             .await
             .ok_or_else(|| ApiError::not_found("agent not found"))?,
+    };
+    let agent = if canary_eligible {
+        crate::canary::pick(&state, &agent).await.unwrap_or(agent)
+    } else {
+        agent
     };
 
     // Use this exact record for pool selection, cold provisioning and the

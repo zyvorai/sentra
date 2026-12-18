@@ -374,6 +374,13 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         (["agents", name], "DELETE") if is_agent_name(name) => {
             Some(rule(format!("/v1/agents/{name}"), Access::Admin))
         }
+        // A canary sends a share of new sessions to another version: seeing it is read, changing it is admin.
+        (["agents", name, "canary"], "GET") if is_agent_name(name) => {
+            Some(rule(format!("/v1/agents/{name}/canary"), Access::Read))
+        }
+        (["agents", name, "canary"], "POST" | "DELETE") if is_agent_name(name) => {
+            Some(rule(format!("/v1/agents/{name}/canary"), Access::Admin))
+        }
         (["agents", name, "promote"], "POST") if is_agent_name(name) => {
             Some(rule(format!("/v1/agents/{name}/promote"), Access::Admin))
         }
@@ -657,6 +664,13 @@ mod tests {
         );
         assert!(get("agents/reader/versions/../bom").is_none());
         assert!(get("agents/reader/versions/NOT-HEX/bom").is_none());
+        assert_eq!(get("agents/reader/canary").unwrap().access, Access::Read);
+        for m in [Method::POST, Method::DELETE] {
+            let c = classify(&m, "agents/reader/canary").unwrap();
+            assert_eq!((c.access, c.upstream.as_str()), (Access::Admin, "/v1/agents/reader/canary"));
+        }
+        assert!(classify(&Method::POST, "agents/../canary").is_none());
+        assert!(classify(&Method::PUT, "agents/reader/canary").is_none());
         let shadow = classify(&Method::POST, "agents/code-fixer/shadow").unwrap();
         assert_eq!(shadow.access, Access::Admin);
         assert_eq!(shadow.upstream, "/v1/agents/code-fixer/shadow");

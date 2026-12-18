@@ -29,6 +29,7 @@ pub mod binary_id;
 pub mod bom;
 pub mod browse_ifc;
 pub mod browser;
+pub mod canary;
 pub mod card;
 pub mod changeset_policy;
 pub mod chatops;

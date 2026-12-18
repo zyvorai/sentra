@@ -688,6 +688,11 @@ export function mockBody(path) {
   { const m = /^\/agent\/agents\/([^/]+)\/versions$/.exec(p)
     if (m) { const a = AGENTS.find((x) => x.name === m[1]); if (!a) return { live: '', items: [] }
       return { live: a.version, items: [a, { ...a, version: '9f8e7d6c5b4a', created_at: ago(3600 * 30) }, { ...a, version: '0a1b2c3d4e5f', created_at: ago(86400 * 6) }] } } }
+  { const m = /^\/agent\/agents\/([^/]+)\/canary$/.exec(p)
+    if (m) { const a = AGENTS.find((x) => x.name === m[1]); if (!a || a !== AGENTS[0]) return undefined
+      return { agent: a.name, version: '9f8e7d6c5b4a', percent: 10, state: 'active', started_at: ago(3600 * 5), eval_gate_skipped: false, live_version: a.version,
+        canary: { runs: 12, failed: 1, rated: 4, down: 1 }, live: { runs: 80, failed: 2, rated: 20, down: 1 },
+        abort_rule: { failed_runs: 3, min_rated_runs: 10, thumbs_down_gap_points: 20 } } } }
   if (p === '/agents') return { items: AGENTS }
   m = p.match(/^\/agents\/([^/]+)$/)
   if (m) return AGENTS.find((x) => x.name === m[1]) ?? AGENTS[0]

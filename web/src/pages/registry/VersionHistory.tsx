@@ -5,12 +5,16 @@ import { Link } from 'react-router'
 import { reviewLink } from '../../lib/releaseReview'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  endCanary,
   getAgentBom,
+  getCanary,
   listAgentVersions,
   listEvalRuns,
   promoteAgentVersion,
+  startCanary,
   startShadowRun,
   type AgentVersions,
+  type CanaryView,
   type EvalRun,
 } from '../../api/agentGateway'
 import type { AgentRecord } from '../../api/agents'
@@ -18,6 +22,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useToastContext } from '../../contexts/ToastContext'
 import { bomFileName } from '../../lib/agentBom'
 import { ago } from '../../lib/agentOverview'
+import { abortRuleText, abortedNotice, CANARY_SHARES, describeStats } from '../../lib/canary'
 import { latestRatePerVersion, promoteVerdict } from '../../lib/promote'
 import { diffManifest, previousVersion, scoreTrend } from '../../lib/versionDiff'
 import type { RegistryEntry } from '../../lib/registry'
@@ -41,9 +46,13 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
   const [busy, setBusy] = useState<string | null>(null)
   const [gateWhy, setGateWhy] = useState<string | null>(null)
   const [replays, setReplays] = useState(0)
+  const [canary, setCanary] = useState<CanaryView | null>(null)
+  const [canaryFor, setCanaryFor] = useState<string | null>(null)
+  const [share, setShare] = useState<number>(10)
+  const [canaryWhy, setCanaryWhy] = useState<string | null>(null)
 
   const load = useCallback(async () => {
-    const [v, r] = await Promise.allSettled([listAgentVersions(name), listEvalRuns()])
+    const [v, r, c] = await Promise.allSettled([listAgentVersions(name), listEvalRuns(), getCanary(name)])
     if (v.status === 'fulfilled') {
       setData(v.value)
       setError(null)
@@ -51,6 +60,7 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
       setError(formatUserError(v.reason))
     }
     if (r.status === 'fulfilled') setRuns(r.value.items ?? [])
+    if (c.status === 'fulfilled') setCanary(c.value)
   }, [name])
 
   useEffect(() => {
@@ -93,6 +103,37 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
     }
   }
 
+  /** Starts a canary. The runtime holds back a version the evals do not back; the second click starts it anyway. */
+  const beginCanary = async (version: string, skipEvalGate: boolean) => {
+    setBusy(version)
+    try {
+      await startCanary(name, version, share, skipEvalGate)
+      toast.success(`${share}% of new sessions now run ${version.slice(0, 8)}`)
+      setCanaryFor(null)
+      setCanaryWhy(null)
+      await load()
+    } catch (e) {
+      const why = formatUserError(e)
+      if (!skipEvalGate && why.includes('eval gate')) setCanaryWhy(why.replace(/^.*eval gate:\s*/, ''))
+      else toastFailure(toast, 'Could not start the canary', e)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const stopCanary = async () => {
+    setBusy('canary')
+    try {
+      await endCanary(name)
+      toast.success('The canary has ended. The live version serves every new session.')
+      await load()
+    } catch (e) {
+      toastFailure(toast, 'Could not end the canary', e)
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const promote = async (version: string, enforce: boolean) => {
     setBusy(version)
     try {
@@ -120,6 +161,22 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
 
   return (
     <>
+    {canary?.state === 'active' ? (
+      <div className="sn-canary" role="status">
+        <p>
+          <strong>Canary:</strong> {canary.percent}% of new sessions run <code>{canary.version.slice(0, 8)}</code> since {ago(canary.started_at)}.
+        </p>
+        <p>This version: {describeStats(canary.canary)}. Live: {describeStats(canary.live)}.</p>
+        <p className="sn-muted">{abortRuleText(canary)}{canary.eval_gate_skipped ? ' It was started without the eval gate.' : ''}</p>
+        {admin ? (
+          <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" disabled={busy !== null} onClick={() => void stopCanary()}>
+            End canary
+          </button>
+        ) : null}
+      </div>
+    ) : abortedNotice(canary) ? (
+      <Notice tone="info">{abortedNotice(canary)}</Notice>
+    ) : null}
     {trend.length > 1 ? (
       <p className="sn-trend" aria-label={`Eval pass rate by version, oldest first: ${trend.map((p) => `${p.version.slice(0, 8)} ${p.rate}%`).join(', ')}`}>
         <span>Eval pass rate</span>
@@ -142,6 +199,7 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
               <span>{ago(v.created_at)}</span>
               <span>{stat ? `${stat.runs} run${stat.runs === 1 ? '' : 's'}` : 'no runs'}</span>
               <span title="Pass rate of the latest eval on this version">{rate === undefined ? 'no eval' : `eval ${rate}%`}</span>
+              <span className="sn-history-actions">
               <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" disabled={busy !== null}
                 title="Run this agent's recent finished runs again on this version (writes are refused) and compare"
                 onClick={() => void replay(v.version)}>Replay recent runs</button>
@@ -149,6 +207,11 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
                 <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" disabled={busy !== null}
                   title="Download this version's bill of materials (CycloneDX 1.6): template, pinned skills, model, hosts and settings"
                   onClick={() => void downloadBom(v.version)}>Bill of materials</button>
+              ) : null}
+              {admin && !live && canary?.state !== 'active' ? (
+                <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" disabled={busy !== null}
+                  title="Send a share of new sessions to this version while the live one serves the rest"
+                  onClick={() => { setCanaryFor(canaryFor === v.version ? null : v.version); setCanaryWhy(null) }}>Start canary</button>
               ) : null}
               {live ? (
                 <Pill tone="live">live</Pill>
@@ -166,8 +229,24 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
                   {confirm === v.version ? 'Make live anyway' : 'Make live'}
                 </button>
               )}
+              </span>
             </div>
             <Changes items={data.items} version={v.version} />
+            {canaryFor === v.version ? (
+              <div className="sn-canary-start">
+                <label>
+                  Share of new sessions{' '}
+                  <select value={share} onChange={(e) => setShare(Number(e.target.value))}>
+                    {CANARY_SHARES.map((n) => <option key={n} value={n}>{n}%</option>)}
+                  </select>
+                </label>
+                <button type="button" className="zf-btn zf-btn-primary zf-btn-sm" disabled={busy !== null}
+                  onClick={() => void beginCanary(v.version, canaryWhy !== null)}>
+                  {canaryWhy !== null ? 'Start anyway' : 'Start'}
+                </button>
+                {canaryWhy ? <p className="sn-card-warn" role="alert">The runtime held this back: {canaryWhy}.</p> : null}
+              </div>
+            ) : null}
             {!live && <Link className="auth-link" to={reviewLink(name,v.version)}>Review release</Link>}
             {confirm === v.version && gateWhy ? (
               <p className="sn-card-warn" role="alert">
