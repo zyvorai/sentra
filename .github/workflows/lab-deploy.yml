@@ -3,10 +3,11 @@
 # SSH uses the LAB_DEPLOY_KEY secret, a key that can log in as sus and nothing else.
 name: Lab deploy
 
+# Manual only. It ran on every push to main until 2026-12-18, when the host
+# started refusing the LAB_DEPLOY_KEY key (publickey denied for sus@80.79.5.173).
+# Re-add `push: branches: [main]` once the key works again.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 
 concurrency:
   group: lab-deploy
