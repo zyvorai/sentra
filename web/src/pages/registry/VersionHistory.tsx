@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import { reviewLink } from '../../lib/releaseReview'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  getAgentBom,
   listAgentVersions,
   listEvalRuns,
   promoteAgentVersion,
@@ -12,7 +13,9 @@ import {
   type AgentVersions,
   type EvalRun,
 } from '../../api/agentGateway'
+import { useAuth } from '../../contexts/AuthContext'
 import { useToastContext } from '../../contexts/ToastContext'
+import { bomFileName } from '../../lib/agentBom'
 import { ago } from '../../lib/agentOverview'
 import { latestRatePerVersion, promoteVerdict } from '../../lib/promote'
 import type { RegistryEntry } from '../../lib/registry'
@@ -26,6 +29,8 @@ import ShadowResults from './ShadowResults'
  *  The runtime enforces the same rule (`require_eval`), so a direct API call cannot skip it by accident. */
 export default function VersionHistory({ entry, onChanged }: { entry: RegistryEntry; onChanged: () => void }) {
   const toast = useToastContext()
+  const { user } = useAuth()
+  const admin = user?.role === 'admin'
   const name = entry.agent.name
   const [data, setData] = useState<AgentVersions | null>(null)
   const [runs, setRuns] = useState<EvalRun[]>([])
@@ -62,6 +67,24 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
       setReplays((n) => n + 1)
     } catch (e) {
       toastFailure(toast, 'Could not start the replay', e)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /** Saves the version's CycloneDX bill of materials as a file. */
+  const downloadBom = async (version: string) => {
+    setBusy(version)
+    try {
+      const bom = await getAgentBom(name, version)
+      const url = URL.createObjectURL(new Blob([JSON.stringify(bom, null, 2)], { type: 'application/vnd.cyclonedx+json' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = bomFileName(name, version)
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      toastFailure(toast, 'Could not download the bill of materials', e)
     } finally {
       setBusy(null)
     }
@@ -110,6 +133,11 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
               <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" disabled={busy !== null}
                 title="Run this agent's recent finished runs again on this version (writes are refused) and compare"
                 onClick={() => void replay(v.version)}>Replay recent runs</button>
+              {admin ? (
+                <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" disabled={busy !== null}
+                  title="Download this version's bill of materials (CycloneDX 1.6): template, pinned skills, model, hosts and settings"
+                  onClick={() => void downloadBom(v.version)}>Bill of materials</button>
+              ) : null}
               {live ? (
                 <Pill tone="live">live</Pill>
               ) : (

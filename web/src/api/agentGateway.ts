@@ -406,6 +406,9 @@ export interface AgentVersions {
   items: AgentRecord[]
 }
 export const listAgentVersions = (name: string) => apiGet<AgentVersions>(agentPath('agents', name, 'versions'))
+/** Admin: the CycloneDX 1.6 bill of materials of one deployed version (parts, pinned skills, model, hosts, settings). */
+export const getAgentBom = (name: string, version: string) =>
+  apiGet<unknown>(agentPath('agents', name, 'versions', version, 'bom'))
 /** `requireEval` makes the runtime refuse a version with no eval result or a clear drop (409 "eval gate: ..."). */
 export const promoteAgentVersion = (name: string, version: string, requireEval = false) =>
   apiPost<AgentRecord>(agentPath('agents', name, 'promote'), requireEval ? { version, require_eval: true } : { version })

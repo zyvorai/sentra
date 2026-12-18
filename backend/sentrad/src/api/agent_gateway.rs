@@ -88,6 +88,15 @@ fn rule(upstream: String, access: Access) -> Rule {
 
 /// Map a console request (`GET goals/{id}`) to the runtime route it may reach, or `None`.
 /// An agent name as the runtime accepts it: ASCII letters, digits, `.`, `_` and `-`, at most 80.
+/// A deployed version id: the lowercase hex prefix of its digest.
+fn is_version_id(version: &str) -> bool {
+    !version.is_empty()
+        && version.len() <= 64
+        && version
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 fn is_agent_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 80
@@ -351,6 +360,15 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         // rollback) changes what every new session runs, so it is admin only.
         (["agents", name, "versions"], "GET") if is_agent_name(name) => {
             Some(rule(format!("/v1/agents/{name}/versions"), Access::Read))
+        }
+        // The bill of materials lists an agent version's hosts, credential names and settings: admin only.
+        (["agents", name, "versions", version, "bom"], "GET")
+            if is_agent_name(name) && is_version_id(version) =>
+        {
+            Some(rule(
+                format!("/v1/agents/{name}/versions/{version}/bom"),
+                Access::Admin,
+            ))
         }
         // Retiring an agent removes it from every new session; admin only.
         (["agents", name], "DELETE") if is_agent_name(name) => {
@@ -632,6 +650,13 @@ mod tests {
         assert_eq!(get("feedback").unwrap().access, Access::Admin);
         assert_eq!(get("evidence").unwrap().access, Access::Admin);
         assert_eq!(get("controls").unwrap().access, Access::Admin);
+        let bom = get("agents/reader/versions/15ab785375eb/bom").unwrap();
+        assert_eq!(
+            (bom.access, bom.upstream.as_str()),
+            (Access::Admin, "/v1/agents/reader/versions/15ab785375eb/bom")
+        );
+        assert!(get("agents/reader/versions/../bom").is_none());
+        assert!(get("agents/reader/versions/NOT-HEX/bom").is_none());
         let shadow = classify(&Method::POST, "agents/code-fixer/shadow").unwrap();
         assert_eq!(shadow.access, Access::Admin);
         assert_eq!(shadow.upstream, "/v1/agents/code-fixer/shadow");

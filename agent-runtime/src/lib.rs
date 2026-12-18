@@ -26,6 +26,7 @@ pub mod attestation;
 pub mod audit;
 pub mod authz;
 pub mod binary_id;
+pub mod bom;
 pub mod browse_ifc;
 pub mod browser;
 pub mod card;
