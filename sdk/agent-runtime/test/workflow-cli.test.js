@@ -352,3 +352,22 @@ test("settle accounts for skipped work and never reads inherited session data", 
   assert.equal(requests[count], "GET /v1/sessions/2");
   assert.doesNotMatch(result.stdout, /sensitive|local-fixture/);
 });
+
+test("diff gates plan changes offline and keeps input values out of CLI output", async t => {
+  const { cwd, run, requests } = await setup(t);
+  const next = JSON.parse(await readFile(join(cwd, "plan.json"), "utf8"));
+  next.steps[0].input = "sensitive-replacement";
+  await writeFile(join(cwd, "next.json"), JSON.stringify(next));
+  const args = ["diff", "plan.json", "next.json"];
+  assert.equal((await run(...args)).code, 0);
+  await writeFile(join(cwd, "options.json"), JSON.stringify({ limits: { modified: 0 } }));
+  const result = await run(...args, "options.json");
+  assert.equal(result.code, 2, result.stderr);
+  assert.equal(JSON.parse(result.stdout).totals.affected, 2);
+  assert.doesNotMatch(result.stdout, /sensitive|local-fixture/);
+  await writeFile(join(cwd, "next.json"), "{sensitive");
+  const bad = await run(...args);
+  assert.equal(bad.code, 1);
+  assert.doesNotMatch(bad.stderr, /sensitive/);
+  assert.deepEqual(requests, []);
+});

@@ -654,3 +654,40 @@ export declare function settleWorkflowRetry(client: Fabric, plan: Workflow, opti
   priceFile: { currency: string; prices: Record<string, { input_per_mtok: number; output_per_mtok: number }> };
   signal?: AbortSignal;
 }): Promise<WorkflowSettlement>;
+
+export type WorkflowChangeMetric = "added" | "removed" | "modified" | "affected" |
+  "lostPins" | "changedPins" | "newTransfers" | "newUserBoundaries" | "extraElapsed" | "extraPeak";
+export interface WorkflowDiffOptions {
+  durations?: Record<string, number>;
+  limits?: Partial<Record<WorkflowChangeMetric, number>>;
+}
+export interface WorkflowTransferChange {
+  source: string;
+  target: string;
+  from: string;
+  to: string;
+  direct: boolean;
+}
+export type WorkflowScheduleSummary = Pick<WorkflowAnalysis,
+  "elapsed" | "peak" | "work" | "criticalPath" | "criticalDuration" | "concurrency">;
+export interface WorkflowDiff {
+  passed: boolean;
+  totals: Record<WorkflowChangeMetric, number>;
+  violations: Array<{ metric: WorkflowChangeMetric; actual: number; maximum: number }>;
+  added: string[];
+  removed: string[];
+  modified: Array<{ id: string; fields: string[] }>;
+  affected: Array<{ id: string; causes: string[] }>;
+  before: WorkflowScheduleSummary;
+  after: WorkflowScheduleSummary;
+  pinnedBefore: boolean;
+  pinnedAfter: boolean;
+  pins: Array<{ agent: string; change: "lost" | "added" | "changed" }>;
+  capacities: Array<{ agent: string; from: number | null; to: number | null }>;
+  newTransfers: WorkflowTransferChange[];
+  removedTransfers: WorkflowTransferChange[];
+  newUserBoundaries: Array<{ source: string; target: string }>;
+  clearedUserBoundaries: Array<{ source: string; target: string }>;
+}
+export declare function compareWorkflows(baseline: Workflow, candidate: Workflow,
+  options?: WorkflowDiffOptions): WorkflowDiff;
