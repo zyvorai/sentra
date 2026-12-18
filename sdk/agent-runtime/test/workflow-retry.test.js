@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { retryWorkflow, runWorkflow, workflowStatus } from "@zyvor/sentra-agent/workflow";
+import { retryWorkflow, runWorkflow, workflowStatus, workflowHistory } from "@zyvor/sentra-agent/workflow";
 
 const step = (id, needs = []) => ({ id, agent: "worker", needs, collect: needs });
 const plan = { steps: [
@@ -105,4 +105,82 @@ test("reject missing saved results and inconsistent terminal dependencies", asyn
   delete state.jobs[4].value;
   writeFileSync(checkpoint, JSON.stringify(state));
   assert.throws(() => retry(), /missing completed/);
+});
+
+test("history counts original sessions once across chained retries and hides saved values", async t => {
+  const { retry, checkpoint, destination, resume, original } = await fixture(t);
+  retry({ destination });
+  await resume(destination);
+  const last = destination + ".last";
+  retry({ checkpoint: destination, destination: last, steps: ["right"] });
+  await resume(last);
+  const paths = [last, checkpoint, destination];
+  const report = workflowHistory(paths, { sessions: 7, retries: 2, branches: 1 });
+  assert.equal(report.rootRunId, original.runId);
+  assert.equal(report.guarded, true);
+  assert.equal(report.passed, true);
+  assert.deepEqual(report.totals, {
+    sessions: 7, retries: 2, recovered: 2, failed: 2, unconfirmed: 0, reused: 3,
+    branches: 1, overlaps: 0,
+  });
+  assert.equal(report.runs[1].retained, 1);
+  assert.equal(report.runs[2].completed, 5);
+  assert.equal(report.agents[0].sessions, 7);
+  assert.doesNotMatch(JSON.stringify(report), /private-|session-|original.json|fingerprint|policyHash/);
+  assert.deepEqual(workflowHistory(paths.reverse()), report);
+});
+
+test("history separates sibling executions from shared results and gates overlap", async t => {
+  const { retry, checkpoint, destination, resume, original } = await fixture(t);
+  const other = destination + ".other";
+  const a = retry({ destination }), b = retry({ destination: other });
+  assert.equal(workflowHistory([checkpoint, destination, other]).totals.sessions, 3);
+  await resume(destination);
+  await resume(other);
+  const report = workflowHistory([other, destination, checkpoint],
+    { branches: 1, overlaps: 0, retries: 1, sessions: 4 });
+  assert.equal(report.passed, false);
+  assert.deepEqual(report.overlaps, [{
+    parentRunId: original.runId, step: "left", runs: [a.runId, b.runId].sort(),
+  }]);
+  assert.equal(report.totals.sessions, 5);
+  assert.equal(report.totals.reused, 2);
+  assert.deepEqual(report.violations.map(v => v.metric), ["sessions", "retries", "branches", "overlaps"]);
+});
+
+test("history rejects missing parents, mixed policy, duplicate identities and modified reuse", async t => {
+  const { retry, checkpoint, destination } = await fixture(t);
+  retry({ destination });
+  assert.throws(() => workflowHistory([destination]), /inconsistent/);
+  assert.throws(() => workflowHistory([checkpoint, checkpoint]), /inconsistent/);
+  const before = readFileSync(destination, "utf8");
+  for (const mutate of [
+    state => { state.parentRunId = state.runId; },
+    state => { state.fingerprint = "b".repeat(64); },
+    state => { delete state.policyHash; },
+    state => { state.jobs[4].value = "changed"; },
+    state => { state.jobs[4].sessionId = "replacement"; },
+    state => { state.jobs[0].id = "wrong"; },
+    state => { state.jobs[2].status = "running"; state.jobs[2].sessionId = state.jobs[4].sessionId; },
+  ]) {
+    const state = JSON.parse(before);
+    mutate(state);
+    writeFileSync(destination, JSON.stringify(state));
+    assert.throws(() => workflowHistory([checkpoint, destination]), /inconsistent/);
+  }
+  for (const limits of [{ retries: -1 }, { sessions: 1.5 }, { unknown: 0 }, null, []]) {
+    assert.throws(() => workflowHistory([checkpoint], limits), TypeError);
+  }
+});
+
+test("history separates unconfirmed admissions from known executions", async t => {
+  const { retry, checkpoint, destination } = await fixture(t);
+  retry({ destination });
+  const state = JSON.parse(readFileSync(destination, "utf8"));
+  state.jobs[2].status = "starting";
+  writeFileSync(destination, JSON.stringify(state));
+  const report = workflowHistory([checkpoint, destination], { unconfirmed: 0 });
+  assert.equal(report.totals.sessions, 3);
+  assert.equal(report.runs[1].pending, 1);
+  assert.deepEqual(report.violations, [{ metric: "unconfirmed", actual: 1, maximum: 0 }]);
 });

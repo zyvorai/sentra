@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { readFile } from "node:fs/promises";
 import { Fabric } from "./index.js";
-import { retryWorkflow, WorkflowPolicyError, reconcileWorkflow, analyzeWorkflow, preflightWorkflow, runWorkflow, validateWorkflow, workflowStatus } from "./workflow.js";
+import { workflowHistory, retryWorkflow, WorkflowPolicyError, reconcileWorkflow, analyzeWorkflow, preflightWorkflow, runWorkflow, validateWorkflow, workflowStatus } from "./workflow.js";
 
 function retryOptions(args) {
   const options = {};
@@ -19,6 +19,19 @@ function retryOptions(args) {
 export async function workflowCommand(args) {
   const [command, file, checkpoint] = args;
   const print = data => console.log(JSON.stringify(data, null, 2));
+  if (command === "history") {
+    const paths = args.slice(1);
+    let limits;
+    if (paths.length >= 3 && paths.at(-2) === "--limits") {
+      const data = await readFile(paths.pop(), "utf8");
+      paths.pop();
+      try { limits = JSON.parse(data); } catch { throw new Error("invalid workflow history limits JSON"); }
+    }
+    if (paths.some(path => path.startsWith("--"))) throw new Error("unexpected history option");
+    const report = workflowHistory(paths, limits);
+    print(report);
+    return report.passed ? 0 : 2;
+  }
   if (command === "status" && args.length === 2) {
     print(workflowStatus(file));
     return 0;
