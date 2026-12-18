@@ -10,9 +10,9 @@ Scoreboard (software-test only): `./scripts/merion-scoreboard.sh` · `agent-runt
 | Merion docs | In Fabric | `docs/merion/` |
 | merionctl | Script | `scripts/merionctl` |
 | Agent runtime | Policy YAML, goals/artifacts, cockpit, export-token | `agent-runtime/` |
-| Packaged agents | `infra-ops`, `migration-op`, `deploy-op`, `browser-research`, `pdf-brief` + `_fabric` | [`examples/merion-agents/`](../../examples/merion-agents/) |
+| Packaged agents | `infra-ops`, `migration-op`, `deploy-op`, `browser-research`, `pdf-brief` + `_fabric` | [`examples/merion-agents/`](https://github.com/zyvorai/sentra/tree/main/examples/merion-agents) |
 | Merion console view | Goal → task → evidence → approval → outcome + PDF demo home | `/app/merion` · `/app/merion/:sessionId` |
-| Merion 0.2 | **Soft scaffolding complete** + brokered browser; **hardware still gated** | [`KEEP-0.2.md`](MERION-0.2.md) · [`browser/DRIVER.md`](browser/DRIVER.md) |
+| Merion 0.2 | **Soft scaffolding complete** + brokered browser; **hardware still gated** | [`MERION-0.2.md`](MERION-0.2.md) · [`browser/DRIVER.md`](browser/DRIVER.md) |
 | Merion Browser 0.3 | Split-sight, trajectory-as-code, origin IFC, SNI-identity badge, goal tabs | [`browser/BROWSER-0.3.md`](browser/BROWSER-0.3.md) |
 | Host eBPF (FluxVM only) | `deny_udp` + gateway pin; audit `egress_connects`; freeze on deny | FluxVM TC + agent-runtime confine |
 | One-click use cases | Table-driven demos (7): drop a file, get an artifact; expect 0 CONNECT | [`demos/`](demos/README.md) · `examples/merion-agents/<id>/` · `merion-demo.sh` |
@@ -35,7 +35,7 @@ Scoreboard (software-test only): `./scripts/merion-scoreboard.sh` · `agent-runt
 | GPU cells | `gpus` in the agent manifest; FluxVM picks free VFIO-bound GPUs under a lock. Picking logic tested; **no real GPU** | `agent-runtime/README.md` · FluxVM `docs/sandbox-gpus.md` |
 | Audit export | `GET /v1/export/audit?format=ocsf`: OCSF-shaped NDJSON, chain hashes carried; not run through the OCSF schema validator | [`merionctl/README.md`](merionctl/README.md) |
 | Credential sources | A credential's secret from a file, or from HashiCorp Vault (token, AppRole, Kubernetes login); `GET /v1/vault/status` lists each source. Tested against a mock; **no real Vault** | [`vault/README.md`](vault/README.md#credentials-from-a-file-source) |
-| CI | Merion workflow: unit tests, **demos e2e** (7 built-ins, a custom use case, signed pack deploy in Merion mode, against the real runtime and the FluxVM stand-in), stub e2e | [`.github/workflows/merion.yml`](../../.github/workflows/merion.yml) |
+| CI | Merion workflow: unit tests, **demos e2e** (7 built-ins, a custom use case, signed pack deploy in Merion mode, against the real runtime and the FluxVM stand-in), stub e2e | [`.github/workflows/merion.yml`](https://github.com/zyvorai/sentra/blob/main/.github/workflows/merion.yml) |
 | Tutorial | Hands-on + pack appendix + demos + your own | [Tutorial 16](../tutorials/16-merion-workstation.md) · [Tutorial 17](../tutorials/17-merion-pdf-brief.md) · [Tutorial 18](../tutorials/18-merion-use-cases.md) · [Tutorial 19](../tutorials/19-build-your-own-use-case.md) |
 
 ## Packaged agents

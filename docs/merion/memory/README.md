@@ -26,7 +26,7 @@ Then `ctx.memory.items` holds their accepted, unexpired entries (pinned first, n
 The entries travel in the run request to the worker; they are **not** stored in the session's input or events, and the journal records only how many were given (`merion.memory.context`). Note that an agent can of course repeat what it was given in its own output, which is stored like any output.
 
 `ctx.memory.propose(text, kind)` emits a `memory.propose` event. The host turns it into a proposal for the user (`origin: agent`, with the session and thread it came from, `tainted` if the session had read untrusted content) or refuses it with a `memory.proposal_refused` event that says why and never repeats the text: the agent did not ask for memory, no user, memory is off, more than 5 proposals from one session, or unacceptable text (empty, too long, a credential). Proposals appear in `GET /v1/memory` and in the user's `GET /v1/inbox` (`memory_proposals`), and are not used until accepted.
-Example: [`examples/merion-agents/memory-agent`](../../../examples/merion-agents/memory-agent/README.md). The SDK types are in `sdk/agent-runtime/src/index.d.ts`.
+Example: [`examples/merion-agents/memory-agent`](https://github.com/zyvorai/sentra/blob/main/examples/merion-agents/memory-agent/README.md). The SDK types are in `sdk/agent-runtime/src/index.d.ts`.
 
 **Provenance.** Each entry has an `origin` (`user` or `agent`), a `source` (thread, message, session when known) and `tainted`: set on a proposal
 from a session that had read untrusted content, so a poisoned suggestion is visible in the review list and stays flagged after it is accepted.

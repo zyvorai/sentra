@@ -30,8 +30,8 @@ layer is good at and how they fit, not which is better.
 
 ## Where Merion is behind today
 
-- **Setup.** Sealed cells need a Linux host with KVM. [`scripts/merion-up.sh`](../../scripts/merion-up.sh) is the one-command path (tested with fake facts; a clean-machine
-  run is still open, see [TODO.md](TODO.md)), and [`scripts/merion-demo-local.sh`](../../scripts/merion-demo-local.sh) runs a clearly labelled, **not sealed** simulator on a laptop.
+- **Setup.** Sealed cells need a Linux host with KVM. [`scripts/merion-up.sh`](https://github.com/zyvorai/sentra/blob/main/scripts/merion-up.sh) is the one-command path (tested with fake facts; a clean-machine
+  run is still open, see [TODO.md](TODO.md)), and [`scripts/merion-demo-local.sh`](https://github.com/zyvorai/sentra/blob/main/scripts/merion-demo-local.sh) runs a clearly labelled, **not sealed** simulator on a laptop.
 - **Clients.** The web console and Solvor (macOS 26), which now has an in-app chat client ("Agent Home"). No iOS or Android app.
 - **Connectors.** A browser-tab email reader in Solvor, plus a first-party Google mail/calendar connector in the runtime (OAuth, per-person
   or shared credentials; see [connectors/README.md](connectors/README.md)), live-verified against real Gmail and Calendar.

@@ -23,7 +23,7 @@ These are genuine host-level requirements, not something either container's tool
 
 ### Network Fabric (optional eBPF edge)
 
-Compose mounts [`configs/fluxvm-dataplane.toml`](../configs/fluxvm-dataplane.toml) as
+Compose mounts [`configs/fluxvm-dataplane.toml`](https://github.com/zyvorai/sentra/blob/main/configs/fluxvm-dataplane.toml) as
 `/etc/fluxvm.toml`, mounts host `/sys/fs/bpf`, and raises memlock so
 `sandbox.dataplane.mode = "ebpf"` can attach. After first green attach
 (`schema_version=4`), set `required = true` for fail-closed. Operator guide:
@@ -78,8 +78,9 @@ catalog advertises the URL clients actually call — for example
 `http://localhost:19095` when using `SENTRAD_PORT=19095`. See
 [openstack-compat.md](openstack-compat.md).
 
-Auth and TLS are both off in this profile (`configs/sentrad-docker.toml`) -- it's for local
-dev only, don't expose it beyond localhost. Open `http://localhost:9095/app` for the console.
+TLS is off in this profile (`configs/sentrad-docker.toml`, `[tls] enabled = false`) and auth is on,
+with the fixed eval password above. It's for local dev only, don't expose it beyond localhost.
+Open `http://localhost:9095/app` for the console.
 
 ## Run (production)
 

@@ -35,6 +35,6 @@ These ship so the product never mislabels a measured VM:
    until `snp_launch_verified` / `tdx_launch_verified`. When verified, a
    key-broker **stub** grants a vault lease (wrapped disk key still not done).
    fabricd proxies `/api/vault/status` and `/api/vault/user-held/*`.
-6. **browser-agent bake script** — [`scripts/merion-bake-browser-agent.sh`](../../scripts/merion-bake-browser-agent.sh).
+6. **browser-agent bake script** — [`scripts/merion-bake-browser-agent.sh`](https://github.com/zyvorai/sentra/blob/main/scripts/merion-bake-browser-agent.sh).
 
 Soft scaffolding for Merion 0.2 is **complete**. Until hardware: *the host can still see a measured VM.* That is intentional.

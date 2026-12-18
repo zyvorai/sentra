@@ -1,6 +1,6 @@
 # Deploy
 
-Four first-class ways to run Fabric: bare metal, Docker/Podman, Kubernetes and the operator. Back to the [README](../README.md).
+Four first-class ways to run Fabric: bare metal, Docker/Podman, Kubernetes and the operator. Back to the [README](https://github.com/zyvorai/sentra/blob/main/README.md).
 
 ## Deploy
 

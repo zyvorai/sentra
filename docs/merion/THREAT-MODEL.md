@@ -65,4 +65,4 @@ passes and 40 sequential runs). The runtime **fails closed** on it: the run is r
 ## Review requests
 
 If you review one thing, review these: the deny-all policy path in `agent-runtime/src/confine.rs` and where it is applied in `demos.rs`; the extractor scripts in
-`agent-runtime/src/extractors/`; `CustomDemoSpec::validate` in `demo_rules.rs`; and the tenant scoping in `authz.rs`. Report privately as described in [SECURITY.md](../../SECURITY.md).
+`agent-runtime/src/extractors/`; `CustomDemoSpec::validate` in `demo_rules.rs`; and the tenant scoping in `authz.rs`. Report privately as described in [SECURITY.md](https://github.com/zyvorai/sentra/blob/main/SECURITY.md).

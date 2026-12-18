@@ -1,6 +1,6 @@
 # Sentra — Product Overview
 
-This doc is the capability tour and the one authoritative metrics table for Sentra. For the pitch and quick start, see the [README](../README.md); for who this is (and isn't) for, see [POSITIONING.md](POSITIONING.md); for the exhaustive feature checklist, see [FEATURES.md](../FEATURES.md).
+This doc is the capability tour and the one authoritative metrics table for Sentra. For the pitch and quick start, see the [README](https://github.com/zyvorai/sentra/blob/main/README.md); for who this is (and isn't) for, see [POSITIONING.md](POSITIONING.md); for the exhaustive feature checklist, see [FEATURES.md](https://github.com/zyvorai/sentra/blob/main/FEATURES.md).
 
 ## The Problem
 
@@ -64,7 +64,7 @@ The entire codebase has undergone a **31-round security audit**: 194 issues iden
 
 ## Capability Tour
 
-The exhaustive, line-by-line checklist lives in **[FEATURES.md](../FEATURES.md)**. This section is the skim version — one paragraph per area.
+The exhaustive, line-by-line checklist lives in **[FEATURES.md](https://github.com/zyvorai/sentra/blob/main/FEATURES.md)**. This section is the skim version — one paragraph per area.
 
 **VM lifecycle** — create, start, stop, restart, pause, resume, delete, hibernate (suspend-to-disk), full/linked cloning with CoW, templates, declarative config (`sentractl apply -f config.yaml`), VM import from VMDK/VDI/VHD, online disk resize.
 
@@ -215,13 +215,13 @@ Endpoint and page counts will drift a little release to release; treat the "+"-s
 
 ## License
 
-Zyvor Production Licence v2.0 for the entire repository: A 30-day trial is available on request from sales@zyvor.dev (a paid evaluation Order at no charge); production and any other use needs a paid Order under the Zyvor Production Licence v2.0. See [README.md — License](../README.md#license-and-support) for the full text and how Enterprise support fits alongside it.
+Zyvor Production Licence v2.0 for the entire repository: A 30-day trial is available on request from sales@zyvor.dev (a paid evaluation Order at no charge); production and any other use needs a paid Order under the Zyvor Production Licence v2.0. See [README.md — License](https://github.com/zyvorai/sentra/blob/main/README.md#license-and-support) for the full text and how Enterprise support fits alongside it.
 
 ---
 
 ## Getting Started
 
-See the [README Quick Start](../README.md#quick-start) for the primary install path (`git clone` + `make build && sudo make install`, or `./scripts/ship`). The `sentrad-ctl` wrapper below is an alternative entry point some environments use for one-command deploy plus day-2 operations:
+See the [README Quick Start](https://github.com/zyvorai/sentra/blob/main/README.md#quick-start) for the primary install path (`git clone` + `make build && sudo make install`, or `./scripts/ship`). The `sentrad-ctl` wrapper below is an alternative entry point some environments use for one-command deploy plus day-2 operations:
 
 ```bash
 ./sentrad-ctl deploy    # deploy everything, auto-sudo

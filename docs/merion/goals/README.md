@@ -64,8 +64,8 @@ A user's goal runs as that user: its step sessions carry their `user_id`, use th
 **Known limits.** The worker looks at goals on a timer (a step starts up to one tick after the last one ends). The plan is what you give it, or one an agent proposes and you accept ([Plans an agent proposes](#plans-an-agent-proposes-and-you-accept)); how good a real model's plan is has not been tried. Updates race with a concurrent `PATCH` in a small window: the worker re-reads the goal before saving and drops its move if the step or the cancellation changed, and the next tick looks again.
 **Tests.** `tenancy_tests::goals_are_private_bounded_and_only_cancelled_or_paused_by_their_owner` (two users and the operator against the real router: forced owner, refused fields, the caps, cross-user 404s, cancel and pause; mutation checks: dropping the list filter or loosening the cap fail it), `demos-ci.sh` (a user's automatic goal is created with their token, runs as them and finishes, another user cannot see or cancel it), and `goal_worker::tests` (9: every move of the state machine, with three mutation checks: a refusal counted as approval, retries ignoring `max_attempts`, and a blocked failure being restarted each fail a test), `goals::tests` (creation limits, no hand-advancing an autorun goal), and `demos-ci.sh` against a real runtime and the stub cell: a two-step plan runs in order with each step's own input and refuses a hand on it; a failing agent is retried and then blocks the goal with the reason while the next step never starts and nothing retries after the block; an approval step waits, approval finishes the goal, denial stops it for good; a goal without `autorun` is left alone, switching it on runs it, pausing stops further steps.
 
-Packaged agents: [`examples/merion-agents/`](../../../examples/merion-agents/).
-Demo: [`./scripts/merion-pack-demo.sh`](../../../scripts/merion-pack-demo.sh).
+Packaged agents: [`examples/merion-agents/`](https://github.com/zyvorai/sentra/tree/main/examples/merion-agents).
+Demo: [`./scripts/merion-pack-demo.sh`](https://github.com/zyvorai/sentra/blob/main/scripts/merion-pack-demo.sh).
 
 See also [PRODUCTION.md](../PRODUCTION.md) and [Tutorial 16](../../tutorials/16-merion-workstation.md).
 
@@ -73,7 +73,7 @@ See also [PRODUCTION.md](../PRODUCTION.md) and [Tutorial 16](../../tutorials/16-
 
 A goal can start with no plan (`POST /v1/goals` with just a `title`, a `description` and the `agent` that will do the work). Then:
 
-1. `POST /v1/goals/{id}/plan` (optionally `{"planner": "<agent>"}`; otherwise the host's `ZYVOR_AGENT_PLANNER_AGENT`) runs a **planner agent** as an ordinary session for the goal's user, given the goal's title and description. `202` with the session id. The example [`goal-planner`](../../../examples/merion-agents/goal-planner/) asks its model socket for one step per line.
+1. `POST /v1/goals/{id}/plan` (optionally `{"planner": "<agent>"}`; otherwise the host's `ZYVOR_AGENT_PLANNER_AGENT`) runs a **planner agent** as an ordinary session for the goal's user, given the goal's title and description. `202` with the session id. The example [`goal-planner`](https://github.com/zyvorai/sentra/tree/main/examples/merion-agents/goal-planner) asks its model socket for one step per line.
 2. The planner answers by emitting a `goal.plan_proposed` event with `{steps: [{title, input?, requires_approval?, approval_reason?}]}`.
    The host stores it on the goal as `proposed_plan`. **The plan stays empty and nothing runs.** `approval_reason` is the planner's own
    words for why that step needs a person (at most 240 plain-text characters, and only accepted alongside `requires_approval: true`); if

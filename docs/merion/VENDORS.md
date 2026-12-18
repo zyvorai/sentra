@@ -15,7 +15,7 @@ This page is a blueprint and a list of what exists. It is honest about what does
 Read in this order: this page (the blueprint and the limits), then [TENANCY.md](TENANCY.md) (many users on one
 shard), then [mobile/README.md](mobile/README.md) (the phone side), then the
 [reference gateway](https://github.com/zyvorai/sentra/tree/main/reference/vendor-gateway) and [MODELS.md](MODELS.md). A picture version of this
-page is on the [Merion for phone makers](https://zyvorai.github.io/fabric/merion/phones) site page.
+page is on the [Merion for phone makers](https://zyvorai.github.io/sentra/merion/phones) site page.
 
 ## The shape
 
@@ -154,7 +154,7 @@ Do **not** say:
 
 - **"Not even we can read your data."** The evidence class is `software-test`. The vendor's operators can still read a
   cell's memory and the secrets in the host environment. Confidential hardware (AMD SEV-SNP, Intel TDX) with a key only
-  the user holds is the goal of Merion 0.2 and is **not** available ([KEEP-0.2.md](MERION-0.2.md)).
+  the user holds is the goal of Merion 0.2 and is **not** available ([MERION-0.2.md](MERION-0.2.md)).
 - **"Your phone's secure chip holds your vault."** The phone key signs *approvals*. It does not unlock the vault.
 - **"Compliant with"** any national or industry rule. Merion makes no compliance claim.
 - **"Your data never leaves the country"** unless the shard, the model endpoint and the push path all stay there.

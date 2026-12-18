@@ -60,7 +60,7 @@ cd sentra
 ./sentrad-ctl password
 
 # Open the web dashboard
-open http://127.0.0.1:9095
+open https://127.0.0.1:9095
 ```
 
 The `deploy` command handles dependency installation, building from source, installing binaries and systemd units, and starting the service.

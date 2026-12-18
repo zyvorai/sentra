@@ -41,7 +41,7 @@ hardening, backup strategy, and monitoring setup.
 | Linux Kernel        | 5.15+           | 6.x recommended for best KVM support    |
 | QEMU                | 7.0+            | 8.x+ recommended                        |
 | KVM                 | Kernel built-in | Verify with `lsmod | grep kvm`          |
-| Rust                | 1.75+           | For building from source                 |
+| Rust                | 1.95+           | For building from source                 |
 | PAM                 | System default  | Required for PAM authentication          |
 | SQLite              | 3.35+           | Bundled via rusqlite                     |
 
@@ -87,7 +87,7 @@ ls -la /dev/kvm
 curl -sf "$(grep fluxvm_url /etc/sentrad/sentrad.toml | cut -d'"' -f2)/healthz"
 curl -sf "$(grep fluxvm_url /etc/sentrad/sentrad.toml | cut -d'"' -f2)/readyz"
 # Fabric readiness (store + FluxVM):
-curl -sf https://127.0.0.1:9095/readyz
+curl -skf https://127.0.0.1:9095/readyz
 # Tenant filter: GET /api/vms?tenant=acme  (JWT required; JWT tenant claim force-scopes)
 # When FluxVM auth is on:
 #   [driver]
@@ -122,7 +122,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
 # Clone and build
 git clone https://github.com/zyvorai/sentra.git
-cd backend
+cd sentra/backend
 cargo build --release
 
 # Install binaries
@@ -230,7 +230,7 @@ On first startup with authentication enabled, Sentra creates an `admin` user:
 sudo cat /var/lib/sentrad/.admin_password
 
 # Log in and obtain a JWT token
-curl -s http://127.0.0.1:9095/api/v1/auth/sign-in \
+curl -sk https://127.0.0.1:9095/api/v1/auth/sign-in \
   -H "Content-Type: application/json" \
   -d '{"username": "admin", "password": "THE_PASSWORD"}'
 ```
@@ -241,13 +241,13 @@ curl -s http://127.0.0.1:9095/api/v1/auth/sign-in \
 TOKEN="your-admin-jwt-token"
 
 # Create a regular user
-curl -s http://127.0.0.1:9095/api/v1/auth/users \
+curl -sk https://127.0.0.1:9095/api/v1/auth/users \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"username": "operator", "password": "secure-password", "role": "user"}'
 
 # Create a read-only viewer
-curl -s http://127.0.0.1:9095/api/v1/auth/users \
+curl -sk https://127.0.0.1:9095/api/v1/auth/users \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"username": "auditor", "password": "secure-password", "role": "viewer"}'
@@ -271,7 +271,22 @@ authentication. Otherwise, it falls back to the `login` PAM service.
 
 ## TLS Configuration
 
-Sentra does not terminate TLS directly. Use a reverse proxy for TLS termination.
+`sentrad` terminates TLS itself and has it on by default. The `[tls]` section
+(`enabled`, `cert_path`, `key_path`) defaults to `/etc/sentrad/tls/server.crt`
+and `server.key`; if the files are missing at startup, a self-signed
+certificate is generated there. `./sentrad-ctl tls` writes the same files. For a
+certificate from your own CA, put it at those paths or point `cert_path` and
+`key_path` at it.
+
+A reverse proxy is optional. If you run one, either let it proxy to the HTTPS
+listener, or set `enabled = false` under `[tls]` and keep `sentrad` on loopback so
+the proxy is the only TLS endpoint. The nginx example below uses the second
+form (plain HTTP upstream on `127.0.0.1`).
+
+```toml
+[tls]
+enabled = false
+```
 
 ### nginx Configuration
 
@@ -374,11 +389,11 @@ Sentra writes structured audit log entries for all state-changing operations.
 Query audit logs via the API:
 
 ```bash
-curl -s http://127.0.0.1:9095/api/v1/audit/logs \
+curl -sk https://127.0.0.1:9095/api/v1/audit/logs \
   -H "Authorization: Bearer $TOKEN" | jq .
 
 # Export audit logs
-curl -s http://127.0.0.1:9095/api/v1/audit/logs/export \
+curl -sk https://127.0.0.1:9095/api/v1/audit/logs/export \
   -H "Authorization: Bearer $TOKEN" > audit-export.json
 ```
 
@@ -394,7 +409,7 @@ curl -s http://127.0.0.1:9095/api/v1/audit/logs/export \
 - [ ] Assign `users.tenant` for tenant-scoped operators (JWT claim enforces create/list/get/mutate)
 - [ ] When FluxVM has `[[auth.tokens]]`, set `driver.fluxvm_token` to a matching admin bearer
 - [ ] Bind to localhost only (`listen = "127.0.0.1:9095"`)
-- [ ] Use a reverse proxy with TLS for external access
+- [ ] Use TLS for external access (native, on by default, or a reverse proxy)
 - [ ] Restrict CORS origins to your actual domain(s)
 - [ ] Create a dedicated system user for Sentra
 - [ ] Apply the systemd sandboxing options from [systemd-service.md](systemd-service.md)
@@ -485,17 +500,17 @@ echo "Backup completed: $BACKUP_DIR"
 
 ### Automated Backup via API
 
-Sentra provides a built-in backup API:
+Sentra has a backup API for VMs (`/api/v1/backups`). It backs up the VMs you name. It does not cover the daemon state in the table above, nor the agent-runtime: agent-runtime state (deployments, sessions, events) lives in `/var/lib/sentra-agent` (`ZYVOR_AGENT_STATE_DIR`) and is not covered by this API or by the script above, so back that directory up separately.
 
 ```bash
 # Create a backup
-curl -s -X POST http://127.0.0.1:9095/api/v1/backups \
+curl -sk -X POST https://127.0.0.1:9095/api/v1/backups \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"vm_name": "production-db", "description": "Pre-upgrade backup"}'
 
 # Create a backup policy (daily at 2 AM)
-curl -s -X POST http://127.0.0.1:9095/api/v1/backups/policies \
+curl -sk -X POST https://127.0.0.1:9095/api/v1/backups/policies \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"vm_name": "production-db", "schedule": "0 2 * * *", "retention_days": 30}'
@@ -508,8 +523,8 @@ curl -s -X POST http://127.0.0.1:9095/api/v1/backups/policies \
 ### Liveness and readiness
 
 ```bash
-curl -sf https://127.0.0.1:9095/health          # liveness
-curl -sf https://127.0.0.1:9095/readyz | jq .   # readiness (store + FluxVM)
+curl -skf https://127.0.0.1:9095/health          # liveness
+curl -skf https://127.0.0.1:9095/readyz | jq .   # readiness (store + FluxVM)
 ```
 
 **Easiest install** — ship FluxVM + Fabric together:
@@ -542,7 +557,7 @@ readiness (DaemonSet templates already probe `/readyz`; FluxVM uses `/healthz` +
 Sentra exposes a Prometheus-compatible metrics endpoint:
 
 ```bash
-curl http://127.0.0.1:9095/metrics
+curl -k https://127.0.0.1:9095/metrics
 ```
 
 Available metrics:
@@ -575,7 +590,7 @@ Use the VM list endpoint as a basic health check:
 
 ```bash
 # Simple health check
-curl -sf http://127.0.0.1:9095/api/v1/vms > /dev/null && echo "OK" || echo "FAIL"
+curl -skf https://127.0.0.1:9095/api/v1/vms > /dev/null && echo "OK" || echo "FAIL"
 ```
 
 ### Alerting Rules (Prometheus)
@@ -633,7 +648,7 @@ sudo systemctl start sentrad
 
 # 6. Verify
 journalctl -u sentrad -n 20
-curl -sf http://127.0.0.1:9095/api/v1/vms | jq .total
+curl -skf https://127.0.0.1:9095/api/v1/vms | jq .total
 ```
 
 ### Database Maintenance

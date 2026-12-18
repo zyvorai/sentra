@@ -19,7 +19,7 @@ fluxvm_url = "http://127.0.0.1:7788"   # FluxVM's REST API base URL
 See [FluxVM's own README](https://github.com/zyvorai/fluxvm#readme) for running `fluxvm serve` itself.
 
 For Network Fabric (TC/eBPF VM-edge dataplane — groups, CNP,
-health/ipcache), Fabric ships [`configs/fluxvm-dataplane.toml`](../../../configs/fluxvm-dataplane.toml)
+health/ipcache), Fabric ships [`configs/fluxvm-dataplane.toml`](https://github.com/zyvorai/sentra/blob/main/configs/fluxvm-dataplane.toml)
 and mounts it as `/etc/fluxvm.toml` in compose/k8s. A current attach reports
 **schema 11**. `mode = "ebpf"` is required for the bridge-less direct datapath,
 which also needs `fluxvm_direct.bpf.o` next to `fluxvm_tc.bpf.o`. Service Fabric
@@ -157,7 +157,7 @@ Log streaming's one fidelity reduction: raw serial console output has no journal
 
 Still deferred / out of scope for Fabric:
 
-- **Agent-sandbox / FLUXKVM1 product surface in fabricd** — FluxVM's `/v1/sandboxes`, in-tree KVM memory snapshots, AutoPause, L7 egress, and `/console` ops UI stay on FluxVM / [`agent-runtime`](../../../agent-runtime/). Fabric Snapshot Manager remains QMP Disk/Full for classic VMs.
+- **Agent-sandbox / FLUXKVM1 product surface in fabricd** — FluxVM's `/v1/sandboxes`, in-tree KVM memory snapshots, AutoPause, L7 egress, and `/console` ops UI stay on FluxVM / [`agent-runtime`](https://github.com/zyvorai/sentra/tree/main/agent-runtime). Fabric Snapshot Manager remains QMP Disk/Full for classic VMs.
 - **Native live migration GA marketing** — receivers are wired; GA still requires a green e2e KVM-host test (see [FLUXVM-FABRIC-BOUNDARY.md](../../FLUXVM-FABRIC-BOUNDARY.md)).
 - **Policy Observer `:9091`** — optional Prometheus scrape (see below); not a Fabric product UI.
 - **Not applicable to this driver** — FluxVM's `fluxvm-kube` Kubernetes `DisposableVm` CRD/operator, and its `fluxvm-agent` distributed fleet registry.

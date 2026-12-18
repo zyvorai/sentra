@@ -28,7 +28,7 @@ Related: [Tutorial 16](16-merion-workstation.md) · [pdf-brief demo](../merion/d
 ## Step 0 — Preflight
 
 ```bash
-cd fabric
+cd sentra
 export MERION_API="${MERION_API:-http://127.0.0.1:9096}"
 export MERION_TOKEN="${MERION_TOKEN:-}"   # if runtime auth is on
 
@@ -109,7 +109,7 @@ Stage line without PacketWolf:
 | 4 | host | artifact `brief.md` + goal done |
 | 5 | host | count CONNECT; freeze + `ebpf_deny` if > 0 |
 
-Pack: [`examples/merion-agents/pdf-brief/`](../../examples/merion-agents/pdf-brief/).
+Pack: [`examples/merion-agents/pdf-brief/`](https://github.com/zyvorai/sentra/tree/main/examples/merion-agents/pdf-brief).
 
 ---
 

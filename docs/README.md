@@ -6,14 +6,14 @@ Private cloud control plane driving VM lifecycle over FluxVM's REST API — no l
 
 | Goal | Document |
 |------|----------|
-| **Product README** | [README.md](../README.md) |
+| **Product README** | [README.md](https://github.com/zyvorai/sentra/blob/main/README.md) |
 | **Naming / clone URL** | [NAMING.md](NAMING.md) |
 | **Product positioning** | [POSITIONING.md](POSITIONING.md) |
 | **Product overview + metrics** | [PRODUCT_OVERVIEW.md](PRODUCT_OVERVIEW.md) |
 | **FAQ** | [quick-reference/faq.md](quick-reference/faq.md) |
 | **Kubernetes** (DaemonSets, Helm, lab deploy) | [KUBERNETES.md](KUBERNETES.md) |
 | **Docker / Podman** | [DOCKER.md](DOCKER.md) |
-| **Quick start** (dev build) | [QUICKSTART.md](../QUICKSTART.md) |
+| **Quick start** (dev build) | [QUICKSTART.md](https://github.com/zyvorai/sentra/blob/main/QUICKSTART.md) |
 | **Web UX** (marketing + `/app` console) | [web-ui.md](web-ui.md) · [ux.md](ux.md) |
 | **User journeys & acceptance criteria** | [USER_STORIES.md](USER_STORIES.md) |
 | **FluxVM VM driver** — config, capability matrix, gaps | [guides/vm-drivers/fluxvm.md](guides/vm-drivers/fluxvm.md) |
@@ -25,8 +25,8 @@ Private cloud control plane driving VM lifecycle over FluxVM's REST API — no l
 | **Host maintenance evacuation** | [host-lifecycle.md](host-lifecycle.md) |
 | **VM configuration history** | [config-history.md](config-history.md) |
 | **Container Groups** (FluxVM Secure Containers workloads) | [container-groups.md](container-groups.md) |
-| **Agent Runtime** (sandboxed sessions, harness, schedules, session CI) | [agent-runtime/README.md](../agent-runtime/README.md) |
-| **Merion approvals and telemetry** (Slack/Teams, OpenTelemetry, Android) | [chatops-approvals](merion/design/chatops-approvals.md) · [otlp-export](merion/design/otlp-export.md) · [Android app](../integrations/android-merion/README.md) |
+| **Agent Runtime** (sandboxed sessions, harness, schedules, session CI) | [agent-runtime/README.md](https://github.com/zyvorai/sentra/blob/main/agent-runtime/README.md) |
+| **Merion approvals and telemetry** (Slack/Teams, OpenTelemetry, Android) | [chatops-approvals](merion/design/chatops-approvals.md) · [otlp-export](merion/design/otlp-export.md) · [Android app](https://github.com/zyvorai/sentra/blob/main/integrations/android-merion/README.md) |
 | **Federation** (one view across Sentra daemons) | [federation.md](federation.md) |
 | User page index | [user/PAGE_INDEX.md](user/PAGE_INDEX.md) |
 | Full documentation catalog | [index.md](index.md) |
@@ -39,12 +39,12 @@ Private cloud control plane driving VM lifecycle over FluxVM's REST API — no l
 | Bare metal remote | `./scripts/deploy remote USER@HOST` | [Deploy guide](deploy.md) |
 | **Prod readiness** | `FABRIC_TOKEN=… ./scripts/test-production-readiness.sh` | [production.md](deployment/production.md) · [DEVOPS.md](DEVOPS.md) |
 | Lab verify | `./scripts/test-lab-verify.sh` | [DEVOPS.md](DEVOPS.md) |
-| Lab deploy from GitHub | push to `main`, or run the Lab deploy workflow | [DEVOPS.md](DEVOPS.md) · [`.github/workflows/lab-deploy.yml`](../.github/workflows/lab-deploy.yml) |
+| Lab deploy from GitHub | push to `main`, or run the Lab deploy workflow | [DEVOPS.md](DEVOPS.md) · [`.github/workflows/lab-deploy.yml`](https://github.com/zyvorai/sentra/blob/main/.github/workflows/lab-deploy.yml) |
 | Kubernetes lab | `./scripts/deploy k8s USER@HOST` | [KUBERNETES.md](KUBERNETES.md) |
 | Kubernetes local | `make k8s-deploy` | [KUBERNETES.md](KUBERNETES.md) |
 | Helm | `helm upgrade --install … ./charts/sentra` | [KUBERNETES.md](KUBERNETES.md#c-helm) |
 | Docker / Podman | `make docker-up` | [DOCKER.md](DOCKER.md) |
-| Operator (CRDs) | `operator/charts/sentra-operator` | [operator/README.md](../operator/README.md) |
+| Operator (CRDs) | `operator/charts/sentra-operator` | [operator/README.md](https://github.com/zyvorai/sentra/blob/main/operator/README.md) |
 
 Lab K8s ports: **30095** (NodePort UI/API), **9095** (hostNetwork), **7788** (FluxVM localhost).
 
@@ -74,4 +74,4 @@ Part of the [Zyvor platform stack](https://zyvor.dev):
 | **forge** | AI infrastructure on K8s |
 | **packetwolf** | Network intelligence |
 
-See also: [../README.md](../README.md)
+See also: [../README.md](https://github.com/zyvorai/sentra/blob/main/README.md)

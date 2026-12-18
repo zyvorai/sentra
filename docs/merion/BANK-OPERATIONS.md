@@ -7,16 +7,16 @@ not do. Everything here runs in a sealed cell with `0` outbound connections, on 
 
 | Pack | Team | You drop in | You get | Reads with | Sample |
 |---|---|---|---|---|---|
-| [`neft-rtgs-returns`](../../examples/merion-agents/neft-rtgs-returns/README.md) | Payments ops | a returns / rejects report (`.txt`, `.csv`) | returned and rejected lines, beneficiary problems, UTRs, IFSCs, amounts | `text` | yes |
-| [`nach-return-report`](../../examples/merion-agents/nach-return-report/README.md) | Collections | a NACH debit return report (`.csv`) | returns by reason, status and sponsor; first rows | `text` + `csv_columns` | yes |
-| [`recon-exceptions`](../../examples/merion-agents/recon-exceptions/README.md) | Reconciliation | an exceptions export (`.csv`) | exceptions by type, channel and ageing; first rows | `text` + `csv_columns` | yes |
-| [`upi-dispute-mail`](../../examples/merion-agents/upi-dispute-mail/README.md) | Customer care | dispute mail (`.eml`, `.mbox`) | what customers report, reference numbers, amounts, escalation asks | `eml` | yes |
-| [`loan-sanction-letter`](../../examples/merion-agents/loan-sanction-letter/README.md) | Credit ops | a sanction letter PDF | terms, conditions, charges, amounts, rates, dates | `pdftotext` | no |
-| [`rbi-circular-brief`](../../examples/merion-agents/rbi-circular-brief/README.md) | Compliance | a circular PDF | references, applicability, deadlines, "shall" lines, repeals | `pdftotext` | no |
+| [`neft-rtgs-returns`](https://github.com/zyvorai/sentra/blob/main/examples/merion-agents/neft-rtgs-returns/README.md) | Payments ops | a returns / rejects report (`.txt`, `.csv`) | returned and rejected lines, beneficiary problems, UTRs, IFSCs, amounts | `text` | yes |
+| [`nach-return-report`](https://github.com/zyvorai/sentra/blob/main/examples/merion-agents/nach-return-report/README.md) | Collections | a NACH debit return report (`.csv`) | returns by reason, status and sponsor; first rows | `text` + `csv_columns` | yes |
+| [`recon-exceptions`](https://github.com/zyvorai/sentra/blob/main/examples/merion-agents/recon-exceptions/README.md) | Reconciliation | an exceptions export (`.csv`) | exceptions by type, channel and ageing; first rows | `text` + `csv_columns` | yes |
+| [`upi-dispute-mail`](https://github.com/zyvorai/sentra/blob/main/examples/merion-agents/upi-dispute-mail/README.md) | Customer care | dispute mail (`.eml`, `.mbox`) | what customers report, reference numbers, amounts, escalation asks | `eml` | yes |
+| [`loan-sanction-letter`](https://github.com/zyvorai/sentra/blob/main/examples/merion-agents/loan-sanction-letter/README.md) | Credit ops | a sanction letter PDF | terms, conditions, charges, amounts, rates, dates | `pdftotext` | no |
+| [`rbi-circular-brief`](https://github.com/zyvorai/sentra/blob/main/examples/merion-agents/rbi-circular-brief/README.md) | Compliance | a circular PDF | references, applicability, deadlines, "shall" lines, repeals | `pdftotext` | no |
 
 Packs that already ship and fit bank work: contract clauses, the PDF brief, the security questionnaire (vendor
-due diligence), [`bank-sms-ledger`](../../examples/merion-agents/bank-sms-ledger/README.md) and
-[`card-statement`](../../examples/merion-agents/card-statement/README.md) (customer-side files), the office packs for
+due diligence), [`bank-sms-ledger`](https://github.com/zyvorai/sentra/blob/main/examples/merion-agents/bank-sms-ledger/README.md) and
+[`card-statement`](https://github.com/zyvorai/sentra/blob/main/examples/merion-agents/card-statement/README.md) (customer-side files), the office packs for
 receivables, PO line items and reimbursement claims, and log triage for branch and app logs.
 
 ## How a bank would run them

@@ -2,9 +2,9 @@
 
 Run **Sentra** (control plane + FluxVM) as in-cluster workloads — the same packaging UX as Ragnarok (manifests, Helm, remote `ctr import`), adapted for Fabric’s privilege model.
 
-> Fabric is **not** a restricted Deployment app. It needs `hostNetwork`, KVM, and host networking privileges — the same reasons [docker-compose.yml](../docker-compose.yml) uses `network_mode: host` and `/dev/kvm`.
+> Fabric is **not** a restricted Deployment app. It needs `hostNetwork`, KVM, and host networking privileges — the same reasons [docker-compose.yml](https://github.com/zyvorai/sentra/blob/main/docker-compose.yml) uses `network_mode: host` and `/dev/kvm`.
 
-This guide covers **running fabricd + FluxVM on Kubernetes**. The separate [operator](../operator/) installs a controller that reconciles `VirtualMachine` CRs against an **already-running** fabricd API.
+This guide covers **running fabricd + FluxVM on Kubernetes**. The separate [operator](https://github.com/zyvorai/sentra/tree/main/operator) installs a controller that reconciles `VirtualMachine` CRs against an **already-running** fabricd API.
 
 ---
 
@@ -133,7 +133,7 @@ helm upgrade --install sentra ./charts/sentra \
 #   -o jsonpath='{.data.admin-password}' | base64 -d; echo
 ```
 
-Useful values (see [charts/sentra/values.yaml](../charts/sentra/values.yaml)):
+Useful values (see [charts/sentra/values.yaml](https://github.com/zyvorai/sentra/blob/main/charts/sentra/values.yaml)):
 
 | Value | Default | Purpose |
 |-------|---------|---------|
@@ -309,9 +309,9 @@ Makefile targets: `k8s-deploy`, `k8s-undeploy`, `helm-lint`, `helm-template`.
 
 ## See also
 
-- [README.md](../README.md) — product overview and all deploy options
+- [README.md](https://github.com/zyvorai/sentra/blob/main/README.md) — product overview and all deploy options
 - [DOCKER.md](DOCKER.md) — container eval prerequisites
-- [operator/README.md](../operator/README.md) — VirtualMachine CRDs
+- [operator/README.md](https://github.com/zyvorai/sentra/blob/main/operator/README.md) — VirtualMachine CRDs
 - [guides/vm-drivers/fluxvm.md](guides/vm-drivers/fluxvm.md) — FluxVM driver details
 - [guides/vm-drivers/fluxvm-dataplane.md](guides/vm-drivers/fluxvm-dataplane.md) — Network Fabric v3 (TC/eBPF VM edge) via Sentra API/Web/CLI
 

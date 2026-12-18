@@ -8,13 +8,13 @@ Visual reference: [apple.com/airpods](https://www.apple.com/airpods/) — SF Pro
 
 | Surface | Routes | Shell |
 |---------|--------|--------|
-| Marketing | `/`, `/product`, `/platform`, `/security` | [`MarketingLayout`](../web/src/components/MarketingLayout.tsx) |
+| Marketing | `/`, `/product`, `/platform`, `/security` | [`MarketingLayout`](https://github.com/zyvorai/sentra/blob/main/web/src/components/MarketingLayout.tsx) |
 | Sign-in | `/sign-in` (legacy `/login` redirects here) | Standalone card on an aurora and grid backdrop; follows the light and dark theme |
-| Console | `/app/*` | [`ConsoleLayout`](../web/src/components/ConsoleLayout.tsx) — top bar + left nav |
+| Console | `/app/*` | [`ConsoleLayout`](https://github.com/zyvorai/sentra/blob/main/web/src/components/ConsoleLayout.tsx) — top bar + left nav |
 
 ## Visual system
 
-Light-first Apple tokens in [`web/src/styles/main.css`](../web/src/styles/main.css):
+Light-first Apple tokens in [`web/src/styles/main.css`](https://github.com/zyvorai/sentra/blob/main/web/src/styles/main.css):
 
 | Token | Value | Role |
 |-------|--------|------|
@@ -36,14 +36,14 @@ Console table cells stay ink; muted is for captions only. Avoid `#86868b` — to
 
 | Component | Use when |
 |-----------|----------|
-| [`EmptyState`](../web/src/components/ui/EmptyState.tsx) | Zero rows; include primary CTA |
-| [`ErrorBanner`](../web/src/components/ErrorBanner.tsx) | Page load or action failure with hints |
-| [`PageHeader`](../web/src/components/ui/PageHeader.tsx) | Title, description, refresh, primary action |
-| [`WizardStepper`](../web/src/components/WizardStepper.tsx) | Multi-step Create VM / wizard flows |
-| [`Breadcrumb`](../web/src/components/Breadcrumb.tsx) | Path trail under `/app` |
-| [`CopyButton`](../web/src/components/CopyButton.tsx) | Clipboard copy with toast |
-| [`PageSkeleton`](../web/src/components/PageSkeleton.tsx) | Suspense fallback for lazy routes |
-| [`HelpDialog`](../web/src/components/HelpDialog.tsx) | Shortcuts and About |
+| [`EmptyState`](https://github.com/zyvorai/sentra/blob/main/web/src/components/ui/EmptyState.tsx) | Zero rows; include primary CTA |
+| [`ErrorBanner`](https://github.com/zyvorai/sentra/blob/main/web/src/components/ErrorBanner.tsx) | Page load or action failure with hints |
+| [`PageHeader`](https://github.com/zyvorai/sentra/blob/main/web/src/components/ui/PageHeader.tsx) | Title, description, refresh, primary action |
+| [`WizardStepper`](https://github.com/zyvorai/sentra/blob/main/web/src/components/WizardStepper.tsx) | Multi-step Create VM / wizard flows |
+| [`Breadcrumb`](https://github.com/zyvorai/sentra/blob/main/web/src/components/Breadcrumb.tsx) | Path trail under `/app` |
+| [`CopyButton`](https://github.com/zyvorai/sentra/blob/main/web/src/components/CopyButton.tsx) | Clipboard copy with toast |
+| [`PageSkeleton`](https://github.com/zyvorai/sentra/blob/main/web/src/components/PageSkeleton.tsx) | Suspense fallback for lazy routes |
+| [`HelpDialog`](https://github.com/zyvorai/sentra/blob/main/web/src/components/HelpDialog.tsx) | Shortcuts and About |
 
 ## API errors
 
@@ -51,11 +51,11 @@ Daemon returns `{ "error": "…", "error_code": "operation_failed" }` on failure
 
 | Utility | Use when |
 |---------|----------|
-| [`formatHttpErrorBody`](../web/src/utils/apiError.ts) | Parsing non-OK `fetch` bodies |
-| [`formatUserError`](../web/src/utils/apiError.ts) | Any `catch` shown in toasts or banners |
-| [`toastFailure`](../web/src/utils/toastError.ts) | `toastFailure(toast, 'Label', e)` shorthand |
+| [`formatHttpErrorBody`](https://github.com/zyvorai/sentra/blob/main/web/src/utils/apiError.ts) | Parsing non-OK `fetch` bodies |
+| [`formatUserError`](https://github.com/zyvorai/sentra/blob/main/web/src/utils/apiError.ts) | Any `catch` shown in toasts or banners |
+| [`toastFailure`](https://github.com/zyvorai/sentra/blob/main/web/src/utils/toastError.ts) | `toastFailure(toast, 'Label', e)` shorthand |
 
-Wire [`daemonHints.ts`](../web/src/utils/daemonHints.ts) via `ErrorBanner` `hints={hintsForError(loadError, 'vm')}` on Dashboard, VM list/detail, Storage, Network, and Operations pages.
+Wire [`daemonHints.ts`](https://github.com/zyvorai/sentra/blob/main/web/src/utils/daemonHints.ts) via `ErrorBanner` `hints={hintsForError(loadError, 'vm')}` on Dashboard, VM list/detail, Storage, Network, and Operations pages.
 
 ## Console chrome
 

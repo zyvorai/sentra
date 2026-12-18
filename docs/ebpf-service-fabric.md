@@ -167,9 +167,9 @@ WireGuard does **not** replace Maglev, BGP anycast, or remote-backend reconcile;
 only encrypts and carries the L3 path those features assume.
 
 Lab e2e (handshake, idempotent sync, remote-backends + remote-identities over
-`AllowedIPs`): [`scripts/test-wireguard-service-fabric.sh`](../scripts/test-wireguard-service-fabric.sh).
+`AllowedIPs`): [`scripts/test-wireguard-service-fabric.sh`](https://github.com/zyvorai/sentra/blob/main/scripts/test-wireguard-service-fabric.sh).
 
-Production readiness (read-only): [`scripts/test-production-readiness.sh`](../scripts/test-production-readiness.sh)
+Production readiness (read-only): [`scripts/test-production-readiness.sh`](https://github.com/zyvorai/sentra/blob/main/scripts/test-production-readiness.sh)
 with `FABRIC_TOKEN` (opt-in mutate via `RUN_MUTATING=1`).
 
 ## Ownership reminder

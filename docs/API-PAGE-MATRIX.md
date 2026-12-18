@@ -1,6 +1,6 @@
 # Web page → API endpoint matrix (tier-1)
 
-Generated from [`scripts/audit-ux-apis.sh`](../scripts/audit-ux-apis.sh) and primary web routes. Use this to detect UI/backend drift.
+Generated from [`scripts/audit-ux-apis.sh`](https://github.com/zyvorai/sentra/blob/main/scripts/audit-ux-apis.sh) and primary web routes. Use this to detect UI/backend drift.
 
 | Web page | Primary API endpoints |
 |----------|----------------------|

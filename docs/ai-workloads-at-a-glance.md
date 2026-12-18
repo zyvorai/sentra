@@ -1,6 +1,6 @@
 # AI Workloads at a glance
 
-The short version; the full reference is [ai-workloads.md](ai-workloads.md) and the walkthrough is [Tutorial 15](tutorials/15-ai-workloads.md). Back to the [README](../README.md).
+The short version; the full reference is [ai-workloads.md](ai-workloads.md) and the walkthrough is [Tutorial 15](tutorials/15-ai-workloads.md). Back to the [README](https://github.com/zyvorai/sentra/blob/main/README.md).
 
 ## AI Workloads (Beta)
 

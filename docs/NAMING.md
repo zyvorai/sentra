@@ -32,4 +32,4 @@ cd sentra
 
 `scripts/deploy-remote.sh` rsyncs to `~/sentra` by default. Override with `DEPLOY_DIR` if needed.
 
-See also: [POSITIONING.md](POSITIONING.md), [ARCHITECTURE.md](../ARCHITECTURE.md).
+See also: [POSITIONING.md](POSITIONING.md), [ARCHITECTURE.md](https://github.com/zyvorai/sentra/blob/main/ARCHITECTURE.md).

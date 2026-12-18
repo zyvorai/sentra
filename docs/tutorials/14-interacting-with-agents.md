@@ -11,7 +11,7 @@ This tutorial walks each door with the agents that ship in the repo.
 deploy) and a running `sentra-agent-runtime`. A FluxVM template is
 required for a real sandbox. Without one, the same calls still work
 against the session stand-in described in
-[agent-runtime/README.md](../../agent-runtime/README.md#continuous-integration).
+[agent-runtime/README.md](https://github.com/zyvorai/sentra/blob/main/agent-runtime/README.md#continuous-integration).
 
 ```bash
 export FABRIC_HOST="https://127.0.0.1:9095"    # sentrad, console API
@@ -72,19 +72,19 @@ you read back.
 
 **In-guest ops.** An operator wants disk, memory, and uptime, and does
 not want a model key or any network egress. Deploy
-[ops-agent.ts](../../examples/agent-runtime/ops-agent.ts) and click
+[ops-agent.ts](https://github.com/zyvorai/sentra/blob/main/examples/agent-runtime/ops-agent.ts) and click
 **Run session**. The journal event `healthcheck.completed` is the
 report. Step 1 walks this.
 
 **Coding.** Someone asks for a program and wants the source back, plus
 what it printed. Deploy
-[hello-go-agent.ts](../../examples/agent-runtime/hello-go-agent.ts) and
+[hello-go-agent.ts](https://github.com/zyvorai/sentra/blob/main/examples/agent-runtime/hello-go-agent.ts) and
 start the session on the runtime API. `session.result` carries
 `source` and `stdout` (`hello`). The guest image needs `go` on `PATH`.
 Step 2 walks this.
 
 **Research.** Someone asks a model a question. The key stays on the
-host. Deploy [agent.ts](../../examples/agent-runtime/agent.ts) from the
+host. Deploy [agent.ts](https://github.com/zyvorai/sentra/blob/main/examples/agent-runtime/agent.ts) from the
 console with credential `anthropic` and egress host `api.anthropic.com`.
 The model's reply is in the event journal. The guest never sees the key.
 
@@ -109,7 +109,7 @@ then stops. The other bounds are `max_duration_secs`, `max_cost`, and
 approval button. Step 5 shows the call.
 
 **Handoff.** A session that is blocked in `ctx.nextSteer()` (see
-[waiter.mjs](../../agent-runtime/tests/waiter.mjs)) delegates to the ops
+[waiter.mjs](https://github.com/zyvorai/sentra/blob/main/agent-runtime/tests/waiter.mjs)) delegates to the ops
 agent. The child keeps its own allowlist and credentials.
 `parent_session_id` on the child is the waiting session. Depth stops at
 three. Step 5 shows the call.
@@ -119,7 +119,7 @@ steers one that already exists. It does not grant credentials and does
 not widen egress. `list_agents` and `list_executions` are the other two
 tools. Step 3 shows the call.
 
-**Many targets.** [fanout.ts](../../examples/agent-runtime/fanout.ts)
+**Many targets.** [fanout.ts](https://github.com/zyvorai/sentra/blob/main/examples/agent-runtime/fanout.ts)
 starts one session per target through the SDK, each with its own stable
 `request_id`, and caps how many run at once. Repeating a `request_id`
 returns the original session instead of a second sandbox.
@@ -373,11 +373,11 @@ reason.
 
 ## Next Steps
 
-1. [agent-runtime/README.md](../../agent-runtime/README.md) — full HTTP
+1. [agent-runtime/README.md](https://github.com/zyvorai/sentra/blob/main/agent-runtime/README.md) — full HTTP
    API, warm pools, and the security model
 2. [Tutorial 11](11-agent-runtime-quickstart.md) — build the FluxVM
    template these sessions boot
 3. [Tutorial 13](13-deploy-agent-from-console.md) — the console deploy
    dialog, field by field
-4. [examples/agent-runtime/README.md](../../examples/agent-runtime/README.md)
+4. [examples/agent-runtime/README.md](https://github.com/zyvorai/sentra/blob/main/examples/agent-runtime/README.md)
    — ops agent, hello-go, warm pool, and fan-out

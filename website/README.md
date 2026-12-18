@@ -28,6 +28,6 @@ Deployment is automatic: `.github/workflows/pages.yml` builds and publishes this
 
 **Merion marketing:** `/merion` — product page with the Merion → Fabric → FluxVM stack. Docs under `/docs/merion/`; Tutorial 17 at `/docs/tutorials/merion-pdf-brief`. Live: https://zyvorai.github.io/sentra/merion.
 
-**Phone makers:** `/keep/phones` — how a phone vendor can use Merion: architecture, a user's day, the approval handshake, isolation, benchmark and a built / reference / not-built list. Copy is in `src/data/phoneVendor.ts` (not `docs/merion/marketing.json`, which the Zyvor web app also imports); diagrams are the SVGs in `docs/assets/merion/`, shared with the GitHub docs.
+**Phone makers:** `/merion/phones` — how a phone vendor can use Merion: architecture, a user's day, the approval handshake, isolation, benchmark and a built / reference / not-built list. Copy is in `src/data/phoneVendor.ts` (not `docs/merion/marketing.json`, which the Zyvor web app also imports); diagrams are the SVGs in `docs/assets/merion/`, shared with the GitHub docs.
 
 **Homepage:** `/` — Fabric-first landing with the animated stack, CONNECT 0 proof, use-case explorer, profile ladder, cockpit mock, receipts, roadmap and quickstart.

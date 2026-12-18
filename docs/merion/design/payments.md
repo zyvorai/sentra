@@ -9,7 +9,7 @@ moves, and can rarely be moved back. Merion's rule is that an agent never holds 
 
 - The **vault and egress broker**: a credential is injected by the host, only over HTTPS, only to the host, method and path the descriptor
   allows; `requires_approval` and `require_device_signature` make each use wait for the person's phone key; `approval_kind: "purchase"` exists as a
-  distinct approval kind ([credentials.rs](../../../agent-runtime/src/credentials.rs)).
+  distinct approval kind ([credentials.rs](https://github.com/zyvorai/sentra/blob/main/agent-runtime/src/credentials.rs)).
 - **Host-rendered previews** of what is being approved (mail and events today; [connectors](../connectors/README.md)), with a digest the
   phone signs.
 - **Action receipts** with an idempotency key: an approved request is executed at most once, and a repeat is answered from its receipt

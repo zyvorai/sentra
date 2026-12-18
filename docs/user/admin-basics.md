@@ -76,7 +76,7 @@ Fabric does **not** run QEMU itself. It orchestrates VMs through a local [FluxVM
 - VM Dataplane (schema v4) and Edge Maglev Services (Service Fabric v6) require FluxVM dataplane features enabled — see [VM Dataplane](pages/infrastructure/dataplane.md) and [Edge Dataplane](pages/infrastructure/edge-dataplane.md).
 - If FluxVM auth is enabled, set `driver.fluxvm_token` in `sentrad.toml`.
 
-Sibling checkouts of FluxVM (and GuestKit for image tooling) are expected for full image builds; see the product [README](../../README.md).
+Sibling checkouts of FluxVM (and GuestKit for image tooling) are expected for full image builds; see the product [README](https://github.com/zyvorai/sentra/blob/main/README.md).
 
 ## Install sketch
 

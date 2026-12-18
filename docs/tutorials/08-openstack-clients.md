@@ -386,7 +386,7 @@ resource "openstack_compute_instance_v2" "demo" {
 
 Expect gaps vs full OpenStack (keypairs, microversions, Glance upload). Prefer
 Fabric’s native Terraform provider for real VMs today:
-[terraform-provider](../../terraform-provider/README.md).
+[terraform-provider](https://github.com/zyvorai/sentra/blob/main/terraform-provider/README.md).
 
 ### Ansible
 

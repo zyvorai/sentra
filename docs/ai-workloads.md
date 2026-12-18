@@ -552,6 +552,6 @@ admission webhook chart:
 Lab smoke is the same phase script. Janus health and a proxied chat stay on the
 lab host; CI does not start a Janus NodePort. On a lab with
 `FLUXVM_AI_JANUS_URL` set, run
-[`scripts/smoke-ai-janus-lab.sh`](../scripts/smoke-ai-janus-lab.sh) for nodes,
+[`scripts/smoke-ai-janus-lab.sh`](https://github.com/zyvorai/sentra/blob/main/scripts/smoke-ai-janus-lab.sh) for nodes,
 gateway chat, MIG catalog, and admit. Workflow file:
-[`.github/workflows/ai-workloads.yml`](../.github/workflows/ai-workloads.yml).
+[`.github/workflows/ai-workloads.yml`](https://github.com/zyvorai/sentra/blob/main/.github/workflows/ai-workloads.yml).

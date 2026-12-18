@@ -33,7 +33,7 @@ BIN=agent-runtime/target/release/sentra-agent-runtime \
   ./agent-runtime/scripts/e2e-no-fluxvm.sh
 ```
 
-GitHub Actions: [`.github/workflows/merion.yml`](../../.github/workflows/merion.yml)  
+GitHub Actions: [`.github/workflows/merion.yml`](https://github.com/zyvorai/sentra/blob/main/.github/workflows/merion.yml)  
 Hands-on: [Tutorial 16](../tutorials/16-merion-workstation.md) · [Tutorial 17 — PDF brief](../tutorials/17-merion-pdf-brief.md)  
 Evidence and status: [Security profiles](SECURITY-PROFILES.md) · [Roadmap](ROADMAP.md)  
 Production checklist: [PRODUCTION.md](PRODUCTION.md)  
@@ -124,20 +124,20 @@ Lab gate: `./scripts/merion-live-lab.sh`. Guest boot needs a FluxVM template (Tu
 - `extra_args` counting as confidential
 - A second control plane besides FluxVM
 
-## Layout (in Fabric — no third repo)
+## Layout (in Sentra — no third repo)
 
 ```
-fabric/docs/merion/
-  KEEP.md           # pitch, honesty clause
-  KEEP-0.2.md       # hardware gate
+sentra/docs/merion/
+  MERION.md         # pitch, honesty clause
+  MERION-0.2.md     # hardware gate
   STATUS.md
   confine.md        # FluxVM host eBPF (deny_udp)
   demos/            # one-click use cases (pdf-brief, contract-clauses, log-triage, ...)
   sentinel/         # merion.policy.yaml example
   vault/ cell/ browser/ approve/ cockpit/
-fabric/scripts/merionctl
-fabric/scripts/merion-demo-pdf.sh
-fabric/agent-runtime/   # policy, model_socket, cockpit API, export-token, demos
+sentra/scripts/merionctl
+sentra/scripts/merion-demo-pdf.sh
+sentra/agent-runtime/   # policy, model_socket, cockpit API, export-token, demos
 ```
 
 ## Related code

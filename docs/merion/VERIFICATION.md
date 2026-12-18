@@ -4,7 +4,7 @@ sidebar_position: 9
 
 # Verification
 
-*2026-09-27. What was actually run, where, with what result, and where each claim stops. Nothing here is a promise about a build that has not been
+*First written 2026-09-27, with sections added up to 2026-10-16 (dates are given where a row was run). What was actually run, where, with what result, and where each claim stops. Nothing here is a promise about a build that has not been
 tested. Commands are given so you can reproduce a number; where a check needs a host that cannot be shared, it says so.*
 
 ## The lab host
@@ -17,7 +17,7 @@ environment, not a hardware-attested one ([SECURITY-PROFILES.md](SECURITY-PROFIL
 
 | Suite | Result | Run with |
 |---|---|---|
-| Runtime unit tests | **533 passed**, 0 failed (2026-10-16) | `cargo test --manifest-path agent-runtime/Cargo.toml --lib` |
+| Runtime unit tests | **533 passed**, 0 failed, as run on 2026-10-16. The source has about 920 `#[test]` / `#[tokio::test]` functions now (counted from `agent-runtime/src`, not re-run) | `cargo test --manifest-path agent-runtime/Cargo.toml --lib` |
 | Runtime lint | clippy `-D warnings` and `cargo fmt --check` clean | CI `keep-unit` |
 | Pack lint | every shipped use-case pack and the contributor template validate with the runtime's own checks | `cargo test --lib every_shipped` |
 | Use cases end to end (stub cell) | **170 checks passed** | `bash agent-runtime/tests/demos-ci.sh` |

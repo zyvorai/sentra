@@ -2,7 +2,7 @@
 
 **Product:** private cloud control plane with VM lifecycle handled by FluxVM (no systemd dependency)
 
-Cross-reference: [Documentation index](README.md) · [Main README](../README.md)
+Cross-reference: [Documentation index](README.md) · [Main README](https://github.com/zyvorai/sentra/blob/main/README.md)
 
 ## Personas
 

@@ -21,7 +21,7 @@ Legacy bookmarks such as `/vms` redirect to `/app/vms`.
 ### Default URL
 
 ```
-http://127.0.0.1:9095
+https://127.0.0.1:9095
 ```
 
 The UI is served by `sentrad` on the same port as the API. No separate web server is required.
@@ -31,7 +31,7 @@ The UI is served by `sentrad` on the same port as the API. No separate web serve
 ```toml
 [daemon]
 listen = "0.0.0.0:9095"
-cors_origins = ["http://your-server-ip:9095"]
+cors_origins = ["https://your-server-ip:9095"]
 ```
 
 For HTTPS, generate a TLS certificate with `./sentrad-ctl tls`.
