@@ -378,3 +378,53 @@ These checks cannot authenticate files or discover omitted sibling runs.
 Files are read individually, so a running workflow can advance during review.
 The report includes run IDs, agent names and overlapping step IDs. It omits
 session IDs, file paths, credentials, saved results and their hashes.
+
+## Estimate model costs across workflow retries
+
+Use the same plan and runtime endpoint as the original run. Supply the
+original checkpoint and each retry you want to include, with all intermediate
+parents. Set the runtime credentials as for resume. The command reads session
+metadata and audit windows without starting sessions or streaming results.
+
+```sh
+fabric-agent workflow usage plan.json settings.json original.json retry.json
+```
+
+Example settings with illustrative rates per million tokens follow. Use your
+own provider rates. For a guarded workflow include the original policy under
+the additional top-level key `policy`.
+
+```json
+{
+  "budget": 5,
+  "priceFile": {
+    "currency": "USD",
+    "prices": {
+      "example-model": { "input_per_mtok": 1, "output_per_mtok": 2 }
+    }
+  }
+}
+```
+
+The SDK exports `workflowUsage(client, plan, { checkpoints, policy, priceFile, budget, signal })`.
+The report counts each original session once, even when several branches
+inherit its result. `retries` is the portion of `totals` spent repeating
+failed, expired or cancelled steps. A newly unblocked step is a first attempt.
+Run, agent and step groups cover recorded attempts, including unconfirmed
+starts. Session rows omit session IDs, prompts, user IDs and results.
+
+- `knownCost` estimates performed model calls with complete token counts and
+  prices. It excludes infrastructure and other fees. A failed workflow step
+  can still contain billable model calls.
+- `partial` flags missing data such as unavailable sessions, missing rates,
+  missing token counts, active sessions and empty or full 500-event audit
+  windows. An empty set of attempts is also partial.
+- `settled` means no supplied checkpoint has queued or in-flight work.
+  An incomplete or unsettled report cannot establish that spending is below
+  budget. Known spend at or above the limit still triggers `reached`.
+
+Exit code 2 means partial data, unsettled work or a reached budget. Invalid
+lineage, changed session identity, failed audit verification and command
+errors return 1. Otherwise the command returns 0. This is a read-only
+estimate for the supplied checkpoints. It cannot discover omitted branches
+or stop additional spending.

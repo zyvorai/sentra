@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { readFile } from "node:fs/promises";
 import { Fabric } from "./index.js";
-import { workflowHistory, retryWorkflow, WorkflowPolicyError, reconcileWorkflow, analyzeWorkflow, preflightWorkflow, runWorkflow, validateWorkflow, workflowStatus } from "./workflow.js";
+import { workflowUsage, workflowHistory, retryWorkflow, WorkflowPolicyError, reconcileWorkflow, analyzeWorkflow, preflightWorkflow, runWorkflow, validateWorkflow, workflowStatus } from "./workflow.js";
 
 function retryOptions(args) {
   const options = {};
@@ -36,6 +36,7 @@ export async function workflowCommand(args) {
     print(workflowStatus(file));
     return 0;
   }
+  const usage = command === "usage" && args.length >= 4;
   const retry = command === "retry" && args.length >= 3 ? retryOptions(args) : null;
   const reconcile = command === "reconcile";
   const apply = reconcile && args.length > 3 && args.at(-1) === "--apply";
@@ -45,7 +46,7 @@ export async function workflowCommand(args) {
   const analyze = command === "analyze" && [2, 3].includes(args.length);
   const validate = command === "validate";
   const preflight = command === "preflight";
-  if (!retry && !analyze && !((validate || preflight) && args.length === 2) &&
+  if (!usage && !retry && !analyze && !((validate || preflight) && args.length === 2) &&
       !((execute || reconcile) && (count === 3 || guarded))) {
     throw new Error("expected retry PLAN CHECKPOINT [--step ID] [--out FILE] [--policy FILE], analyze PLAN [POLICY], validate|preflight PLAN, status CHECKPOINT or run|resume|reconcile PLAN CHECKPOINT [--policy FILE] (reconcile accepts --apply last)");
   }
@@ -78,6 +79,20 @@ export async function workflowCommand(args) {
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   try {
+    if (usage) {
+      const data = await readFile(checkpoint, "utf8");
+      let settings;
+      try { settings = JSON.parse(data); } catch { throw new Error("invalid usage settings JSON"); }
+      if (!settings || typeof settings !== "object" || Array.isArray(settings) ||
+          Object.keys(settings).some(key => !["policy", "priceFile", "budget"].includes(key))) {
+        throw new Error("invalid usage settings");
+      }
+      const report = await workflowUsage(client, source, {
+        ...settings, checkpoints: args.slice(3), signal: controller.signal,
+      });
+      print(report);
+      return report.partial || !report.settled || report.budget?.state === "reached" ? 2 : 0;
+    }
     if (retry) {
       const report = retryWorkflow(client, source, {
         checkpoint, policy, steps: retry.steps, destination: retry.destination,
@@ -109,7 +124,7 @@ export async function workflowCommand(args) {
       return 2;
     }
     if (controller.signal.aborted) {
-      if (preflight || reconcile) return 130;
+      if (usage || preflight || reconcile) return 130;
       console.error("Detached. Remote sessions may continue. Use workflow resume to reconnect.");
       return 130;
     }

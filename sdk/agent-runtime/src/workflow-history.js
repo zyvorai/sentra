@@ -13,8 +13,8 @@ function check(condition) {
 }
 
 // Keep only identifiers and comparison data in memory between files.
-function snapshot(path) {
-  const { runId, parentRunId, fingerprint, policyHash, jobs } = readState(path);
+function snapshot(state) {
+  const { runId, parentRunId, fingerprint, policyHash, jobs } = state;
   check(validId(runId) && (parentRunId === undefined || validId(parentRunId)) &&
     validHash(fingerprint) && (policyHash === undefined || validHash(policyHash)) &&
     jobs.length > 0 && jobs.length <= 256);
@@ -33,10 +33,10 @@ function snapshot(path) {
   return { runId, parentRunId, fingerprint, policyHash, steps, children: [] };
 }
 
-function order(paths) {
+function order(paths, load) {
   const nodes = new Map();
   for (const path of paths) {
-    const node = snapshot(path);
+    const node = snapshot(load(path));
     check(!nodes.has(node.runId));
     nodes.set(node.runId, node);
   }
@@ -64,6 +64,12 @@ function counters() {
 }
 
 export function workflowHistory(paths, limits = {}) {
+  return inspectHistory(paths, limits, readState);
+}
+
+// The usage reader supplies endpoint-checked snapshots and records only
+// new admissions. Finish validating every branch before any network I/O.
+export function inspectHistory(paths, limits, load, onEntry) {
   if (!Array.isArray(paths) || !paths.length || paths.some(path => !validId(path))) {
     throw new TypeError("expected workflow checkpoint paths");
   }
@@ -72,7 +78,7 @@ export function workflowHistory(paths, limits = {}) {
       Object.entries(limits).some(([key, n]) => !metrics.includes(key) || !Number.isSafeInteger(n) || n < 0)) {
     throw new TypeError("invalid workflow history limits");
   }
-  const { queue, nodes } = order(paths);
+  const { queue, nodes } = order(paths, load);
   const totals = { ...counters(), branches: 0, overlaps: 0 };
   const seen = new Set(), agents = new Map(), overlaps = [], siblings = new Map();
   const runs = [];
@@ -108,6 +114,9 @@ export function workflowHistory(paths, limits = {}) {
         check(failures.has(status) && prior.status === status);
         run.retained++;
         continue;
+      }
+      if (sessionId || status === "starting") {
+        onEntry?.(runId, step, !!prior && failures.has(prior.status));
       }
       if (status === "starting") increment("unconfirmed");
       if (!sessionId) continue;
