@@ -302,6 +302,10 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         )
         .route("/v1/agents/{name}", get(get_agent).delete(retire_agent))
         .route("/v1/agents/{name}/versions", get(list_agent_versions))
+        .route(
+            "/v1/agents/{name}/versions/{version}/bom",
+            get(crate::bom::get_bom),
+        )
         .route("/v1/agents/{name}/promote", post(promote_agent))
         .route(
             "/v1/agents/{name}/warm-pool",
