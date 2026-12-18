@@ -1,14 +1,14 @@
 # OpenStack Compatibility API
 
-Fabric already manages VMs, networks, volumes, images, and identity through
+Sentra already manages VMs, networks, volumes, images, and identity through
 its native `/api/v1` surface. The `openstack-compat` crate exposes those
 concepts on the **OpenStack wire protocol** so `openstack`, Terraform
-`openstack_*` resources, and Ansible `os_*` modules can drive Fabric.
+`openstack_*` resources, and Ansible `os_*` modules can drive Sentra.
 
 It does **not** replace FluxVM. It is a façade mounted on the same
 `sentrad` process and listen port as the Sentra API and web UI.
 
-**Hands-on walkthrough:** [Tutorial 08 — Drive Fabric with OpenStack Clients](tutorials/08-openstack-clients.md).
+**Hands-on walkthrough:** [Tutorial 08 — Drive Sentra with OpenStack Clients](tutorials/08-openstack-clients.md).
 
 ## Included
 
@@ -31,7 +31,7 @@ It does **not** replace FluxVM. It is a façade mounted on the same
 
 v0 keeps its own in-memory cloud so the façade can be tested without calling
 FluxVM. The next slice should implement `Cloud` methods via `AppState.driver`
-and Fabric storage APIs.
+and Sentra storage APIs.
 
 ## Endpoints
 
@@ -52,7 +52,7 @@ Cinder routes require a project id path segment (for example
 
 | Surface | Path | Purpose |
 |---------|------|---------|
-| Fabric SCIM | `/scim/v2`, `/api/v1/identity/scim/*` | Enterprise IdP user/group provisioning |
+| Sentra SCIM | `/scim/v2`, `/api/v1/identity/scim/*` | Enterprise IdP user/group provisioning |
 | OpenStack Keystone-compat | `/identity/v3` | OpenStack client auth + catalog |
 
 See [scim-identity.md](scim-identity.md) for SCIM.
@@ -69,12 +69,12 @@ Catalog endpoints must match the URL clients actually call. Resolution order:
 ```toml
 [daemon]
 listen = "0.0.0.0:9095"
-public_url = "https://fabric.example.com:9095"
+public_url = "https://sentra.example.com:9095"
 ```
 
 ```bash
 export SENTRAD_LISTEN=0.0.0.0:9095
-export SENTRAD_PUBLIC_URL=https://fabric.example.com:9095
+export SENTRAD_PUBLIC_URL=https://sentra.example.com:9095
 ```
 
 Remote bare-metal deploy (`./scripts/deploy remote USER@HOST`) sets
@@ -118,22 +118,22 @@ curl -sk "$BASE/compute/v2.1/flavors" -H "X-Auth-Token: $TOKEN"
 
 ## Mapping
 
-| OpenStack | Fabric (intended) |
+| OpenStack | Sentra (intended) |
 |-----------|-------------------|
-| Keystone project | Fabric tenant |
+| Keystone project | Sentra tenant |
 | Nova server | FluxVM / `POST /api/v1/vms` |
 | Nova flavor | CPU + memory + disk preset |
 | Glance image | Content library / images API |
-| Neutron network/subnet/port | Fabric networking |
-| Cinder volume | Fabric volume + attach |
+| Neutron network/subnet/port | Sentra networking |
+| Cinder volume | Sentra volume + attach |
 
 ## Limitations (experimental)
 
-Treat this as an **experimental compatibility surface**, not “Fabric is
+Treat this as an **experimental compatibility surface**, not “Sentra is
 OpenStack.”
 
 - Password auth accepts any password in the drop-in so the CLI works on day
-  one. Wire `issue_token` to Fabric `enterprise-identity` / JWT for production.
+  one. Wire `issue_token` to Sentra `enterprise-identity` / JWT for production.
   Tokens are random IDs held only in memory, valid for 8 hours, and lost on
   daemon restart.
 - Only the routes marked "token" in [Authentication](#authentication) check a

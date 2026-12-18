@@ -1,6 +1,6 @@
 # Using Sentra in DevOps
 
-Fabric is the **control plane**. FluxVM is the **VM engine**. Pipelines should treat them as one stack.
+Sentra is the **control plane**. FluxVM is the **VM engine**. Pipelines should treat them as one stack.
 
 ```
 Git / CI  →  sentrad :9095  →  fluxvm :7788  →  KVM guests
@@ -11,18 +11,18 @@ Git / CI  →  sentrad :9095  →  fluxvm :7788  →  KVM guests
 
 | Service | Liveness | Readiness |
 |---------|----------|-----------|
-| Fabric | `GET /health` | `GET /readyz` (`ok`, `store`, `fluxvm`) |
+| Sentra | `GET /health` | `GET /readyz` (`ok`, `store`, `fluxvm`) |
 | FluxVM | `GET /healthz` | `GET /readyz` (`ok`, optional `kvm` / `dataplane`) |
 
-`/readyz` is what load balancers and `kubectl` probes must use. Fabric is not ready if FluxVM `/readyz` is 503.
+`/readyz` is what load balancers and `kubectl` probes must use. Sentra is not ready if FluxVM `/readyz` is 503.
 
 Canonical JSON: [contracts/fabric-fluxvm-readyz.json](contracts/fabric-fluxvm-readyz.json).
 
 ## Environment promotion
 
 1. **PR** — contract unit tests + Catch-up coverage job + `scripts/test-devops-gate.sh` + proven-infra suites.
-2. **Lab** — `./scripts/ship sus@HOST` (FluxVM + Fabric + readiness). Full lab pack: `scripts/test-lab-verify.sh`. Optional catch-up verify: `scripts/feat-catchup-verify.sh`.
-3. **Prod** — snapshot (`scripts/upgrade-rollback.sh snapshot`) → `FABRIC_ADMIN_PASSWORD=… ./scripts/ship sus@HOST --prod` → keep snapshot.
+2. **Lab** — `./scripts/ship sus@HOST` (FluxVM + Sentra + readiness). Full lab pack: `scripts/test-lab-verify.sh`. Optional catch-up verify: `scripts/feat-catchup-verify.sh`.
+3. **Prod** — snapshot (`scripts/upgrade-rollback.sh snapshot`) → `SENTRA_ADMIN_PASSWORD=… ./scripts/ship sus@HOST --prod` → keep snapshot.
 
 A push to `main` also deploys the lab host from GitHub Actions
 ([`.github/workflows/lab-deploy.yml`](https://github.com/zyvorai/sentra/blob/main/.github/workflows/lab-deploy.yml)).
@@ -37,7 +37,7 @@ Pair FluxVM upgrades with [fluxvm `scripts/upgrade-snapshot.sh`](https://github.
 ## Lab HTTPS
 
 Lab `sentrad` usually serves **HTTPS with a self-signed cert**.
-`scripts/devops-gate.sh` uses `curl -k` and, when `FABRIC_URL` is unset, probes
+`scripts/devops-gate.sh` uses `curl -k` and, when `SENTRA_URL` is unset, probes
 `https://127.0.0.1:9095` then `http://127.0.0.1:9095`.
 
 `sentractl` does the same for its default server: with no `--server`,
@@ -47,18 +47,18 @@ port answers a plain-HTTP request the way a TLS listener does, and
 explicit server is used as given.
 
 ```bash
-# Super-easy stack ship (FluxVM + Fabric + readiness)
+# Super-easy stack ship (FluxVM + Sentra + readiness)
 ./scripts/ship sus@HOST
 
 # Full post-deploy lab gate (stdin closed for nested tools)
 ./scripts/test-lab-verify.sh
 
 # Production readiness only (read-only; requires real token — no Admin@321 fallback)
-FABRIC_URL=https://127.0.0.1:9095 FLUXVM_URL=http://127.0.0.1:7788 \
-  FABRIC_TOKEN=… ./scripts/test-production-readiness.sh
+SENTRA_URL=https://127.0.0.1:9095 FLUXVM_URL=http://127.0.0.1:7788 \
+  SENTRA_TOKEN=… ./scripts/test-production-readiness.sh
 
 # Live probe only
-unset FABRIC_URL
+unset SENTRA_URL
 FLUXVM_URL=http://127.0.0.1:7788 ./scripts/devops-gate.sh
 # or:
 ZYVOR_DEVOPS_LIVE=1 ./scripts/test-devops-gate.sh
@@ -88,7 +88,7 @@ Do not mix writers on the same VM name.
 ## Secrets
 
 - `SENTRAD_ADMIN_PASSWORD`, `SENTRAD_JWT_SECRET`
-- CI user token (`FABRIC_TOKEN`)
+- CI user token (`SENTRA_TOKEN`)
 - `driver.fluxvm_token` when FluxVM auth is on
 
 ## Examples

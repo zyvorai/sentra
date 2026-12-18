@@ -1,6 +1,6 @@
 # Architecture: FluxVM + GuestKit
 
-How Fabric composes the FluxVM engine and GuestKit disk tooling. The wider design is in [architecture.md](architecture.md). Back to the [README](https://github.com/zyvorai/sentra/blob/main/README.md).
+How Sentra composes the FluxVM engine and GuestKit disk tooling. The wider design is in [architecture.md](architecture.md). Back to the [README](https://github.com/zyvorai/sentra/blob/main/README.md).
 
 ## Architecture: FluxVM + GuestKit
 
@@ -30,6 +30,6 @@ flowchart TB
   Flux -- TC eBPF --> Edge[VM edge dataplane<br/>Network Fabric schema v4]
 ```
 
-**Fabric decides what should exist; FluxVM makes it exist; GuestKit prepares the disk.**
+**Sentra decides what should exist; FluxVM makes it exist; GuestKit prepares the disk.**
 
-Fabric puts **operator UX (API · Web · CLI)** on top of FluxVM's **TC/eBPF VM-edge dataplane**, so per-VM policy, rate limits, and telemetry are first-class — not afterthought scripts bolted onto a shared bridge. The full mechanics (kernel program flow, packet decision tree, control-plane sequence, and a head-to-head comparison against libvirt/nft, shared-bridge, QEMU usermode, and CNI microVMs) live in their own doc: **[Network Fabric architecture →](network-fabric-architecture.md)**.
+Sentra puts **operator UX (API · Web · CLI)** on top of FluxVM's **TC/eBPF VM-edge dataplane**, so per-VM policy, rate limits, and telemetry are first-class — not afterthought scripts bolted onto a shared bridge. The full mechanics (kernel program flow, packet decision tree, control-plane sequence, and a head-to-head comparison against libvirt/nft, shared-bridge, QEMU usermode, and CNI microVMs) live in their own doc: **[Network Fabric architecture →](network-fabric-architecture.md)**.

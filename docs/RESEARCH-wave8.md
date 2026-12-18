@@ -1,7 +1,7 @@
 # Wave 8 research: hypervisor control planes
 
 Goal: find operator-facing capabilities in mature VM management platforms that
-Fabric lacks and that fit Fabric's data model (a daemon with a VM store, a
+Sentra lacks and that fit Sentra's data model (a daemon with a VM store, a
 datacenter/cluster/host registry, DRS affinity rules, snapshot policies,
 overcommit policy). Searches were run in November 2026. Several vendor pages
 could not be opened directly; claims below are limited to what search results
@@ -19,7 +19,7 @@ stated, and gaps are marked.
 | libvirt / QEMU | Incremental backup via persistent dirty bitmaps (qcow2 only) and checkpoints; `virsh hypervisor-cpu-compare` and `hypervisor-cpu-baseline` compute whether a CPU definition runs on a host and a common baseline for a migration pool; `host-model` expresses the host CPU as model plus features. | https://libvirt.org/kbase/internals/incremental-backup.html , https://ubuntu.com/server/docs/explanation/virtualisation/live-migration/ , https://www.ibm.com/docs/en/linuxonibm/ldva/ldva_r_virsh_hypervisor_cpu_compare.html |
 | KubeVirt / OpenShift Virtualization / Harvester | Per-VM eviction strategy (`LiveMigrate`, `LiveMigrateIfPossible`, `None`); a LiveMigrate VM that cannot move blocks a node drain. Harvester maintenance mode batch-migrates live-migratable VMs and leaves non-migratable ones to the operator (from a third-party blog; official Harvester docs were not reachable). | https://docs.redhat.com/en/documentation/openshift_container_platform/4.21/html/virtualization/nodes , https://oneuptime.com/blog/post/2026-03-20-harvester-migrate-vms-between-nodes/view |
 
-## What Fabric had and lacked
+## What Sentra had and lacked
 
 Had: per-VM start preflight, declarative plans with a plan hash, capacity
 what-if on the local host, DRS affinity rules and host maintenance flag,
@@ -40,19 +40,19 @@ Lacked:
 
 | Rank | Idea | Rationale | Verdict |
 |---|---|---|---|
-| 1 | Host drain planner (dry run, ordered, rule-aware, plan hash) | Highest operator value; the documented failure mode on VMware, Proxmox and KubeVirt is a drain that silently stalls on a rule or non-migratable VM, so surfacing blockers up front is the feature. Needs only data Fabric has (hosts, VMs, DRS rules, overcommit). | Built |
+| 1 | Host drain planner (dry run, ordered, rule-aware, plan hash) | Highest operator value; the documented failure mode on VMware, Proxmox and KubeVirt is a drain that silently stalls on a rule or non-migratable VM, so surfacing blockers up front is the feature. Needs only data Sentra has (hosts, VMs, DRS rules, overcommit). | Built |
 | 2 | Snapshot health scoreboard (RPO vs policy, broken chains, space forecast) | Cheap, read-only, uses existing policies and snapshot records; PBS shows the gap (no last-good-backup check). | Built |
 | 3 | Anti-affinity in the what-if planner | The drain planner already implements the placement rules (required and preferred, VM and host rules); reusing them in `fit_vms` would change the shared Rust/TypeScript fixture contract and the what-if is single-host today. | Deferred |
-| 4 | CPU model compatibility check | Fabric's VM and host records do not store a CPU model or feature set, and the daemon does not query hosts for one. The check would be guesswork until the host agent reports CPU features. | Rejected for now |
+| 4 | CPU model compatibility check | Sentra's VM and host records do not store a CPU model or feature set, and the daemon does not query hosts for one. The check would be guesswork until the host agent reports CPU features. | Rejected for now |
 | 5 | Dirty-bitmap incremental backup | Needs QMP bitmap management and a backup target in the FluxVM driver; far larger than a wave. | Rejected |
 
 ## Honest limits of the built features
 
-* Fabric does not record which host a VM runs on. The drain planner reads the
+* Sentra does not record which host a VM runs on. The drain planner reads the
   label `fabric.zyvor.dev/host` (host id or hostname); unlabelled VMs are not
   planned and the plan says how many were skipped.
 * The planner is advisory: there is no apply step, and the plan hash lets a
   client detect that the plan changed between two reads.
 * Capacity uses assigned VM sizes of running VMs, not live utilisation.
-* Snapshot space forecast is snapshot usage only; Fabric has no free-disk
+* Snapshot space forecast is snapshot usage only; Sentra has no free-disk
   figure to compare against.

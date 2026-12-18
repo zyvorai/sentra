@@ -1,4 +1,4 @@
-# Fabric benchmarks
+# Sentra benchmarks
 
 Issue #14. Offline-safe harness for API latency and inventory scale.
 

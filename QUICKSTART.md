@@ -162,11 +162,11 @@ the token from `--token`, `SENTRA_TOKEN` or `FABRIC_TOKEN`, and accepts a self-s
 certificate for an `https://` server.
 
 ```bash
-export FABRIC_TOKEN="$TOKEN"     # from the login step above
+export SENTRA_TOKEN="$TOKEN"     # from the login step above
 sentractl status                 # API, auth token and dataplane
 sentractl list                   # VMs
 sentractl -o json list           # json | yaml | table
-sentractl --server https://fabric.example:9095 list
+sentractl --server https://sentra.example:9095 list
 ```
 
 A default install serves **HTTPS with a self-signed certificate**, so the `curl` examples below
@@ -236,7 +236,7 @@ sentra/
 1. Read [Architecture](docs/architecture.md)
 2. Deploy on [Kubernetes](docs/KUBERNETES.md) or [Docker](docs/DOCKER.md)
 3. Explore [API Documentation](docs/api.md)
-4. Optional: drive Fabric with the [OpenStack CLI tutorial](docs/tutorials/08-openstack-clients.md)
+4. Optional: drive Sentra with the [OpenStack CLI tutorial](docs/tutorials/08-openstack-clients.md)
 5. Check out the [Web UI](docs/web-ui.md)
 6. Review [Security](docs/security.md)
 7. Explore [Advanced Features](docs/advanced-features.md)

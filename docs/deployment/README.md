@@ -21,8 +21,8 @@ After install, the easiest path is:
 Read-only prod gate only:
 
 ```bash
-FABRIC_URL=https://127.0.0.1:9095 FLUXVM_URL=http://127.0.0.1:7788 \
-  FABRIC_TOKEN=… ./scripts/test-production-readiness.sh
+SENTRA_URL=https://127.0.0.1:9095 FLUXVM_URL=http://127.0.0.1:7788 \
+  SENTRA_TOKEN=… ./scripts/test-production-readiness.sh
 ```
 
 See also [DEVOPS.md](../DEVOPS.md) (lab vs prod promotion).

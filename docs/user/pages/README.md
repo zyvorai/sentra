@@ -17,14 +17,14 @@ Every route is also listed in the [complete page index](../PAGE_INDEX.md).
 | [Create VM](core/create.md) | Create VM — a three-step wizard (Basics → Resources → Review) for launching a new virtual machine, including how it's networked and whether it's reachable from outside the host. |
 | [Datacenters](core/datacenters.md) | Datacenters — the physical inventory tree: datacenters, the clusters inside each one, and the hosts registered to each cluster, with live CPU/memory usage and VM counts per host. |
 | [Favorites](core/favorites.md) | Favorites — a personal, starred shortlist of VMs pulled from your full VM list, so the machines you use most are one click away instead of buried in a longer list. |
-| [Dashboard](core/home.md) | Dashboard — the fabric at a glance: how many VMs exist and in what state, live CPU/memory trends, and whether each backend subsystem is actually reachable. |
+| [Dashboard](core/home.md) | Dashboard — Sentra at a glance: how many VMs exist and in what state, live CPU/memory trends, and whether each backend subsystem is actually reachable. |
 | [Machines (removed)](core/machines.md) |  |
 | [Profiles](core/profiles.md) | Profiles (shown in the UI as Instance Types) — a library of VM sizing presets (vCPUs, memory, disk, and optionally network bandwidth) you can pick instead of hand-tuning resources every time you create a VM. |
 | [Settings](core/settings.md) | Settings — Core product and console preferences: daemon identity and log level, auto-refresh, default bridge/DNS, default storage pool and disk format, snapshot retention, auth/TLS/session/audit toggles, and notification hooks (email / webhook / VM lifecycle events). |
 | [VM Browser](core/vm-browser.md) | VM Browser — a lightweight, read-only grid of every VM, for quickly scanning or searching without the bulk-action tooling of the full [Virtual Machines](core/vms.md) list. |
 | [VM Wizard](core/vm-wizard.md) | VM Wizard — legacy guided VM creation route. The console now uses the three-step Create VM wizard; `/app/vm-wizard` redirects there automatically. |
 | [VM Console](core/vms-name-console.md) | VM Console — a real, live console into a running VM, from the browser, without SSH or any other client installed. |
-| [Virtual Machines](core/vms.md) | Virtual Machines — the fleet view of every VM in the fabric, and the starting point for managing any one of them. |
+| [Virtual Machines](core/vms.md) | Virtual Machines — the fleet view of every VM in Sentra, and the starting point for managing any one of them. |
 
 ## Infrastructure
 
@@ -42,7 +42,7 @@ Every route is also listed in the [complete page index](../PAGE_INDEX.md).
 | [System Health](infrastructure/system-health.md) | System Health — a live, read-only dashboard of host resource utilization, refreshing every 2 seconds: CPU, memory, disk I/O, filesystems, network interfaces, and top processes, rolled up into a single health score. |
 | [System](infrastructure/system.md) | System — the physical host's hardware topology (CPU sockets/cores/threads, NUMA nodes, hugepages) plus topology-aware optimization recommendations for individual VMs. This is distinct from [System Health](infrastructure/system-health.md), which tracks live utilization rather than hardware layout. |
 | [Warm Pools (VM Pools)](infrastructure/vm-pools.md) | Warm Pools — keep N VMs pre-booted and paused from a chosen disk image so you can claim one instantly instead of cold-creating. Each pool shows ready members vs size, vCPUs/memory, and the image path. |
-| [Availability Zones](infrastructure/zones.md) | Zones — availability / placement domains for the fabric: named zones (region, status, host count) plus spot instances (max price, priority, eviction policy) that can be requested, evicted, or deleted against those zones. |
+| [Availability Zones](infrastructure/zones.md) | Zones — availability / placement domains for Sentra: named zones (region, status, host count) plus spot instances (max price, priority, eviction policy) that can be requested, evicted, or deleted against those zones. |
 
 ## Monitoring
 
@@ -92,7 +92,7 @@ Every route is also listed in the [complete page index](../PAGE_INDEX.md).
 
 | Page | What it covers |
 |------|----------------|
-| [Agents](operations/agents.md) | Deploy and list TypeScript agents via Fabric’s agent-runtime proxy (`/api/agents`); 503 unless `[agent_runtime]` is configured. Start sessions from a row. |
+| [Agents](operations/agents.md) | Deploy and list TypeScript agents via Sentra’s agent-runtime proxy (`/api/agents`); 503 unless `[agent_runtime]` is configured. Start sessions from a row. |
 | [Autoscale](operations/autoscale.md) | Autoscale — define per-VM policies that automatically grow or shrink a VM's vCPUs and memory within set bounds based on load, and review the history of scaling actions that were triggered. |
 | [Backups](operations/backups.md) | Backups & Restore — create full or incremental VM backups, track running backup/restore jobs, and restore a VM from a completed backup, either in place or as a new VM. |
 | [Bulk Operations](operations/bulk-operations.md) | Bulk Operations — select any number of VMs and start, stop, restart, or snapshot them together, with a per-VM progress log for the batch. |

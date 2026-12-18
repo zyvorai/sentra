@@ -26,14 +26,14 @@ Part of the [Zyvor](https://zyvor.dev) product family from ZyvorAI Labs.
 
 ## Who this is for
 
-| Persona | Role | What they care about | Where Fabric fits |
+| Persona | Role | What they care about | Where Sentra fits |
 |---------|------|----------------------|--------------------|
 | **Economic buyer** — VP Infrastructure / CTO at a mid-size org | Owns the build-vs-buy decision and the budget | Total cost of ownership, operational headcount, vendor lock-in risk, time-to-value | One binary instead of a multi-server stack; Zyvor Production Licence v2.0 (production use needs a commercial license; paid enterprise support is separate) — see [License & Support](#license--support) below |
 | **Platform engineer** ("Morgan" in [USER_STORIES.md](USER_STORIES.md)) | Builds the infrastructure other teams consume | Kubernetes operator, Terraform provider, GitOps-friendly declarative config | `VirtualMachine` CRD + `sentractl apply -f config.yaml`, both backed by the same REST API as the UI |
 | **Private cloud admin** ("Alex" in [USER_STORIES.md](USER_STORIES.md)) | Day-2 VM lifecycle, backups, incident response | A UI and CLI that don't drift from each other, audit trail for every action | Web console + `sentractl`, both hitting the identical 780+-endpoint API |
 | **Developer** ("Jordan" in [USER_STORIES.md](USER_STORIES.md)) | Needs VMs for testing/dev without filing a ticket | Self-service, scriptable, fast | CLI + REST API, VM creation in one command |
 
-The economic-buyer row is the one most positioning docs skip. The short version for that persona: Fabric is under the Zyvor Production Licence v2.0 (a commercial license is required, sales@zyvor.dev); the cost you're actually evaluating is **operational** — one 15MB binary and one config file. Paid Enterprise support/SLAs are separate from the production license.
+The economic-buyer row is the one most positioning docs skip. The short version for that persona: Sentra is under the Zyvor Production Licence v2.0 (a commercial license is required, sales@zyvor.dev); the cost you're actually evaluating is **operational** — one 15MB binary and one config file. Paid Enterprise support/SLAs are separate from the production license.
 
 ---
 
@@ -44,13 +44,13 @@ The economic-buyer row is the one most positioning docs skip. The short version 
 | **Product** | Sentra | Marketing, UI, documentation, sales |
 | **Daemon** | `sentrad` | systemd unit, config paths, APIs — stable technical identifier |
 | **CLI** | `sentractl`, `sentrad-ctl` | Operational tools |
-| **Repo** | [zyvorai/fabric](https://github.com/zyvorai/sentra) | Canonical GitHub org repo |
+| **Repo** | [zyvorai/sentra](https://github.com/zyvorai/sentra) | Canonical GitHub org repo |
 
 Keeping `sentrad` as the daemon name avoids breaking installs, Ansible roles, and automation. User-facing surfaces say **Sentra**; ops runbooks reference `sentrad` where commands and paths matter.
 
 ---
 
-## What Fabric Offers
+## What Sentra Offers
 
 - **Lighter** — single 15MB binary
 - **No systemd dependency for VM lifecycle** — VMs run under FluxVM's own process supervision, not as systemd units
@@ -61,7 +61,7 @@ Keeping `sentrad` as the daemon name avoids breaking installs, Ansible roles, an
 - Kubernetes operator + Terraform provider
 - 140+ web pages, security hardening (31-round audit, 194 issues found and fixed, 0 outstanding — [report](SECURITY_AUDIT_REPORT.md)), audit logging, compliance tooling
 
-Fabric isn't the right fit for every case. See **[Is this for you?](why-fabric.md#is-this-for-you)** for the current limits: multi-host live migration at scale, existing deep libvirt/XML tooling investments, and first-class Windows guest support.
+Sentra isn't the right fit for every case. See **[Is this for you?](why-fabric.md#is-this-for-you)** for the current limits: multi-host live migration at scale, existing deep libvirt/XML tooling investments, and first-class Windows guest support.
 
 ---
 
@@ -77,7 +77,7 @@ Fabric isn't the right fit for every case. See **[Is this for you?](why-fabric.m
 | **Role** | Control plane / data plane | AI operator + explorer UI |
 | **Status** | Shipping | Not yet built — vision/roadmap only |
 | **Analogy** | Infrastructure backend | Lens + K9s + Copilot for infrastructure |
-| **AI** | API hooks for automation | Local LLM, RAG, tool-calling into Fabric APIs |
+| **AI** | API hooks for automation | Local LLM, RAG, tool-calling into Sentra APIs |
 
 ### Machina vision
 
@@ -126,7 +126,7 @@ Sentra's own roadmap continues independently of Machina: HA, networking depth, o
 - "VM spawn tool" / "VM manager" as primary positioning
 - Renaming `sentrad` in install docs, systemd units, or paths
 - Presenting the macOS Machina workbench as shipping — it is roadmap only
-- Conflating the roadmap Machina (macOS) with the shipping lowercase "machina" bare-metal-OS product, or with Fabric (Linux), in the same install flow
+- Conflating the roadmap Machina (macOS) with the shipping lowercase "machina" bare-metal-OS product, or with Sentra (Linux), in the same install flow
 - Citing "sub-millisecond" or specific RSS/latency numbers without a documented benchmark method and environment to back them
 
 ### Technical docs pattern

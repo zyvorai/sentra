@@ -1,6 +1,6 @@
-# Integrating this feature into `zyvorai/fabric`
+# Integrating this feature into `zyvorai/sentra`
 
-This ZIP is a repository overlay. Copy/unzip its contents at the root of the Fabric repository.
+This ZIP is a repository overlay. Copy/unzip its contents at the root of the Sentra repository.
 
 It adds only new paths and does **not** replace the Rust daemon or existing CI:
 
@@ -12,9 +12,9 @@ docs/FABRIC_DOCTOR.md
 
 Recommended follow-up edits to the main repository (kept out of the overlay to avoid merge conflicts with a fast-moving `main`):
 
-1. Add `Fabric Doctor` to the README's interfaces/tools section.
+1. Add `Sentra Doctor` to the README's interfaces/tools section.
 2. Add a top-level Makefile target that runs `$(MAKE) -C tools/sentra-doctor check`.
 3. Package `sentra-doctor` next to `sentractl` in release artifacts.
 4. Later expose the report via `sentractl doctor` and `/api/system/readiness` by reusing the stable JSON schema.
 
-The implementation is intentionally standalone and standard-library-only, so it can land without adding dependencies to the Rust workspace or changing Fabric's runtime behavior.
+The implementation is intentionally standalone and standard-library-only, so it can land without adding dependencies to the Rust workspace or changing Sentra's runtime behavior.

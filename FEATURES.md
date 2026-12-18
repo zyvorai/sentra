@@ -20,7 +20,7 @@
 - VM templates
 - VM state persistence
 - VM driver: [FluxVM](https://github.com/zyvorai/fluxvm), a disposable-VM engine with no systemd dependency (QEMU / Cloud Hypervisor / Firecracker / FluxVM hypervisor)
-- **VM edge dataplane (FluxVM Network Fabric schema v4)** — proxied at `/api/vms/{name}/dataplane/*` and `/api/dataplane/{groups,cnp,health,ipcache,…}`; VM **Dataplane** tab (Status / Policy / Effective / Stats / Flows); console **Edge Dataplane**; Dashboard **VM dataplane** capability; `sentractl dataplane` with groups/CNP/health. Orthogonal to Fabric SDN `/network-policies`. See [fluxvm-dataplane.md](docs/guides/vm-drivers/fluxvm-dataplane.md) and [user dataplane](docs/user/pages/infrastructure/dataplane.md).
+- **VM edge dataplane (FluxVM Network Fabric schema v4)** — proxied at `/api/vms/{name}/dataplane/*` and `/api/dataplane/{groups,cnp,health,ipcache,…}`; VM **Dataplane** tab (Status / Policy / Effective / Stats / Flows); console **Edge Dataplane**; Dashboard **VM dataplane** capability; `sentractl dataplane` with groups/CNP/health. Orthogonal to Sentra SDN `/network-policies`. See [fluxvm-dataplane.md](docs/guides/vm-drivers/fluxvm-dataplane.md) and [user dataplane](docs/user/pages/infrastructure/dataplane.md).
 - CPU and memory configuration (`--cpus`, `--ram`)
 - Direct kernel boot (`--linux`, `--initrd`)
 - TAP and user mode networking (`--network-tap`, `--network-user-mode`)
@@ -100,7 +100,7 @@ The former terminal UI (`zyvorctl-tui`) has been removed.
 
 ## Live Migration
 
-- Cross-host orchestration belongs to Fabric; FluxVM owns VMM transport.
+- Cross-host orchestration belongs to Sentra; FluxVM owns VMM transport.
 - **Runtime contract v1** adds typed FluxVM source-side QEMU pre-copy/post-copy/multifd primitives and capability discovery.
 - Target-receiver preparation and full HA cutover remain pre-GA; the obsolete rsync + `machinectl` live path is disabled. <!-- ZYVOR_RUNTIME_BOUNDARY_V1 -->
 
@@ -343,7 +343,7 @@ The former terminal UI (`zyvorctl-tui`) has been removed.
 
 ### OpenStack Compatibility (experimental)
 
-Same daemon port as Fabric (default **9095**). Catalog uses `daemon.public_url` /
+Same daemon port as Sentra (default **9095**). Catalog uses `daemon.public_url` /
 `SENTRAD_PUBLIC_URL`. See `docs/openstack-compat.md` and
 **Tutorial 08** (`docs/tutorials/08-openstack-clients.md`).
 
@@ -362,7 +362,7 @@ Same daemon port as Fabric (default **9095**). Catalog uses `daemon.public_url` 
 - Optional systemd service (not required — the daemon runs fine under any supervisor, or in the foreground)
 - Make install script
 - Remote bare-metal: `./scripts/deploy remote USER@HOST`
-- **Kubernetes platform** (fabricd + FluxVM DaemonSets, Helm): see `docs/KUBERNETES.md` / `./scripts/deploy k8s USER@HOST`
+- **Kubernetes platform** (sentrad + FluxVM DaemonSets, Helm): see `docs/KUBERNETES.md` / `./scripts/deploy k8s USER@HOST`
 - Helm chart for the **operator** (CRDs → Sentra API)
 
 ### Configuration
@@ -384,7 +384,7 @@ Same daemon port as Fabric (default **9095**). Catalog uses `daemon.public_url` 
 
 ## Merion (agent-runtime)
 
-- Soft Merion 0.2: vault ceremony, screencast, user-held challenge scaffold, fabricd proxies
+- Soft Merion 0.2: vault ceremony, screencast, user-held challenge scaffold, sentrad proxies
 - **Brokered browser:** Chromium CDP `:9222` + a11y driver `:9230` (`browser-agent` template)
 - **Merion Browser 0.3:** split-sight pause, trajectory-as-code, origin IFC, SNI-identity, goal tabs, honesty badge
 - **Merion host eBPF (FluxVM):** `deny_udp`, gateway-only L4, cockpit `egress_connects` / `drop_reasons`, `ebpf_deny` freeze — no PacketWolf dependency

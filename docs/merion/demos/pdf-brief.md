@@ -9,7 +9,7 @@ One-click Merion demo: **PDF in → `brief.md` out.** No browser. Expect **0 CON
 | Console | `/app/merion` → **Brief this PDF** |
 | Script | `./scripts/merion-demo.sh pdf-brief [file.pdf]` (`merion-demo-pdf.sh` still works) |
 | Runtime API | `POST /v1/demos/pdf-brief` (multipart field `file`, or `pdf`; optional) |
-| fabricd proxy | `POST /api/demos/pdf-brief` (JWT) |
+| sentrad proxy | `POST /api/demos/pdf-brief` (JWT) |
 | Pack | [`examples/merion-agents/pdf-brief/`](https://github.com/zyvorai/sentra/tree/main/examples/merion-agents/pdf-brief) |
 
 ## Pass bar

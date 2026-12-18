@@ -2,11 +2,11 @@
 
 <!-- ZYVOR_RUNTIME_BOUNDARY_V1 -->
 
-**GuestKit prepares the disk. FluxVM runs one machine. Fabric runs the cloud.**
+**GuestKit prepares the disk. FluxVM runs one machine. Sentra runs the cloud.**
 
 ## Ownership
 
-| Capability | FluxVM | Fabric |
+| Capability | FluxVM | Sentra |
 |---|---|---|
 | QEMU / Cloud Hypervisor / Firecracker / in-tree KVM | owns | consumes |
 | VMM process lifecycle and device state | owns | orchestrates |
@@ -20,33 +20,33 @@
 | Multi-site replication / site recovery | no | owns |
 | Tenant/project/RBAC/quotas/billing | minimal node auth only | owns |
 | Kubernetes `MicroVM` ephemeral runtime | standalone FluxVM surface | no |
-| Kubernetes private-cloud `VirtualMachine` | no | Fabric operator |
+| Kubernetes private-cloud `VirtualMachine` | no | Sentra operator |
 | Secure Containers shim + guest-agent + microVM lifecycle | owns mechanism | no |
 | `ContainerGroup` placement / scheduling / lifecycle API | no | owns |
 | Container Pod execution (CRI, `RuntimeClass fluxvm`, kubelet) | no | consumes only |
 
 ### `ContainerGroup` (FluxVM Secure Containers)
 
-Fabric's `ContainerGroup` workload (`POST /api/container-groups/apply`) is a
+Sentra's `ContainerGroup` workload (`POST /api/container-groups/apply`) is a
 Kubernetes-native sibling to `VirtualMachine`, but with a different execution
-path: Fabric decides **placement** (`predictive_drs::DrsManager`, the same
+path: Sentra decides **placement** (`predictive_drs::DrsManager`, the same
 engine scoring VM placement, filtered to hosts with `secure_containers_ready`)
-and pins the host via a Pod's `spec.nodeName`, but Fabric never talks to
+and pins the host via a Pod's `spec.nodeName`, but Sentra never talks to
 FluxVM's Secure Containers shim or guest-agent directly — only to the target
 cluster's Kubernetes API (create/delete the Pod) and to FluxVM's `/readyz`
 for capability discovery. The shim (`containerd-shim-fluxvm-v2`), guest-agent,
 and the microVM it creates per Pod remain entirely FluxVM's mechanism,
 unchanged from the standalone `RuntimeClass fluxvm` path FluxVM already
 documents (`docs/secure-containers.md`, `docs/secure-containers-set3.md` in
-the fluxvm repo) — Fabric adds a placement/scheduling layer in front of it,
-it does not replace or re-implement it. For the fabric-side operator
+the fluxvm repo) — Sentra adds a placement/scheduling layer in front of it,
+it does not replace or re-implement it. For the Sentra-side operator
 walkthrough (node setup → host registration → `ContainerGroup` apply →
 verification), see [container-groups.md](container-groups.md).
 
 ## Migration contract v1
 
-Fabric discovers FluxVM with `GET /v1/runtime/capabilities` and drives the
-source runtime through typed endpoints. The legacy Fabric migration path that
+Sentra discovers FluxVM with `GET /v1/runtime/capabilities` and drives the
+source runtime through typed endpoints. The legacy Sentra migration path that
 used iterative `rsync` and finally `machinectl start` is fail-closed for
 `live=true`; it must not be used with the FluxVM-only architecture.
 
@@ -59,17 +59,17 @@ The `migration::RuntimeMigrationManager` prepared-target API:
 5. select a protected migration network/URI (`tcp:<host>:<port>` from the receiver);
 6. optionally quiesce/export VM-edge network state;
 7. call source-side migration and monitor status;
-8. activate the receiver, restore/resume network state, update Fabric inventory;
+8. activate the receiver, restore/resume network state, update Sentra inventory;
 9. roll back/fence on failure according to HA policy.
 
-Step 4 is implemented in FluxVM and proxied by Fabric
+Step 4 is implemented in FluxVM and proxied by Sentra
 (`POST /api/vms/{name}/migration/native/prepare-receiver`,
 `POST /api/migration/receivers/{id}/activate`,
 `DELETE /api/migration/receivers/{id}`). Native live migration remains
 **preview** until an end-to-end KVM-host test passes; do not market it as GA
 without that gate.
 
-Fabric exposes the control-plane contract:
+Sentra exposes the control-plane contract:
 
 | Sentra API | Role |
 |---|---|
@@ -90,7 +90,7 @@ CLI: `sentractl runtime capabilities` and `sentractl runtime migrate …`
 `POST/DELETE /api/dataplane/services` go through `service-lb` with Service Fabric
 **v6** (BPF schema **4** ABI / FluxVM program generation **6**): conntrack affinity,
 ready/draining/unhealthy backends, optional TCP health checks, VIP `advertise`
-intent, Fabric `EdgeLease` / durable lease controller, sequence/ack HA delta
+intent, Sentra `EdgeLease` / durable lease controller, sequence/ack HA delta
 replication (full-snapshot fallback on gaps), `max_egress_mbps`, `flow_sample_rate`,
 `host_routing`, plus **identity/L7 service policy** transactions. FRR/BIRD/File
 adapters own BGP sessions; FluxVM only publishes local ads.
@@ -109,9 +109,9 @@ Operator docs: [ebpf-service-fabric.md](ebpf-service-fabric.md) ·
 FluxVM [service-fabric.md](https://github.com/zyvorai/fluxvm/blob/main/docs/service-fabric.md) ·
 Examples: [examples/service-fabric-v3/](examples/service-fabric-v3/).
 
-## FluxVM routes Fabric consumes beyond migration
+## FluxVM routes Sentra consumes beyond migration
 
-Fabric talks to FluxVM over REST only. These routes are wired in `fluxvm-client` and Merion's
+Sentra talks to FluxVM over REST only. These routes are wired in `fluxvm-client` and Merion's
 `FluxVm` client. "Live" means exercised against a real FluxVM on KVM; everything else is
 tested against in-process fakes.
 
@@ -122,7 +122,7 @@ tested against in-process fakes.
 | `POST /v1/sandboxes/{id}/speculate`, `changesets/*` approve, reject, apply | Merion `POST /v1/sessions/{id}/speculate`; a human approval applies it | **Live**: Merion speculate, approve (apply) and deny (reject) ran against a real FluxVM microVM and the file landed in or stayed out of the guest. Auto-approve policies are Merion-side; on the lab cell FluxVM reported `egress: unrestricted` because it ignored the cell's network policy, so a policy refused every changeset (fix: zyvor-fluxvm #456) |
 | `POST /v1/sandboxes/{id}/grants` | Merion `/v1/sessions/{id}/grants`, only for credentials with no Merion-side limits | Fake-tested |
 | `policy` / `enforcement` on guest exec | `agent_exec_confined`, `FluxVm::process_confined` (refuses a result without full enforcement; not yet called by a Keep route) | Fake-tested. Live check: the guest agent baked into the lab image (Sep 28) predates exec policy, so FluxVM **ignored the policy and returned no `enforcement`** (a write outside the allowed path succeeded). That is the case `process_confined` refuses; the image needs a newer guest agent before policy is real there |
-| `GET\|POST /v1/vms/{id}/balloon`, `GET /v1/vms/{id}/memory` | `sentractl memory\|balloon`, fabricd `/vms/{name}/memory\|balloon` | **Beta**: FluxVM itself lists balloon as not live-verified |
+| `GET\|POST /v1/vms/{id}/balloon`, `GET /v1/vms/{id}/memory` | `sentractl memory\|balloon`, sentrad `/vms/{name}/memory\|balloon` | **Beta**: FluxVM itself lists balloon as not live-verified |
 | `POST /v1/vms/{id}/cdroms/{name}/eject` | `FluxVmClient::eject_cdrom` | Fake-tested |
 | `backend: "vz"` | `BackendKind::Vz` (VMs on a macOS FluxVM host) | Decodes and encodes; not run on a Mac |
 
@@ -131,18 +131,18 @@ tested against in-process fakes.
 ## Standalone FluxVM fleet mode
 
 `fluxvm-agent` stays useful as a lightweight standalone multi-host option. It
-is not the home for Fabric-class etcd HA, DRS, datacenters, fencing, site
+is not the home for Sentra-class etcd HA, DRS, datacenters, fencing, site
 recovery, tenant placement or enterprise content-library semantics.
 
 ## Optional FluxVM co-deploy (MicroVM / DisposableVm CRDs)
 
-Fabric's k8s-native path is its own operator CRDs (`VirtualMachine`,
-`ContainerGroup`) → Fabric REST → FluxVM `serve :7788`. FluxVM also ships
+Sentra's k8s-native path is its own operator CRDs (`VirtualMachine`,
+`ContainerGroup`) → Sentra REST → FluxVM `serve :7788`. FluxVM also ships
 standalone CRDs (`DisposableVm`, `MicroVM`) and `fluxvm-agent :7799` under
 `deploy/k8s/` in the FluxVM repo.
 
-**Do not copy those CRDs into the Fabric Helm chart** — that would create dual
-control planes. After installing the Fabric chart (which may already ship a
+**Do not copy those CRDs into the Sentra Helm chart** — that would create dual
+control planes. After installing the Sentra chart (which may already ship a
 FluxVM DaemonSet for `:7788`), operators who also want kubectl-driven
 ephemeral MicroVMs can optionally:
 
@@ -151,5 +151,5 @@ kubectl apply -f https://raw.githubusercontent.com/zyvorai/fluxvm/main/deploy/k8
 # plus microvm CRDs / node-agent manifests as documented in FluxVM
 ```
 
-Fabric multi-host placement continues to use `[[driver.fluxvm_nodes]]` + DRS,
+Sentra multi-host placement continues to use `[[driver.fluxvm_nodes]]` + DRS,
 not `fluxvm-agent` central.

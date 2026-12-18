@@ -22,7 +22,7 @@ The answer is one report with a `batch_id`, a count, and a row per file. If ever
 the status is 201. If some failed it is **207** and the good files still ran (a wrong
 file type is a 400 row, not a failed batch). If any file's cell makes an outbound
 connection, that session is frozen (409) and the rest of the batch is skipped. Through
-`fabricd` the whole request is capped at 32 MiB.
+`sentrad` the whole request is capped at 32 MiB.
 
 ## Webhook trigger
 

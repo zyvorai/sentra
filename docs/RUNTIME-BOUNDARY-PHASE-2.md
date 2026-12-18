@@ -4,7 +4,7 @@ This merge kit intentionally establishes the ownership boundary before adding mo
 
 ## 1. FluxVM target receiver
 
-**Status:** Wired in FluxVM and proxied by Fabric
+**Status:** Wired in FluxVM and proxied by Sentra
 (`POST /api/vms/{name}/migration/native/prepare-receiver`, activate/abort). See
 [FLUXVM-FABRIC-BOUNDARY.md](FLUXVM-FABRIC-BOUNDARY.md). Native live migration
 remains **preview** until production gates below pass.
@@ -22,9 +22,9 @@ Add a target-side operation that creates an **incoming** QEMU instance without f
 
 The receiver must be a runtime primitive only. It must not choose the node.
 
-## 2. Fabric migration transaction
+## 2. Sentra migration transaction
 
-Build a durable Fabric transaction around the source/target runtimes:
+Build a durable Sentra transaction around the source/target runtimes:
 
 `Plan -> Reserve -> PrepareStorage -> PrepareReceiver -> Transfer -> Cutover -> Commit -> Cleanup`
 
@@ -46,7 +46,7 @@ Runtime contract v1 requires shared storage. v2 should add explicit strategies:
 
 - `shared-rbd` — no disk copy;
 - `block-precopy` — runtime-supported dirty-block transfer;
-- `snapshot-seed` — Fabric prepares target disk from a portable snapshot, then memory migrates;
+- `snapshot-seed` — Sentra prepares target disk from a portable snapshot, then memory migrates;
 - `cold-copy` — offline fallback.
 
 Do not hide storage strategy behind a generic `live=true` flag.

@@ -4,14 +4,14 @@
 
 VM Console — a real, live console into a running VM, from the browser, without SSH or any other client installed.
 
-Two transports share one page: a text **Terminal** (PTY / xterm.js) and a graphical **VNC** session (noVNC). Both use your existing Fabric session — no separate console password or exposed host port.
+Two transports share one page: a text **Terminal** (PTY / xterm.js) and a graphical **VNC** session (noVNC). Both use your existing Sentra session — no separate console password or exposed host port.
 
 ## When to use it
 
 - To reach a VM that isn't network-reachable yet (no IP assigned, no SSH configured)
 - To watch or interact with boot output, a serial console, or a full graphical desktop
 - To debug a VM that's otherwise unresponsive over the network
-- To confirm a guest came up after create/start without leaving the Fabric UI
+- To confirm a guest came up after create/start without leaving the Sentra UI
 - During installers or desktop environments where a text shell is not enough (use **VNC**)
 
 ## How to get there

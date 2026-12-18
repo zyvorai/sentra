@@ -23,7 +23,7 @@ If no config file is found, Sentra uses built-in defaults and logs a warning.
 ```toml
 [daemon]
 listen = "127.0.0.1:9095"
-# public_url = "https://fabric.example.com:9095"
+# public_url = "https://sentra.example.com:9095"
 cors_origins = ["http://127.0.0.1:9095"]
 
 [storage]
@@ -90,11 +90,11 @@ and Kubernetes NodePort/ingress:
 ```toml
 [daemon]
 listen = "0.0.0.0:9095"
-public_url = "https://fabric.example.com:9095"
+public_url = "https://sentra.example.com:9095"
 ```
 
 ```bash
-export SENTRAD_PUBLIC_URL=https://fabric.example.com:9095
+export SENTRAD_PUBLIC_URL=https://sentra.example.com:9095
 export SENTRAD_LISTEN=0.0.0.0:9095
 ```
 

@@ -12,9 +12,9 @@
 **Do not** open a public GitHub issue for security vulnerabilities.
 
 Email **security@zyvor.dev** (or use GitHub Security Advisories on
-`zyvorai/fabric`) with:
+`zyvorai/sentra`) with:
 
-- Affected component (fabricd, web, operator, chart, terraform-provider)
+- Affected component (sentrad, web, operator, chart, terraform-provider)
 - Description and impact
 - Reproduction steps or PoC (private)
 - Your preferred contact

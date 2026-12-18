@@ -1,4 +1,4 @@
-# DevOps examples (Fabric)
+# DevOps examples (Sentra)
 
 Copy these into your platform repo or call them from CI. They assume:
 
@@ -14,13 +14,13 @@ python3 -m unittest examples.devops.test_contract examples.devops.test_examples
 bash scripts/test-devops-gate.sh
 
 # live stack (compose or bare metal; lab is usually HTTPS + self-signed)
-unset FABRIC_URL   # auto-picks https://127.0.0.1:9095 then http
+unset SENTRA_URL   # auto-picks https://127.0.0.1:9095 then http
 export FLUXVM_URL=http://127.0.0.1:7788
 bash scripts/devops-gate.sh
 # or full lab pack:
 #   ./scripts/test-lab-verify.sh
-# production readiness (read-only; requires FABRIC_TOKEN):
-#   FABRIC_TOKEN=… ./scripts/test-production-readiness.sh
+# production readiness (read-only; requires SENTRA_TOKEN):
+#   SENTRA_TOKEN=… ./scripts/test-production-readiness.sh
 sentractl apply -f examples/devops/apply-vm.yaml
 ```
 
@@ -30,7 +30,7 @@ See `github-actions/fabric-gates.yml`. Live job needs a self-hosted runner with 
 
 ## Kubernetes GitOps
 
-Operator must already point at fabricd. Then:
+Operator must already point at sentrad. Then:
 
 ```bash
 kubectl apply -k examples/devops/gitops
@@ -42,7 +42,7 @@ kubectl get vm -n team-web
 ```bash
 cd examples/devops/terraform
 terraform init
-terraform plan -var="token=$FABRIC_TOKEN"
+terraform plan -var="token=$SENTRA_TOKEN"
 ```
 
 ## Ansible

@@ -52,7 +52,7 @@ FluxVM (separate repo):
   of the template, plus block-device sandbox volumes (`kind: "block"`) with an
   optional LUKS header, as an alternative to virtiofs volumes.
 
-Fabric agent runtime:
+Sentra agent runtime:
 - Manifest `confidential: {tech, key_id}`. Deploy validation rejects it together
   with `warm_pool_size`, `idle_hibernate_seconds` (a snapshot would copy guest
   memory out), and virtiofs `home_volume`.

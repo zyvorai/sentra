@@ -9,7 +9,7 @@ archive so older links keep working.
 
 1. **Forward conntrack/backend pinning** — Maglev affinity maps; TCP/UDP timeouts; GC/pressure.
 2. **Backend health + graceful drain** — `ready` / `draining` / `unhealthy`, drain deadlines, TCP active health.
-3. **VIP advertisement** — FluxVM atomic snapshot; Fabric `advertise` + lease-gated ECMP/BGP intent.
+3. **VIP advertisement** — FluxVM atomic snapshot; Sentra `advertise` + lease-gated ECMP/BGP intent.
 4. **HA service state** — `EdgeLease`, `withdraw_node()`, optional whitelisted conntrack export/import.
 
 ## Later phases

@@ -1,10 +1,10 @@
 # migration-op — Merion packaged agent
 
-Migration operator against **Fabric** [`/api/migrations`](../../../docs/migration.md)
+Migration operator against **Sentra** [`/api/migrations`](../../../docs/migration.md)
 and GuestKit `inspect` / `rescue` (`/api/vms/{name}/inspect`, `/rescue`).
 
 **Out of scope in this repo:** Transiva / hypersdk inventory. Wire those
-out-of-band; this pack only talks to fabricd.
+out-of-band; this pack only talks to sentrad.
 
 ## Demo
 

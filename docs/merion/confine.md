@@ -45,4 +45,4 @@ Agent-runtime `confine::strict_policy` → `POST /v1/vms/{id}/network/policy`:
 - PacketWolf process attribution UX  
 
 FluxVM: `VmNetworkPolicy.deny_udp` · [FEATURES.md](https://github.com/zyvorai/fluxvm/blob/main/FEATURES.md)  
-Fabric client mirror: `backend/crates/fluxvm-client` `deny_udp` field.
+Sentra client mirror: `backend/crates/fluxvm-client` `deny_udp` field.

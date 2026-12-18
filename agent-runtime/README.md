@@ -14,7 +14,7 @@ Deploy JavaScript/TypeScript agents like serverless functions while giving every
 - arbitrary credential headers (`Authorization`, `x-api-key`, etc.)
 - per-agent host allowlists and credential grants
 - private/link-local egress blocked by default to reduce SSRF/metadata exposure
-- TypeScript/JavaScript SDK and `fabric-agent deploy` CLI
+- TypeScript/JavaScript SDK and `sentra-agent deploy` CLI
 - no dependency on a particular model SDK or provider
 - idempotent session creation with caller `request_id` keys
 - per-agent non-terminal session concurrency caps
@@ -43,7 +43,7 @@ The runtime is intentionally a standalone component in the Sentra repository. It
 ## Architecture
 
 ```text
-agent.ts -> fabric-agent deploy -> immutable bundle
+agent.ts -> sentra-agent deploy -> immutable bundle
                                  |
 SDK / HTTP -> Agent Runtime -----+---- durable session/event state
                   |              |
@@ -90,7 +90,7 @@ first before assuming a real session will complete end to end.
 Set `manifest.runtime` to `claude`, `codex`, `gemini`, or `opencode` to run that CLI inside the session instead of a JavaScript bundle. The choice is part of the immutable version. Deploy an existing `CLAUDE.md` or `AGENTS.md` without rewriting it:
 
 ```bash
-fabric-agent deploy ./CLAUDE.md --name reviewer --template node22-agent \
+sentra-agent deploy ./CLAUDE.md --name reviewer --template node22-agent \
   --runtime claude --credential anthropic --allow-host api.anthropic.com
 ```
 
@@ -150,9 +150,9 @@ Details are in the design notes under `docs/merion/design/`; all of these are un
 | Evidence packs | `ZYVOR_AGENT_RECORDING_KEY`; on a schedule with `ZYVOR_AGENT_EVIDENCE_DIR` | Signed JSON; the console can also print a readable copy ([session recording](../docs/merion/design/session-recording.md)) |
 | GenAI trace attributes | the existing OTLP export | `chat <model>` and `execute_tool <tool>` spans ([OTLP export](../docs/merion/design/otlp-export.md)) |
 
-## Fabric-managed inference (Phase 6)
+## Sentra-managed inference (Phase 6)
 
-Agents can call a Fabric `InferenceEndpoint` Maglev VIP without an external
+Agents can call a Sentra `InferenceEndpoint` Maglev VIP without an external
 provider API key. Add a credential with `"kind": "fabric"` (see
 `credentials.example.json`), grant it on the agent, set
 `SENTRA_INFERENCE_BASE` to the VIP base URL, and optionally
@@ -191,7 +191,7 @@ Approval only lifts the allowlist check. DNS pinning, the private-network gate, 
 
 | Variable | Meaning |
 |---|---|
-| `ZYVOR_AGENT_SENTINEL_URL` | Base URL; `/chat/completions` is appended. Point it at the Fabric inference gateway or any compatible server. |
+| `ZYVOR_AGENT_SENTINEL_URL` | Base URL; `/chat/completions` is appended. Point it at the Sentra inference gateway or any compatible server. |
 | `ZYVOR_AGENT_SENTINEL_MODEL` | Model name. Required when the URL is set. |
 | `ZYVOR_AGENT_SENTINEL_API_KEY` | Optional bearer token. |
 | `ZYVOR_AGENT_SENTINEL_TIMEOUT_SECS` | Per-review timeout, default 15. |
@@ -464,7 +464,7 @@ No provider API key appears in `agent.ts` or inside the VM.
 cd sdk/agent-runtime
 npm install
 
-FABRIC_AGENT_URL=http://127.0.0.1:9096 \
+SENTRA_AGENT_URL=http://127.0.0.1:9096 \
 ./src/cli.js deploy ../../examples/agent-runtime/agent.ts \
   --name research-agent \
   --template node22-agent \
@@ -477,21 +477,21 @@ FABRIC_AGENT_URL=http://127.0.0.1:9096 \
 
 The deploy command uses esbuild to produce one Node 20 ESM bundle. The deployment version hashes both the executable bundle and its security manifest, so changing an egress/credential grant always creates a new immutable version.
 
-Prefer deploying from the web console instead of the CLI? Build the bundle locally with `fabric-agent build agent.ts --out agent.bundle.mjs` (same esbuild step as `deploy`, minus the POST), then upload it via **Agents → Deploy agent** in the Sentra console. See [Tutorial 13](../docs/tutorials/13-deploy-agent-from-console.md) for the full walkthrough.
+Prefer deploying from the web console instead of the CLI? Build the bundle locally with `sentra-agent build agent.ts --out agent.bundle.mjs` (same esbuild step as `deploy`, minus the POST), then upload it via **Agents → Deploy agent** in the Sentra console. See [Tutorial 13](../docs/tutorials/13-deploy-agent-from-console.md) for the full walkthrough.
 
-`fabric-agent deploy` also sets the newer manifest fields without hand-written JSON: `--egress-mode deny|ask|sentinel`, `--egress-approval-timeout <sec>`, `--home-volume`, `--home-volume-name`, `--home-path`, `--per-user-home`, `--vcpus` with `--memory-mib`, `--skill <name[@version]>` and `--skill-scope`. Flags you leave out are omitted from the manifest, so existing version ids do not change. The SDK's `run()` and `sessions.create()` take `user_id`.
+`sentra-agent deploy` also sets the newer manifest fields without hand-written JSON: `--egress-mode deny|ask|sentinel`, `--egress-approval-timeout <sec>`, `--home-volume`, `--home-volume-name`, `--home-path`, `--per-user-home`, `--vcpus` with `--memory-mib`, `--skill <name[@version]>` and `--skill-scope`. Flags you leave out are omitted from the manifest, so existing version ids do not change. The SDK's `run()` and `sessions.create()` take `user_id`.
 
 ## Start, stream and steer
 
 ```ts
-import { Fabric } from "@zyvor/sentra-agent";
+import { Sentra } from "@zyvor/sentra-agent";
 
-const fabric = new Fabric({
-  baseUrl: process.env.FABRIC_AGENT_URL,
-  token: process.env.FABRIC_AGENT_TOKEN
+const sentra = new Sentra({
+  baseUrl: process.env.SENTRA_AGENT_URL,
+  token: process.env.SENTRA_AGENT_TOKEN
 });
 
-const session = await fabric.agent("research-agent").run({
+const session = await sentra.agent("research-agent").run({
   prompt: "Compare KVM and Firecracker for untrusted agents"
 });
 
@@ -514,17 +514,17 @@ const message = await ctx.nextSteer({ timeoutMs: 30_000 });
 
 ## Fast starts with single-use warm pools
 
-Set `warm_pool_size` on an agent deployment (or `--warm-pool <n>` in the CLI). Fabric continuously keeps that many clean FluxVM sandboxes booted, loads only the generic `worker.mjs`, and pauses them.
+Set `warm_pool_size` on an agent deployment (or `--warm-pool <n>` in the CLI). Sentra continuously keeps that many clean FluxVM sandboxes booted, loads only the generic `worker.mjs`, and pauses them.
 
-When a session arrives, Fabric atomically claims the oldest compatible standby, resumes it, writes the immutable agent bundle, starts the worker, and permanently transfers ownership to that session. The VM is **never recycled** after agent code runs. This preserves the same clean-VM isolation model as a cold start.
+When a session arrives, Sentra atomically claims the oldest compatible standby, resumes it, writes the immutable agent bundle, starts the worker, and permanently transfers ownership to that session. The VM is **never recycled** after agent code runs. This preserves the same clean-VM isolation model as a cold start.
 
 ```ts
-const pool = await fabric.agents.warmPool("research-agent");
+const pool = await sentra.agents.warmPool("research-agent");
 console.log(pool.desired, pool.ready);
 
-await fabric.agents.reconcileWarmPool("research-agent");
+await sentra.agents.reconcileWarmPool("research-agent");
 
-const session = await fabric.agent("research-agent").run(
+const session = await sentra.agent("research-agent").run(
   { prompt: "Compare KVM and Firecracker" },
   { ttl_seconds: 900, start_policy: "prefer-warm" }
 );
@@ -542,7 +542,7 @@ Session TTL is enforced by the Agent Runtime from the session admission timestam
 Pass a stable caller id to make session creation idempotent. A retry with the same agent and `request_id` returns the already-reserved session instead of launching another sandbox:
 
 ```ts
-const session = await fabric.agent("research-agent").run(
+const session = await sentra.agent("research-agent").run(
   { prompt: "Investigate KVM" },
   { request_id: "ticket:INC-1042" }
 );
@@ -551,7 +551,7 @@ const session = await fabric.agent("research-agent").run(
 For bounded fan-out across many independent sessions:
 
 ```ts
-const sessions = await fabric.sessions.createMany(
+const sessions = await sentra.sessions.createMany(
   targets.map((target) => ({
     agent: "research-agent",
     input: { target },

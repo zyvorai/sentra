@@ -9,17 +9,17 @@ and whole-stack [PRODUCTION.md](https://github.com/zyvorai/fluxvm/blob/main/docs
 ## Platform readiness
 
 ```bash
-curl -sk "$FABRIC_HOST/readyz" | jq .
-# Liveness only: curl -sk "$FABRIC_HOST/health"
+curl -sk "$SENTRA_HOST/readyz" | jq .
+# Liveness only: curl -sk "$SENTRA_HOST/health"
 ```
 
-`ok: false` / HTTP 503 means the Fabric store or FluxVM `/readyz` failed (missing
+`ok: false` / HTTP 503 means the Sentra store or FluxVM `/readyz` failed (missing
 state dir, required dataplane not healthy, etc.).
 
 ## Dataplane health
 
 ```bash
-curl -sk "$FABRIC_HOST/api/dataplane/health" "${AUTH[@]}" | jq .
+curl -sk "$SENTRA_HOST/api/dataplane/health" "${AUTH[@]}" | jq .
 ```
 
 `ok: false` with notes usually means missing BPF object, missing `/sys/fs/bpf`,
@@ -30,7 +30,7 @@ or `mode=cilium` without `cilium.sock`.
 Guest IP → FluxVM identity map (control-plane JSON under FluxVM state_dir):
 
 ```bash
-curl -sk "$FABRIC_HOST/api/dataplane/ipcache" "${AUTH[@]}" | jq '.items'
+curl -sk "$SENTRA_HOST/api/dataplane/ipcache" "${AUTH[@]}" | jq '.items'
 # sentractl dataplane ipcache -o json
 ```
 
@@ -39,7 +39,7 @@ curl -sk "$FABRIC_HOST/api/dataplane/ipcache" "${AUTH[@]}" | jq '.items'
 If policy / CNP used `allow_fqdns` / `toFQDNs`, re-resolve into CIDRs:
 
 ```bash
-curl -sk -X POST "$FABRIC_HOST/api/dataplane/refresh-dns" "${AUTH[@]}" | jq .
+curl -sk -X POST "$SENTRA_HOST/api/dataplane/refresh-dns" "${AUTH[@]}" | jq .
 # sentractl dataplane refresh-dns -o json
 ```
 
@@ -52,13 +52,13 @@ schema upgrade, clean stale TC filters and restart the VM (see
 VMs created with `"tenant": "acme"` (or `labels.tenant`) are filterable:
 
 ```bash
-curl -sk "$FABRIC_HOST/api/vms?tenant=acme" "${AUTH[@]}" | jq '.items[].name'
+curl -sk "$SENTRA_HOST/api/vms?tenant=acme" "${AUTH[@]}" | jq '.items[].name'
 ```
 
 ## Example: FQDN on VM policy
 
 ```bash
-curl -sk -X POST "$FABRIC_HOST/api/vms/$VM/dataplane/policy" "${AUTH[@]}" -d '{
+curl -sk -X POST "$SENTRA_HOST/api/vms/$VM/dataplane/policy" "${AUTH[@]}" -d '{
   "default_allow": false,
   "allow_cidrs": [],
   "deny_cidrs": [],
@@ -74,8 +74,8 @@ curl -sk -X POST "$FABRIC_HOST/api/vms/$VM/dataplane/policy" "${AUTH[@]}" -d '{
   "sample_rate": 1
 }' | jq '{allow_fqdns, entities, allow_cidrs}'
 
-curl -sk -X POST "$FABRIC_HOST/api/dataplane/refresh-dns" "${AUTH[@]}" | jq .
-curl -sk "$FABRIC_HOST/api/vms/$VM/dataplane/policy" "${AUTH[@]}" | jq '{allow_fqdns, allow_cidrs}'
+curl -sk -X POST "$SENTRA_HOST/api/dataplane/refresh-dns" "${AUTH[@]}" | jq .
+curl -sk "$SENTRA_HOST/api/vms/$VM/dataplane/policy" "${AUTH[@]}" | jq '{allow_fqdns, allow_cidrs}'
 ```
 
 ## Next

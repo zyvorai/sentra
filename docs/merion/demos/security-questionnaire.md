@@ -9,7 +9,7 @@ Vendor questionnaire PDF in → `answers.md` out: every question paired with the
 | Console | `/app/merion` → **Security questionnaire** |
 | Script | `./scripts/merion-demo.sh security-questionnaire [file.pdf]` |
 | Runtime API | `POST /v1/demos/security-questionnaire` (multipart field `file`, optional) |
-| fabricd proxy | `POST /api/demos/security-questionnaire` (JWT) |
+| sentrad proxy | `POST /api/demos/security-questionnaire` (JWT) |
 | Pack | [`examples/merion-agents/security-questionnaire/`](https://github.com/zyvorai/sentra/tree/main/examples/merion-agents/security-questionnaire) |
 
 ## Pass bar

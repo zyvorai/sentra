@@ -6,7 +6,7 @@ measured security profile.
 
 **Level:** Intermediate  
 **Time:** 45 minutes  
-**Repos:** Fabric agent-runtime, FluxVM reachable, `curl`, `jq`, Node 20+ optional for bundles.
+**Repos:** Sentra agent-runtime, FluxVM reachable, `curl`, `jq`, Node 20+ optional for bundles.
 
 > **Honesty.** Until Merion 0.2 on real SNP/TDX with a user-held key, *the host
 > can still see a measured VM.* Evidence class `software-test` must never be
@@ -20,7 +20,7 @@ Lab live FluxVM gate: [`./scripts/merion-live-lab.sh`](https://github.com/zyvora
 
 ## What you will learn
 
-1. How Merion maps onto Fabric agent-runtime + FluxVM (no third repo).
+1. How Merion maps onto Sentra agent-runtime + FluxVM (no third repo).
 2. How to run the CI suite and the Merion 0.1 live lab gate.
 3. How to run **Merion mode** (fail-closed signed policy).
 4. How to export/import `merion.policy.yaml` with `merionctl`.
@@ -207,9 +207,9 @@ FluxVM CI for that path: `./scripts/test-security-profiles.sh` in the fluxvm rep
 - Calling `software-test` evidence “hardware attestation”  
 - Treating QEMU `extra_args` as proof of confidential launch  
 - Running production Merion without `ZYVOR_AGENT_MERION_MODE=1` and trusted signers  
-- Opening a third Merion git repository — Merion lives in Fabric  
+- Opening a third Merion git repository — Merion lives in Sentra  
 
-Merion 0.2 **soft** scaffolding (receipt, screencast, user-held challenge, fabricd
+Merion 0.2 **soft** scaffolding (receipt, screencast, user-held challenge, sentrad
 proxies) is already in tree — see [KEEP-0.2.md](../merion/MERION-0.2.md). Hardware
 SNP/TDX + real user-held unwrap is still required before unread-by-operator claims.
 
@@ -244,7 +244,7 @@ CI syntax check: `./scripts/merion-bake-browser-smoke.sh`.
 
 ## Appendix — Packaged agents (infra, migration, deploy)
 
-Merion ships Fabric-facing packs under [`examples/merion-agents/`](https://github.com/zyvorai/sentra/tree/main/examples/merion-agents):
+Merion ships Sentra-facing packs under [`examples/merion-agents/`](https://github.com/zyvorai/sentra/tree/main/examples/merion-agents):
 
 | Pack | Reads | Writes (ask) | Artifact |
 |---|---|---|---|
@@ -260,7 +260,7 @@ Shared `_fabric` connector + `fabric-api` credential recipe. Goals/artifacts API
 ```bash
 # Runtime must be up; credentials file includes fabric-api; FABRIC_API_TOKEN set
 ./scripts/merion-pack-demo.sh infra-ops
-# Stub bundle without fabric-agent:
+# Stub bundle without sentra-agent:
 MERION_PACK_DRY=1 ./scripts/merion-pack-demo.sh deploy-op
 # Stage demo (no browser):
 ./scripts/merion-demo-pdf.sh

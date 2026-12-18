@@ -11,7 +11,7 @@ You get three things: the gateway `sentrad` (login, console, API), the agent run
 
 ## What is not published
 
-Nothing here is downloadable as a ready-made package. There is no runtime binary or container image, no console archive, and the agent SDK and `fabric-agent` command are not on npm. You build from the repository. A cold build took about six minutes on a 12-core host (web 70 s, runtime 251 s, gateway 375 s, built in parallel).
+Nothing here is downloadable as a ready-made package. There is no runtime binary or container image, no console archive, and the agent SDK and `sentra-agent` command are not on npm. You build from the repository. A cold build took about six minutes on a 12-core host (web 70 s, runtime 251 s, gateway 375 s, built in parallel).
 
 ## Before you start
 
@@ -112,18 +112,20 @@ The SDK command is run from the repository (it is not installed anywhere):
 
 ```bash
 cd sdk/agent-runtime && npm install
-export FABRIC_AGENT_URL=http://127.0.0.1:9096
-export FABRIC_AGENT_TOKEN="$(cat $SENTRA_HOME/secrets/runtime_token)"
+export SENTRA_AGENT_URL=http://127.0.0.1:9096
+export SENTRA_AGENT_TOKEN="$(cat $SENTRA_HOME/secrets/runtime_token)"
 node src/cli.js deploy ../../examples/agent-runtime/ops-agent.ts \
   --name ops-healthcheck --template node22-agent
 ```
 
+The command was called `fabric-agent` before and still works as an alias; the old `FABRIC_AGENT_URL` and `FABRIC_AGENT_TOKEN` are read when the `SENTRA_AGENT_*` ones are unset.
+
 This example needs no credential and no outside host. Start a session:
 
 ```bash
-curl -s -X POST -H "Authorization: Bearer $FABRIC_AGENT_TOKEN" \
+curl -s -X POST -H "Authorization: Bearer $SENTRA_AGENT_TOKEN" \
   -H 'content-type: application/json' \
-  $FABRIC_AGENT_URL/v1/sessions -d '{"agent":"ops-healthcheck","input":{}}'
+  $SENTRA_AGENT_URL/v1/sessions -d '{"agent":"ops-healthcheck","input":{}}'
 ```
 
 On the lab host the session went from `creating` to `completed` in under a minute.

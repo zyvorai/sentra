@@ -187,7 +187,7 @@ authentication against a directory service.
 **Lifecycle Manager**: Manages host software lifecycle: baseline definitions,
 compliance scanning, remediation, and rolling updates.
 
-**Live Migration**: Moving a VM between hosts. Fabric’s production disk-copy path
+**Live Migration**: Moving a VM between hosts. Sentra’s production disk-copy path
 uses iterative rsync (brief cutover pause). Native FluxVM VMM transport +
 receivers is preview until KVM shared-disk e2e gates pass.
 
@@ -199,7 +199,7 @@ flexible disk partitioning. Sentra supports LVM and LVM-thin storage pools.
 
 ## M
 
-**machinectl / Machined (systemd-machined)**: **Removed** from Fabric. VM
+**machinectl / Machined (systemd-machined)**: **Removed** from Sentra. VM
 lifecycle is FluxVM only — use Virtual Machines (`/app/vms`) and `/api/vms`.
 
 **macvtap**: A Linux network device that combines the functionality of macvlan
@@ -341,7 +341,7 @@ boot loaders before execution, preventing unauthorized code from running.
 load balancing, health checking, and traffic management for VM workloads.
 
 **SCIM (System for Cross-domain Identity Management)**: Protocol used by Entra ID /
-Okta to provision Fabric users and groups at `/scim/v2`. Separate from the
+Okta to provision Sentra users and groups at `/scim/v2`. Separate from the
 OpenStack Keystone-compat `/identity` surface. See `docs/scim-identity.md`.
 
 **Site Recovery**: Disaster recovery orchestration including recovery plans,
@@ -372,13 +372,13 @@ server to client over HTTP. Sentra uses SSE for VM state change notifications.
 **State Store**: The `state-store` crate providing persistent JSON file storage
 with an in-memory cache.
 
-**systemd-machined**: Removed from Fabric — see "machinectl / Machined". Use FluxVM / Virtual Machines.
+**systemd-machined**: Removed from Sentra — see "machinectl / Machined". Use FluxVM / Virtual Machines.
 
 **systemd-networkd**: A systemd service that manages network configuration on
 Linux. Sentra does not depend on it -- host networking (bridges, VLANs,
 bonds, VXLAN, etc.) is applied directly via netlink calls.
 
-**systemd-vmspawn**: Historical systemd VM spawn tool. Not used by Fabric; FluxVM owns VM lifecycle.
+**systemd-vmspawn**: Historical systemd VM spawn tool. Not used by Sentra; FluxVM owns VM lifecycle.
 
 ## T
 

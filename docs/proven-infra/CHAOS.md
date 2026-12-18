@@ -3,7 +3,7 @@
 Issue #15. Two tracks:
 
 1. **In-tree (CI)** — no etcd, no SSH, no live QEMU. Deterministic fail-safe tests.
-2. **Live lab** — `scripts/chaos-qualify.sh` against a running fabricd + FluxVM.
+2. **Live lab** — `scripts/chaos-qualify.sh` against a running sentrad + FluxVM.
 
 ## In-tree scenarios
 
@@ -19,13 +19,13 @@ Issue #15. Two tracks:
 
 ## Live lab scenarios (`scripts/chaos-qualify.sh`)
 
-These are **skipped** unless `FABRIC_URL` is reachable.
+These are **skipped** unless `SENTRA_URL` is reachable.
 
 | Scenario | Inject | Expected |
 |----------|--------|----------|
-| fabricd kill mid-start | `kill -9` during `POST /api/vms/:name/start` | `/readyz` recovers after restart; VM not left "Starting" forever (driver owns state) |
+| sentrad kill mid-start | `kill -9` during `POST /api/vms/:name/start` | `/readyz` recovers after restart; VM not left "Starting" forever (driver owns state) |
 | FluxVM down | stop FluxVM process | `/readyz` `fluxvm.ok=false`; create/start fail closed |
 | Disk full | `backup` dest on tiny tmpfs | create_backup errors; no truncated-success metadata |
-| Interrupted snapshot | SIGSTOP fabricd during snapshot | 409/5xx; disk-only snapshot does not advertise Completed |
+| Interrupted snapshot | SIGSTOP sentrad during snapshot | 409/5xx; disk-only snapshot does not advertise Completed |
 
 Record outcomes under `docs/proven-infra/runs/`. Do not mark FEATURES.md "HA clustering" as proven from track 1 alone.

@@ -49,7 +49,7 @@ Machina v0.1 targets these `sentrad` surfaces:
 ```yaml
 clusters:
   - name: prod
-    endpoint: https://fabric.example.com:9095
+    endpoint: https://sentra.example.com:9095
   - name: homelab
     endpoint: http://192.168.1.10:9095
     insecure_tls: true
@@ -72,7 +72,7 @@ Or HTTP directly against [OpenAPI](https://github.com/zyvorai/sentra/blob/main/b
 
 ## Roadmap alignment
 
-| Machina | Fabric dependency |
+| Machina | Sentra dependency |
 |---------|-------------------|
 | v0.1 VM dashboard + chat | VM list, metrics, logs APIs |
 | v0.2 Network topology + RCA | Network cloud + monitor APIs |
@@ -83,13 +83,13 @@ Or HTTP directly against [OpenAPI](https://github.com/zyvorai/sentra/blob/main/b
 
 ## Killer feature: Infrastructure Time Machine
 
-Machina records Fabric event streams, metric samples, and exported config snapshots. On incident:
+Machina records Sentra event streams, metric samples, and exported config snapshots. On incident:
 
 > “What changed before the outage?”
 
 The AI layer correlates `WS /ws/events`, audit log entries, and periodic topology dumps from `/api/network/*` and `/api/vms`.
 
-Fabric remains the source of truth; Machina is the reasoning and visualization layer.
+Sentra remains the source of truth; Machina is the reasoning and visualization layer.
 
 ---
 

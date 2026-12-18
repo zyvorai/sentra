@@ -7,7 +7,7 @@ Product: **Sentra** (`sentrad` daemon)
 ## Prerequisites
 
 1. [HashiCorp Terraform Registry](https://registry.terraform.io/) account linked to GitHub `zyvorai`
-2. Public [`zyvorai/fabric`](https://github.com/zyvorai/sentra) repository
+2. Public [`zyvorai/sentra`](https://github.com/zyvorai/sentra) repository
 3. GPG key (optional; recommended for signed checksums in production releases)
 
 ## Release flow
@@ -44,8 +44,8 @@ terraform {
 }
 
 provider "sentrad" {
-  endpoint = "https://fabric.example.com:9095"
-  token    = var.fabric_token
+  endpoint = "https://sentra.example.com:9095"
+  token    = var.sentra_token
 }
 ```
 

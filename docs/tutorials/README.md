@@ -16,11 +16,11 @@ All tutorials assume:
 Set these shell variables before starting any tutorial:
 
 ```bash
-export FABRIC_HOST="https://127.0.0.1:9095"   # or http://localhost:9095
+export SENTRA_HOST="https://127.0.0.1:9095"   # or http://localhost:9095
 export TOKEN="your-jwt-token-here"
 
 # Optional smoke before any tutorial:
-curl -sk "$FABRIC_HOST/readyz" | jq '{ok, store, fluxvm_ok: .fluxvm.ok}'
+curl -sk "$SENTRA_HOST/readyz" | jq '{ok, store, fluxvm_ok: .fluxvm.ok}'
 ```
 
 ---
@@ -36,12 +36,12 @@ curl -sk "$FABRIC_HOST/readyz" | jq '{ok, store, fluxvm_ok: .fluxvm.ok}'
 | 05 | [Multi-Node Clustering](05-clustering.md)         | Advanced     | 60 min | Datacenters, clusters, resource pools, migration, HA, and DRS.     |
 | 06 | [Security Hardening](06-security-hardening.md)    | Advanced     | 45 min | PAM auth, RBAC, JWT, firewalls, encryption, certs, and auditing.   |
 | 07 | [Logging & Compliance](07-logging-compliance.md)  | Intermediate | 35 min | Journals, compliance scans, and secrets management.                 |
-| 08 | [OpenStack Clients](08-openstack-clients.md)      | Beginner     | 25 min | Point `openstack` CLI / curl at Fabric’s Keystone/Nova façade.     |
+| 08 | [OpenStack Clients](08-openstack-clients.md)      | Beginner     | 25 min | Point `openstack` CLI / curl at Sentra’s Keystone/Nova façade.     |
 | 09 | [VM Edge Dataplane](09-edge-dataplane.md)         | Intermediate | 60 min | FluxVM Network Fabric schema v4 via Sentra API / CLI / console.    |
 | 10 | [Service Fabric Maglev VIP](10-service-fabric.md) | Intermediate | 35 min | Maglev VIP + v6 identity/L7 policy via Edge Dataplane Services.   |
 | 11 | [Agent Runtime Quickstart](11-agent-runtime-quickstart.md) | Intermediate | 40 min | Build a Node.js FluxVM template, deploy an agent, drive a session. |
 | 12 | [Container Groups](../container-groups.md)       | Intermediate | 30 min | Kubernetes-style Pod groups on FluxVM Secure Containers, end to end. |
-| 13 | [Deploy an Agent from the Console](13-deploy-agent-from-console.md) | Beginner | 20 min | Build a bundle with `fabric-agent build`, deploy and run it from the web console. |
+| 13 | [Deploy an Agent from the Console](13-deploy-agent-from-console.md) | Beginner | 20 min | Build a bundle with `sentra-agent build`, deploy and run it from the web console. |
 | 14 | [How Users Interact with Agents](14-interacting-with-agents.md) | Beginner | 25 min | Use cases: ops, coding, research, cron, webhook, loop, approval, handoff, IDE chat, and fan-out. |
 | 15 | [AI Workloads (Beta)](15-ai-workloads.md) | Intermediate | 45 min | Model → profile → deploy → OpenAI chat; Janus lab GPU or real NVIDIA; MIG and admit. |
 | 16 | [Merion workstation](16-merion-workstation.md) | Intermediate | 45 min | Merion 0.1: Merion mode, signed policy, merionctl, cockpit, browser view, live lab gate; CI stub without KVM. |
@@ -56,8 +56,8 @@ Deep-dive series (groups, CNP, observe, UX):
 
 ## Conventions Used
 
-- **`$FABRIC_HOST`** -- Base URL of the Sentra API (default `https://127.0.0.1:9095` in production-style deploys; older examples may use port 3000 for a local UI proxy)
-- **`$TOKEN`** -- A valid Fabric JWT bearer token obtained via `/api/auth/login` (Tutorials 01–07)
+- **`$SENTRA_HOST`** -- Base URL of the Sentra API (default `https://127.0.0.1:9095` in production-style deploys; older examples may use port 3000 for a local UI proxy)
+- **`$TOKEN`** -- A valid Sentra JWT bearer token obtained via `/api/auth/login` (Tutorials 01–07)
 - **`$OS_TOKEN` / `OS_*`** -- OpenStack Keystone token and env vars (Tutorial 08)
 - All `curl` examples include `-s` (silent) and pipe through `jq` for readability; use `-sk` against lab self-signed TLS
 - Response bodies show the **essential fields**; actual responses may include additional metadata
@@ -67,7 +67,7 @@ Deep-dive series (groups, CNP, observe, UX):
 
 ```bash
 # Log in and capture the token
-TOKEN=$(curl -s "$FABRIC_HOST/api/auth/login" \
+TOKEN=$(curl -s "$SENTRA_HOST/api/auth/login" \
   -H "Content-Type: application/json" \
   -d '{"username": "admin", "password": "your-password"}' | jq -r '.token')
 

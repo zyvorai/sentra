@@ -10,7 +10,7 @@
   URLs are stripped from listing responses.
 - **Screenshot:** `GET /v1/sessions/{id}/browser/screenshot` — JPEG via host CDP
   (rate-limited ≥2s).
-- **Screencast:** `WS /v1/sessions/{id}/browser/screencast` and fabricd
+- **Screencast:** `WS /v1/sessions/{id}/browser/screencast` and sentrad
   `WS /ws/sessions/{id}/browser/screencast?token=` — frames only.
 - **Host password fill:** `POST …/browser/fill-secret` after vault
   `authorize_resolve` (value never returned to the model).

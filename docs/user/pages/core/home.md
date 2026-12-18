@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Dashboard — the fabric at a glance: how many VMs exist and in what state, live CPU/memory trends, and whether each backend subsystem is actually reachable.
+Dashboard — Sentra at a glance: how many VMs exist and in what state, live CPU/memory trends, and whether each backend subsystem is actually reachable.
 
 This is the post-sign-in landing page (`/app`). Treat capability chips as the first health gate before change windows.
 

@@ -57,8 +57,8 @@ User authentication and session management.
 
 SCIM 2.0 lifecycle provisioning and group-to-role sync for Entra ID / Okta,
 layered on top of an existing OIDC/SAML/LDAP auth provider. Admin routes use
-a normal Fabric JWT; the `/scim/v2/*` data-plane routes use a dedicated,
-profile-scoped bearer token instead (minted below), not a Fabric JWT. See
+a normal Sentra JWT; the `/scim/v2/*` data-plane routes use a dedicated,
+profile-scoped bearer token instead (minted below), not a Sentra JWT. See
 [docs/scim-identity.md](scim-identity.md) for the full walkthrough and
 security properties.
 
@@ -95,7 +95,7 @@ SCIM data-plane routes (outside `/api`, under `/scim/v2`, bearer-token auth):
 ## OpenStack Compatibility
 
 Experimental OpenStack wire-protocol façade (Keystone v3, Nova v2.1, Glance v2,
-Neutron v2.0, Cinder v3) mounted on the **same listen port** as Fabric, outside
+Neutron v2.0, Cinder v3) mounted on the **same listen port** as Sentra, outside
 `/api`. Not the same as SCIM (`/scim/v2`). Catalog endpoint URLs come from
 `daemon.public_url` / `SENTRAD_PUBLIC_URL` (else listen + TLS). See [docs/openstack-compat.md](openstack-compat.md) and the hands-on
 [Tutorial 08](tutorials/08-openstack-clients.md).
@@ -375,7 +375,7 @@ Order: migrations (largest memory first), relocations, stops, then blocked VMs. 
 
 ### CPU inventory and compatibility
 
-Fabric stores a VM's CPU document (`GET/POST /api/vms/{name}/cpu-model`: `mode` `custom`, `host-model` or `host-passthrough`, `model`, `features_add`, `features_remove`, `vendor`) but the host agent heartbeat carries no CPU data, so host CPUs are recorded explicitly: `PUT /api/hosts/{id}/cpu-inventory` with `{"vendor":"GenuineIntel","model_name":"...","flags":["avx2","aes"]}` (at most 1024 flags of 48 characters from `a-z 0-9 _ . -`; 400 otherwise) or `{"from_local":true}`, which reads `/proc/cpuinfo` (bounded to 256 KiB) on the daemon host and is only right when the daemon runs on that host. `GET /api/cpu/inventory` lists hosts with their CPU records, VMs with a stored CPU document and, per cluster, the highest named model every host with an inventory can run (`baseline_model`; names come from a built-in table that approximates the QEMU definitions: `qemu64`, `x86-64-v2`/`v3`/`v4`, Nehalem to Icelake-Server, EPYC, EPYC-Rome, EPYC-Milan). Tenant-scoped tokens get 403.
+Sentra stores a VM's CPU document (`GET/POST /api/vms/{name}/cpu-model`: `mode` `custom`, `host-model` or `host-passthrough`, `model`, `features_add`, `features_remove`, `vendor`) but the host agent heartbeat carries no CPU data, so host CPUs are recorded explicitly: `PUT /api/hosts/{id}/cpu-inventory` with `{"vendor":"GenuineIntel","model_name":"...","flags":["avx2","aes"]}` (at most 1024 flags of 48 characters from `a-z 0-9 _ . -`; 400 otherwise) or `{"from_local":true}`, which reads `/proc/cpuinfo` (bounded to 256 KiB) on the daemon host and is only right when the daemon runs on that host. `GET /api/cpu/inventory` lists hosts with their CPU records, VMs with a stored CPU document and, per cluster, the highest named model every host with an inventory can run (`baseline_model`; names come from a built-in table that approximates the QEMU definitions: `qemu64`, `x86-64-v2`/`v3`/`v4`, Nehalem to Icelake-Server, EPYC, EPYC-Rome, EPYC-Milan). Tenant-scoped tokens get 403.
 
 `GET /api/vms/{name}/cpu-compat[?host=id-or-hostname]` returns the VM's requirement and a `verdict` per host: `compatible`, `unknown` (no inventory for that host) or `incompatible` (with `missing` features and `vendor_mismatch`). Requirement rules:
 
@@ -424,7 +424,7 @@ All selector criteria must match, an empty selector is 400, and a selector match
 
 ### Reclaim report
 
-`GET /api/reclaim/report?stopped_days=30&snapshot_age_hours=72` (read access, tenant-scoped) lists reclaim candidates: VMs that are `Stopped` or `Failed` with no recorded change for `stopped_days`, and VMs whose lease has expired (running ones are listed for review with 0 reclaimable disk). Fabric does not store when a VM stopped, so idle time is measured from the VM record's `updated` time (falling back to `created`; `idle_basis` says which), and a tag edit restarts the clock. `reclaimable_disk_gb` is the provisioned disk of idle VMs, an upper bound on thin storage. Snapshot bytes come from the hygiene report. Expired leases sort first, then longest idle. Read-only. CLI: `sentractl reclaim [--stopped-days N] [--snapshot-age-hours N]`. Web: Reclaim.
+`GET /api/reclaim/report?stopped_days=30&snapshot_age_hours=72` (read access, tenant-scoped) lists reclaim candidates: VMs that are `Stopped` or `Failed` with no recorded change for `stopped_days`, and VMs whose lease has expired (running ones are listed for review with 0 reclaimable disk). Sentra does not store when a VM stopped, so idle time is measured from the VM record's `updated` time (falling back to `created`; `idle_basis` says which), and a tag edit restarts the clock. `reclaimable_disk_gb` is the provisioned disk of idle VMs, an upper bound on thin storage. Snapshot bytes come from the hygiene report. Expired leases sort first, then longest idle. Read-only. CLI: `sentractl reclaim [--stopped-days N] [--snapshot-age-hours N]`. Web: Reclaim.
 
 ### Capacity what-if
 

@@ -1,22 +1,22 @@
 # FluxVM Network Fabric (VM edge dataplane)
 
-Fabric exposes FluxVM **Network Fabric** — a TC/eBPF classifier on each VM’s
+Sentra exposes FluxVM **Network Fabric** — a TC/eBPF classifier on each VM’s
 host-visible edge — as first-class **API · Web · CLI**. The status payload
 shows the schema number FluxVM returns (**11** on a current attach). Do not
-require `schema_version == 4`. This is **not** Fabric’s host SDN
+require `schema_version == 4`. This is **not** Sentra’s host SDN
 (`/api/network-policies` → nftables). Both planes can run together.
 Service Fabric is not attached to bridge-less direct taps.
 
 | Layer | Owns | Surface |
 | --- | --- | --- |
-| **Fabric SDN** | Host isolation (label → nftables) | `/api/network-policies` · **Net Security → Policies** |
+| **Sentra SDN** | Host isolation (label → nftables) | `/api/network-policies` · **Net Security → Policies** |
 | **VM edge (Network Fabric)** | Per-VM L3/L4 allowlists, Mbps/PPS, stats, LRU flows on TAP/netns. Current attach schema is 11 | `/api/vms/{name}/dataplane/*` · VM → **Dataplane** · `sentractl dataplane` |
 
 Kernel program and safety properties live in FluxVM:
 [Network Fabric architecture](https://github.com/zyvorai/fluxvm#network-fabric-architecture-how-it-works) ·
 [docs/network-fabric.md](https://github.com/zyvorai/fluxvm/blob/main/docs/network-fabric.md).
 
-Fabric-side diagrams (control plane, packet path, modes):
+Sentra-side diagrams (control plane, packet path, modes):
 [Network Fabric architecture](../../network-fabric-architecture.md).
 
 ---
@@ -25,12 +25,12 @@ Fabric-side diagrams (control plane, packet path, modes):
 
 | Capability | Detail |
 | --- | --- |
-| Live policy | In-place BPF map rewrite (deny-all window only — never allow-all). Lab ~100–120 ms p50 via Fabric → FluxVM |
+| Live policy | In-place BPF map rewrite (deny-all window only — never allow-all). Lab ~100–120 ms p50 via Sentra → FluxVM |
 | Dual-stack L3+L4 | `allow_cidrs` + `tcp/PORT` / `udp/PORT` (both dimensions must match when both set) |
 | Egress caps | `max_egress_mbps` / `max_egress_pps` on the same classifier |
 | Telemetry | Allow/drop counters + LRU flows with stable **identity** |
 | Bootstrap | ARP/DHCP/NDP/DHCPv6 always allowed |
-| Platform readiness | Fabric `GET /readyz` (store + FluxVM `/readyz`); unauthenticated |
+| Platform readiness | Sentra `GET /readyz` (store + FluxVM `/readyz`); unauthenticated |
 | Tenant | Create with `tenant` / `labels.tenant` → FluxVM; `GET /api/vms?tenant=` |
 | Attach backends | QEMU / Cloud Hypervisor / Firecracker — scheduler attaches on **all** backends when an iface exists |
 | Soft skip | `mode=ebpf` + `network.mode=none` / user NAT (no host-visible iface) → soft-skip even when `required=true` |
@@ -56,16 +56,16 @@ Requirements:
 1. BPF objects present in the FluxVM image (`/usr/lib/fluxvm/bpf/fluxvm_tc.bpf.o` and, for a direct uplink, `fluxvm_direct.bpf.o` in the same directory).
 2. Host `/sys/fs/bpf` mounted into the FluxVM process (compose/k8s/systemd).
 3. Raised memlock (`LimitMEMLOCK=infinity` / `ulimit -l unlimited` / `SYS_RESOURCE`).
-4. Bridged Fabric VMs use `network_tap: true` → FluxVM `NetworkSpec::Tap { netns: true }` so the classifier attaches on the **host** veth (`vh…`). A bridge-less uplink is `direct_uplink` (FluxVM `direct.mode = "l2-uplink"`, `netns: false`). Service Fabric is not applied to that tap.
+4. Bridged Sentra VMs use `network_tap: true` → FluxVM `NetworkSpec::Tap { netns: true }` so the classifier attaches on the **host** veth (`vh…`). A bridge-less uplink is `direct_uplink` (FluxVM `direct.mode = "l2-uplink"`, `netns: false`). Service Fabric is not applied to that tap.
 
 GA default in `configs/fluxvm-dataplane.toml` is already `required = true`.
 Confirm the schema number FluxVM returns (11 on a current attach) and `attached=true` on a bridged VM after deploy. Do not require `schema_version == 4`.
 
 ---
 
-## REST surface (Fabric ↔ FluxVM)
+## REST surface (Sentra ↔ FluxVM)
 
-| Fabric | FluxVM | Role |
+| Sentra | FluxVM | Role |
 | --- | --- | --- |
 | `GET /api/vms/{name}/dataplane/status` | `GET /v1/vms/{id}/network/status` | mode, attached, schema, identity, iface, policy snapshot; `pod_ingress_required` / `pod_ingress_attached` when FluxVM reports them |
 | `GET /api/vms/{name}/dataplane/policy` | `GET /v1/vms/{id}/network/policy` | Durable policy |
@@ -92,7 +92,7 @@ Confirm the schema number FluxVM returns (11 on a current attach) and `attached=
 
 ### Service Fabric v6 (BPF schema 4 — Maglev VIP LB)
 
-Orthogonal to per-VM policy. Fabric fans out through `service-lb`; FluxVM owns
+Orthogonal to per-VM policy. Sentra fans out through `service-lb`; FluxVM owns
 programs/maps (program generation 6). Full contract:
 [ebpf-service-fabric.md](../../ebpf-service-fabric.md).
 
@@ -102,10 +102,10 @@ the clsact chain — Maglev-forwarded flows do not need backend ports in VM
 
 **North-south / HA:** configure FluxVM `[sandbox.dataplane.service]
 north_south_interfaces` on edge nodes. Services need `exposure` north-south or both;
-north-south NAT requires `snat_address`. Fabric proxies HA delta and advertisement
+north-south NAT requires `snat_address`. Sentra proxies HA delta and advertisement
 endpoints below; FluxVM must have north-south TC pinned for them to return data.
 
-| Fabric | FluxVM | Role |
+| Sentra | FluxVM | Role |
 | --- | --- | --- |
 | `GET/POST /api/dataplane/services` | `/v1/network/services` | List / upsert Maglev service |
 | `GET/DELETE /api/dataplane/services/{name}` | `/v1/network/services/{name}` | Get / delete |
@@ -245,7 +245,7 @@ for local Docker eval. Overrides: `--server`, `--token`.
 
 ## Create a bridged VM that attaches
 
-`POST /api/vms` provisions a disk image under Fabric storage (copy/reflink from
+`POST /api/vms` provisions a disk image under Sentra storage (copy/reflink from
 `image`, or `qemu-img create`) so clone and start have a backing file.
 
 ```bash
@@ -309,8 +309,8 @@ iface). That is expected.
 | Policy POST 4xx on ports | Use `tcp/443`, not `443` |
 | `sentractl` 401 | Set `SENTRA_TOKEN` from `/api/auth/login` |
 | `sentractl` TLS errors | Use `https://` URL (client accepts self-signed) |
-| Metrics all zero on stopped VM | Expected when VM is in Fabric store but not registered in FluxVM (`200`, not `404`) |
-| Auth file ≠ auth.db after deploy | `FORCE_ADMIN_RESET=1 FABRIC_LAB_DEFAULTS=1 ./scripts/deploy remote …` |
+| Metrics all zero on stopped VM | Expected when VM is in Sentra store but not registered in FluxVM (`200`, not `404`) |
+| Auth file ≠ auth.db after deploy | `FORCE_ADMIN_RESET=1 SENTRA_LAB_DEFAULTS=1 ./scripts/deploy remote …` |
 | Dashboard card stuck “Checking…” | First `/api/capabilities` before login is 401; refresh after sign-in |
 | Conflating SDN vs edge | Net Security policies ≠ Dataplane tab |
 
@@ -328,7 +328,7 @@ sudo cat /run/fluxvm/ebpf/vms/*/iface /run/fluxvm/ebpf/vms/*/schema_version
 
 - [FluxVM driver](fluxvm.md) — full driver surface
 - [Service Fabric v6 (BPF schema 4)](../../ebpf-service-fabric.md) — Maglev VIP LB / leases / HA / policy / health / EDT / flows
-- [Networking](../../networking.md) — Fabric SDN + bridges + this plane
+- [Networking](../../networking.md) — Sentra SDN + bridges + this plane
 - [Web UI](../../web-ui.md) — console surfaces
 - [User: VM Dataplane](../../user/pages/infrastructure/dataplane.md)
 - [User: Edge Dataplane](../../user/pages/infrastructure/edge-dataplane.md)

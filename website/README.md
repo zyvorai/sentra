@@ -26,8 +26,8 @@ The dashboard screenshot on the homepage is **not** duplicated into `website/sta
 
 Deployment is automatic: `.github/workflows/pages.yml` builds and publishes this site to GitHub Pages on every push to `main` that touches `website/`, `docs/`, or the workflow file itself. There is no manual `npm run deploy` step — don't use Docusaurus's built-in `deploy` script, it targets a `gh-pages` branch this repo doesn't use.
 
-**Merion marketing:** `/merion` — product page with the Merion → Fabric → FluxVM stack. Docs under `/docs/merion/`; Tutorial 17 at `/docs/tutorials/merion-pdf-brief`. Live: https://zyvorai.github.io/sentra/merion.
+**Merion marketing:** `/merion` — product page with the Merion → Sentra → FluxVM stack. Docs under `/docs/merion/`; Tutorial 17 at `/docs/tutorials/merion-pdf-brief`. Live: https://zyvorai.github.io/sentra/merion.
 
 **Phone makers:** `/merion/phones` — how a phone vendor can use Merion: architecture, a user's day, the approval handshake, isolation, benchmark and a built / reference / not-built list. Copy is in `src/data/phoneVendor.ts` (not `docs/merion/marketing.json`, which the Zyvor web app also imports); diagrams are the SVGs in `docs/assets/merion/`, shared with the GitHub docs.
 
-**Homepage:** `/` — Fabric-first landing with the animated stack, CONNECT 0 proof, use-case explorer, profile ladder, cockpit mock, receipts, roadmap and quickstart.
+**Homepage:** `/` — Sentra-first landing with the animated stack, CONNECT 0 proof, use-case explorer, profile ladder, cockpit mock, receipts, roadmap and quickstart.

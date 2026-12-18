@@ -9,7 +9,7 @@ CSV in → `clean.csv` and `report.md` out: blank rows and exact duplicates remo
 | Console | `/app/merion` → **CSV cleanup** |
 | Script | `./scripts/merion-demo.sh csv-clean [file.csv]` |
 | Runtime API | `POST /v1/demos/csv-clean` (multipart field `file`, optional) |
-| fabricd proxy | `POST /api/demos/csv-clean` (JWT) |
+| sentrad proxy | `POST /api/demos/csv-clean` (JWT) |
 | Pack | [`examples/merion-agents/csv-clean/`](https://github.com/zyvorai/sentra/tree/main/examples/merion-agents/csv-clean) |
 
 ## Pass bar

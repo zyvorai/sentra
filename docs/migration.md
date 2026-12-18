@@ -71,7 +71,7 @@ on this host before you try).
 
 ## Native migration (preview)
 
-Fabric proxies FluxVM receivers and source-side transport:
+Sentra proxies FluxVM receivers and source-side transport:
 
 | Sentra API | Role |
 |---|---|
@@ -92,7 +92,7 @@ CLI: `sentractl runtime capabilities` and `sentractl runtime migrate …`. Full 
 Pausing the source VM for the final sync goes through the FluxVM `VmDriver` on
 this host. Starting the VM on the *target* node after cutover shells
 `ssh <target> sentractl start <vm>` (machinectl was removed). Ensure `sentractl`
-is installed on the target and can reach local Fabric/FluxVM; otherwise start
+is installed on the target and can reach local Sentra/FluxVM; otherwise start
 the VM via `POST /api/vms/{name}/start` on the target Sentra API.
 
 ---

@@ -1,6 +1,6 @@
 # Getting Started with Sentra
 
-Your first hour on a fresh Fabric install: open the UI, sign in, read the dashboard, create a VM, and open its console.
+Your first hour on a fresh Sentra install: open the UI, sign in, read the dashboard, create a VM, and open its console.
 
 ## What you need
 

@@ -40,7 +40,7 @@ A revision is marked good when either:
 - **auto**: after the revision, the VM stayed in the Running state for `[config_history] good_after_minutes` (default 15, range 1 to 1440) according to its lifecycle events (started, resumed or auto-healed, with no stop, pause, error, created or deleted event in between), and is Running without a recorded error now. The window for a revision ends at the next revision. The check runs when the history list, a diff or since-good is read, not on a timer, so a mark can appear later than the moment the VM qualified.
 - **operator**: `POST /api/vms/{name}/history/{rev}/mark-good` (write access, audited as `VM_CONFIG_MARK_GOOD`, optional `{"note":"..."}`).
 
-Honest limit: the automatic signal is VM lifecycle state, not guest or application health. A VM that is Running but whose application is broken still earns a good mark. Fabric has no reliable in-guest health signal for every VM; if you have one, use `mark-good`. A VM with no recorded lifecycle events (created before events existed) never gets an automatic mark.
+Honest limit: the automatic signal is VM lifecycle state, not guest or application health. A VM that is Running but whose application is broken still earns a good mark. Sentra has no reliable in-guest health signal for every VM; if you have one, use `mark-good`. A VM with no recorded lifecycle events (created before events existed) never gets an automatic mark.
 
 ## API
 
@@ -69,7 +69,7 @@ Each change has `path`, `label`, `kind` (`added`, `removed`, `changed`), `from`,
 | Boot order, Secure Boot, direct-boot kernel/initrd/arguments, CPU feature lists, base image, network attachment, port forward removed or changed, host-association label changed | medium |
 | SSH keys, cloud-init content, hostname, eviction label | low |
 
-Only fields Fabric actually stores are compared. Fabric does not store a disk bus, NIC model or machine type for a VM today, so those rules apply to documents that carry such fields (they are in place for them) and are covered by tests on the rule paths, not by a live VM.
+Only fields Sentra actually stores are compared. Sentra does not store a disk bus, NIC model or machine type for a VM today, so those rules apply to documents that carry such fields (they are in place for them) and are covered by tests on the rule paths, not by a live VM.
 
 ### Since good
 

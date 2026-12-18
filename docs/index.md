@@ -32,7 +32,7 @@ Step-by-step walkthroughs for common workflows.
 | [05 Clustering](tutorials/05-clustering.md) | Datacenters, pools, migration, HA (see also proven-infra limits) |
 | [06 Security hardening](tutorials/06-security-hardening.md) | Auth, RBAC, TLS, audit |
 | [07 Logging & compliance](tutorials/07-logging-compliance.md) | Journals, scans, secrets |
-| [08 OpenStack Clients](tutorials/08-openstack-clients.md) | Drive Fabric with `openstack` CLI / curl (Keystone/Nova/…) |
+| [08 OpenStack Clients](tutorials/08-openstack-clients.md) | Drive Sentra with `openstack` CLI / curl (Keystone/Nova/…) |
 | [09 Edge dataplane](tutorials/09-edge-dataplane.md) | FluxVM Network Fabric via Sentra API / CLI / UI |
 | [15 AI Workloads](tutorials/15-ai-workloads.md) | OpenAI inference: Janus or NVIDIA, gateway, MIG (Beta) |
 | [16 Merion workstation](tutorials/16-merion-workstation.md) | Merion mode, signed policy, cockpit, browser |
@@ -124,8 +124,8 @@ Detailed documentation for each major feature area.
 | Document | Description |
 |----------|-------------|
 | [Networking Overview](networking.md) | Network architecture, SDN stack, and VM edge dataplane |
-| [VM edge dataplane (Network Fabric schema v4)](guides/vm-drivers/fluxvm-dataplane.md) | Fabric proxy of FluxVM TC/eBPF — API, Web, CLI, lab UX |
-| [Service Fabric v6 (Maglev VIP LB)](ebpf-service-fabric.md) | FluxVM Maglev/NAT/DSR/EDT/flows/policy + Fabric leases, HA, FRR/BIRD |
+| [VM edge dataplane (Network Fabric schema v4)](guides/vm-drivers/fluxvm-dataplane.md) | Sentra proxy of FluxVM TC/eBPF — API, Web, CLI, lab UX |
+| [Service Fabric v6 (Maglev VIP LB)](ebpf-service-fabric.md) | FluxVM Maglev/NAT/DSR/EDT/flows/policy + Sentra leases, HA, FRR/BIRD |
 | [Where it fits](use-cases.md) | Which part to use for agent sandboxes, a private cloud, Kubernetes, Macs and inference |
 | [AI Workloads (Beta)](ai-workloads.md) | GPU VMs, Janus lab upstream, PCI MIG flag, admit webhook, fabric-inference JWT, revisioned rollouts, gateway limits, Maglev, Terraform, operator CRDs |
 | [User: VM Dataplane](user/pages/infrastructure/dataplane.md) | Console walkthrough for Status / Policy / Effective / Stats / Flows |
@@ -176,7 +176,7 @@ Detailed documentation for each major feature area.
 | Affinity Rules | VM-to-VM and VM-to-host affinity/anti-affinity |
 | [VM Configuration History](config-history.md) | Per-VM redacted config revisions chained to the audit log, field diff with risk flags, and what changed since last known good ([research](RESEARCH-config-history.md)) |
 | [Host Maintenance Evacuation](host-lifecycle.md) | Preflight-checked workload evacuation before a host enters maintenance |
-| [Fabric Doctor](FABRIC_DOCTOR.md) | Production host preflight checks and safe support bundles (`tools/sentra-doctor`) |
+| [Sentra Doctor](FABRIC_DOCTOR.md) | Production host preflight checks and safe support bundles (`tools/sentra-doctor`) |
 | Fault Tolerance | Automatic failover, fencing, and recovery |
 | Live Migration | Disk-copy: iterative rsync pre-copy + cutover; native FluxVM transport = preview (receivers) |
 | Site Recovery | Failover/reprotect workflows for disaster recovery |
@@ -264,7 +264,7 @@ Detailed documentation for each major feature area.
 | Command | Description |
 |---------|-------------|
 | `sentractl` / `sentractl --help` | Cilium-style grouped help with emoji section markers (Basic, Dataplane, Networking, Meta, …) |
-| `sentractl list` | List VMs (paginated `{items, total, …}` from `GET /api/vms`); set `FABRIC_URL` + `FABRIC_TOKEN` or `SENTRA_*` for HTTPS labs |
+| `sentractl list` | List VMs (paginated `{items, total, …}` from `GET /api/vms`); set `SENTRA_URL` + `SENTRA_TOKEN` for HTTPS labs |
 | `sentractl create` | Create a new VM |
 | `sentractl start` | Start a stopped VM |
 | `sentractl stop` | Stop a running VM |
@@ -324,7 +324,7 @@ VM console/VNC access is Web/REST-only (`GET /ws/console/:name`, `/ws/vnc/:name`
 
 | Document | Description |
 |----------|-------------|
-| **[Kubernetes](KUBERNETES.md)** | Run fabricd + FluxVM as privileged DaemonSets; Helm; lab `./scripts/deploy k8s` |
+| **[Kubernetes](KUBERNETES.md)** | Run sentrad + FluxVM as privileged DaemonSets; Helm; lab `./scripts/deploy k8s` |
 | [Docker / Podman](DOCKER.md) | Local eval with compose (`hostNetwork` + KVM) |
 | Single Server | One-node deployment for development and small teams |
 | Multi-Node Cluster | HA deployment with shared storage and etcd |
@@ -498,13 +498,13 @@ optional Janus stand-in when the host has no NVIDIA GPU. Console: `/app/ai`.
 | [terraform-provider/examples/ai-workloads](https://github.com/zyvorai/sentra/tree/main/terraform-provider/examples/ai-workloads) | Terraform model/profile/deployment/endpoint |
 | [operator/examples/ai-inference-deployment.yaml](https://github.com/zyvorai/sentra/blob/main/operator/examples/ai-inference-deployment.yaml) | ModelArtifact + InferenceDeployment CRs |
 | [operator chart admissionWebhook](https://github.com/zyvorai/sentra/blob/main/operator/charts/sentra-operator/values.yaml) | Opt-in ValidatingWebhook for InferenceDeployment |
-| [Agent Runtime ↔ Fabric](https://github.com/zyvorai/sentra/blob/main/agent-runtime/README.md#fabric-managed-inference-phase-6) | `kind: fabric` credentials for on-prem models |
+| [Agent Runtime ↔ Sentra](https://github.com/zyvorai/sentra/blob/main/agent-runtime/README.md#sentra-managed-inference-phase-6) | `kind: fabric` credentials for on-prem models |
 
 ---
 
 ## Agent Runtime
 
-Standalone component: durable agent sessions in a FluxVM sandbox, or on a GitHub runner through a FluxVM stand-in. A session runs a JavaScript worker or a `claude`, `codex`, `gemini`, or `opencode` CLI. Provider keys stay on the host egress broker. The crate also accepts cron schedules, signed webhooks, bounded loops, operator approvals, agent-to-agent delegation, and a small MCP server. Lives in `agent-runtime/` (Rust daemon), `sdk/agent-runtime/` (SDK + `fabric-agent` CLI), and `examples/agent-runtime/` — outside the `backend/` Cargo workspace.
+Standalone component: durable agent sessions in a FluxVM sandbox, or on a GitHub runner through a FluxVM stand-in. A session runs a JavaScript worker or a `claude`, `codex`, `gemini`, or `opencode` CLI. Provider keys stay on the host egress broker. The crate also accepts cron schedules, signed webhooks, bounded loops, operator approvals, agent-to-agent delegation, and a small MCP server. Lives in `agent-runtime/` (Rust daemon), `sdk/agent-runtime/` (SDK + `sentra-agent` CLI), and `examples/agent-runtime/` — outside the `backend/` Cargo workspace.
 
 | Document | Description |
 |----------|-------------|
@@ -519,7 +519,7 @@ Standalone component: durable agent sessions in a FluxVM sandbox, or on a GitHub
 ## Integrations
 
 - [integrations/README.md](integrations/README.md) — Machina, Terraform, operator, Ansible, OpenStack-compat
-- [openstack-compat.md](openstack-compat.md) — drive Fabric with `openstack` / Terraform OpenStack / Ansible `os_*`
+- [openstack-compat.md](openstack-compat.md) — drive Sentra with `openstack` / Terraform OpenStack / Ansible `os_*`
 - [DEVOPS.md](DEVOPS.md) — CI/CD, GitOps, Terraform, probes, promotion with FluxVM
 - [examples/devops/](https://github.com/zyvorai/sentra/blob/main/examples/devops/README.md) — copy-paste pipelines and gates
 - [NAMING.md](NAMING.md) — Clone URL and product naming

@@ -4,7 +4,7 @@
 
 ## Dashboard
 
-1. Open `https://HOST:9095/app` (or your `FABRIC_HOST`).
+1. Open `https://HOST:9095/app` (or your `SENTRA_HOST`).
 2. Sign in at `/sign-in`: username → **Continue** → password.
 3. Find capability **VM dataplane** — expect **Live** with
    `mode=ebpf · attached · schema=4` when a bridged sample VM is attached.
@@ -37,12 +37,12 @@ Route: `/app/edge-dataplane` (nav under **Infrastructure**, beside Net Security)
 | (header) Refresh DNS | `POST /api/dataplane/refresh-dns` (best-effort) |
 
 Copy on the page reminds operators this is the **VM edge** / Service Fabric plane,
-not Fabric SDN Net Security. Maglev detail:
+not Sentra SDN Net Security. Maglev detail:
 [ebpf-service-fabric.md](../../ebpf-service-fabric.md).
 
 ## Automated UX API check
 
 ```bash
-FABRIC_URL="$FABRIC_HOST" FABRIC_TOKEN="$TOKEN" FABRIC_VM="$VM" \
+SENTRA_URL="$SENTRA_HOST" SENTRA_TOKEN="$TOKEN" SENTRA_VM="$VM" \
   ./scripts/test-edge-dataplane-e2e.sh
 ```

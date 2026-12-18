@@ -3,7 +3,7 @@
 ## Shipped (v6+ on main)
 
 BPF **schema 4** is unchanged. FluxVM **program generation 8** covers
-connect{4,6} + affinity, map-tier ELFs, and pressure/offload status. Fabric adds
+connect{4,6} + affinity, map-tier ELFs, and pressure/offload status. Sentra adds
 minimal multi-site fencing, a ClusterMesh-like remote identity directory, and
 **full mesh datapath lifecycle v2** via remote backends (no Geneve/VXLAN tunnels).
 
@@ -11,7 +11,7 @@ minimal multi-site fencing, a ClusterMesh-like remote identity directory, and
 |------|--------|
 | Identity-aware service policy | shipped (v6) |
 | Envoy L7 redirect + bypass mark | shipped (v6) |
-| Fabric multi-node policy fan-out | shipped (v6) |
+| Sentra multi-node policy fan-out | shipped (v6) |
 | HA mutation queue on FluxVM | shipped (v6) |
 | Opt-in cgroup/connect4+connect6 + Maglev affinity | shipped (FluxVM gen8) |
 | Adaptive map pressure controller | shipped (FluxVM gen7+) |
@@ -38,11 +38,11 @@ Operator doc: [ebpf-service-fabric.md](ebpf-service-fabric.md) · FluxVM:
 
 ### ClusterMesh-like identity directory (minimal)
 
-Fabric owns a durable remote identity catalog keyed by `(route_domain, identity_id)`:
+Sentra owns a durable remote identity catalog keyed by `(route_domain, identity_id)`:
 
 `RemoteIdentity { identity_id, site_id, route_domain, cidrs[], labels{}, updated_unix_ms }`.
 
-- Sites publish/pull via Fabric REST (`/api/dataplane/remote-identities…`).
+- Sites publish/pull via Sentra REST (`/api/dataplane/remote-identities…`).
 - `reconcile` fans CIDRs into FluxVM remote ipcache (`POST /v1/network/ipcache/remote`)
   on target nodes; delete unfans (`DELETE /v1/network/ipcache/remote/{identity}`).
 - Policy apply merges directory entries referenced by `allow_identities` /
@@ -51,14 +51,14 @@ Fabric owns a durable remote identity catalog keyed by `(route_domain, identity_
 
 ### Full mesh datapath lifecycle v2 (remote backends)
 
-Fabric owns a durable remote backend catalog keyed by
+Sentra owns a durable remote backend catalog keyed by
 `(route_domain, service, vip_or_*, address:port)` under
 `{storage}/service-fabric/remote-backends.json`:
 
 `RemoteBackend { service, site_id, route_domain, vip?, address, port, weight, state,
 drain_until_unix_ms?, labels{}, updated_unix_ms }`.
 
-- Sites publish/pull via Fabric REST (`/api/dataplane/remote-backends…`).
+- Sites publish/pull via Sentra REST (`/api/dataplane/remote-backends…`).
 - `reconcile` merges same-domain **Ready** and active **Draining** remotes into
   existing FluxVM Maglev service upserts on owning-domain nodes (local backends
   preserved; colliding `(address, port)` never clobbers local). Unhealthy remotes
@@ -73,7 +73,7 @@ drain_until_unix_ms?, labels{}, updated_unix_ms }`.
 - Delete removes all VIP catalog rows for `(route_domain, service, address, port)`
   and re-reconciles so the backend drops from the next Maglev upsert.
 - **Tunnels still N/A inside Maglev BPF** — datapath is L3/anycast VIP + remote
-  endpoint merge, not Geneve/VXLAN overlays. For encrypted site links use Fabric
+  endpoint merge, not Geneve/VXLAN overlays. For encrypted site links use Sentra
   **WireGuard VPN Mesh** as the underlay, then publish remotes over `AllowedIPs`
   (see [ebpf-service-fabric.md](ebpf-service-fabric.md#wireguard-underlay-for-multi-site-service-fabric)).
   Lifecycle v2 (weighted drain + multi-VIP) is shipped.
@@ -93,4 +93,4 @@ reconcile → Maglev and identity policy use those L3 paths.
 Lab Mpps/CPU ceilings: FluxVM `SLO_LAB=1` / `scripts/test-service-fabric-lab.sh`
 (`SLO_MPPS_MIN=0.05`, `SLO_PKT_MPPS_MIN=0.10`, `SLO_CPU_MAX_PERCENT=85`).
 
-Ownership remains unchanged: FluxVM owns local packet/runtime mechanics; Fabric owns distributed leases, routing, discovery, multi-site policy/HA, remote identity directory, and remote backend mesh.
+Ownership remains unchanged: FluxVM owns local packet/runtime mechanics; Sentra owns distributed leases, routing, discovery, multi-site policy/HA, remote identity directory, and remote backend mesh.

@@ -9,13 +9,13 @@ groups, labels, FQDNs, entities, and audit mode.
 ## 1. Read current policy
 
 ```bash
-curl -sk "$FABRIC_HOST/api/vms/$VM/dataplane/policy" "${AUTH[@]}" | jq .
+curl -sk "$SENTRA_HOST/api/vms/$VM/dataplane/policy" "${AUTH[@]}" | jq .
 ```
 
 ## 2. Web egress + deny list
 
 ```bash
-curl -sk -X POST "$FABRIC_HOST/api/vms/$VM/dataplane/policy" "${AUTH[@]}" -d '{
+curl -sk -X POST "$SENTRA_HOST/api/vms/$VM/dataplane/policy" "${AUTH[@]}" -d '{
   "default_allow": false,
   "allow_cidrs": ["0.0.0.0/0", "::/0"],
   "deny_cidrs": ["10.66.0.0/16"],
@@ -42,7 +42,7 @@ Notes:
 ## 3. Confirm sync
 
 ```bash
-curl -sk "$FABRIC_HOST/api/vms/$VM/dataplane/status" "${AUTH[@]}" \
+curl -sk "$SENTRA_HOST/api/vms/$VM/dataplane/status" "${AUTH[@]}" \
   | jq '{attached, schema_version, policy_synced, policy}'
 ```
 

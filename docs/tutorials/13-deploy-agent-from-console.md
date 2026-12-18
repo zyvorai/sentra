@@ -1,8 +1,8 @@
 # Tutorial 13: Deploy an Agent from the Web Console
 
-Deploy a Fabric agent entirely through the web console — no `curl`, no
+Deploy a Sentra agent entirely through the web console — no `curl`, no
 `agent-runtime` API token in your shell — using a bundle you build locally
-with the `fabric-agent` CLI's `build` subcommand.
+with the `sentra-agent` CLI's `build` subcommand.
 
 **Level:** Beginner
 **Time:** 20 minutes
@@ -17,7 +17,7 @@ admin rights (`POST /api/agents` requires `RequireAdmin`).
 
 ## What You Will Learn
 
-1. Build a deployable agent bundle locally with `fabric-agent build`, with
+1. Build a deployable agent bundle locally with `sentra-agent build`, with
    no `agent-runtime` service running
 2. Deploy it through the console's **Agents → Deploy agent** dialog instead
    of the CLI's `deploy` subcommand
@@ -29,7 +29,7 @@ admin rights (`POST /api/agents` requires `RequireAdmin`).
 
 ## Step 1: Build a bundle locally
 
-You don't need `agent-runtime` running for this step — `fabric-agent build`
+You don't need `agent-runtime` running for this step — `sentra-agent build`
 only runs esbuild and writes a file:
 
 ```bash
@@ -46,7 +46,7 @@ npm install --no-audit --no-fund
 Each command prints the output path and bundle size, e.g.
 `Built /tmp/research-agent.bundle.mjs (4213 bytes)`. Both bundles are
 self-contained ESM — the `@zyvor/sentra-agent` SDK helpers are inlined, same
-as `fabric-agent deploy` produces.
+as `sentra-agent deploy` produces.
 
 ---
 
@@ -60,13 +60,13 @@ otherwise it's in the page header. Click it to open the Deploy agent dialog.
 
 ## Step 3: Fill in the form
 
-Every field maps directly to a `fabric-agent deploy` flag:
+Every field maps directly to a `sentra-agent deploy` flag:
 
 | Console field | CLI flag | Notes |
 |---|---|---|
 | Name | `--name` | e.g. `research-agent` |
 | Template | `--template` | e.g. `node22-agent` from Tutorial 11 — a FluxVM sandbox template, not one of the VM golden-image templates on the Templates page |
-| Bundle file | *(built via `fabric-agent build`)* | upload the `.mjs` from Step 1 |
+| Bundle file | *(built via `sentra-agent build`)* | upload the `.mjs` from Step 1 |
 | Credentials | `--credential` (repeatable) | `anthropic` for the research agent; leave empty for the ops agent |
 | Egress allow hosts | `--allow-host` (repeatable) | `api.anthropic.com` for the research agent; leave empty for the ops agent |
 | Allow private networks | `--allow-private-network` | leave off unless you know you need it |
@@ -125,7 +125,7 @@ For `ops-agent`, it's the structured disk/memory/uptime report emitted by
 
 ## What You Accomplished
 
-- Built two agent bundles locally with `fabric-agent build`, without running
+- Built two agent bundles locally with `sentra-agent build`, without running
   `agent-runtime`
 - Deployed both through the console's Deploy agent dialog, mapping every
   manifest field to its CLI equivalent

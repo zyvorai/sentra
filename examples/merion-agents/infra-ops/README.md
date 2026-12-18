@@ -1,6 +1,6 @@
 # infra-ops — Merion packaged agent
 
-Fabric-facing infrastructure operator. Reads system alerts, VM inventory, and
+Sentra-facing infrastructure operator. Reads system alerts, VM inventory, and
 lifecycle compliance; proposes VM restart / remediation **only after approval**.
 
 > Contrast: [`examples/agent-runtime/ops-agent.ts`](../../agent-runtime/ops-agent.ts)
@@ -11,8 +11,8 @@ lifecycle compliance; proposes VM restart / remediation **only after approval**.
 1. Agent runtime + FluxVM template `node22-agent` (or `agent-node`).
 2. Host credentials file includes `fabric-api` from
    [`../_fabric/credentials.fabric-api.json`](../_fabric/credentials.fabric-api.json);
-   `export FABRIC_API_TOKEN=…` (fabricd JWT).
-3. fabricd reachable over **HTTPS** at the host in the credential + policy.
+   `export FABRIC_API_TOKEN=…` (sentrad JWT).
+3. sentrad reachable over **HTTPS** at the host in the credential + policy.
 
 ## Demo
 
@@ -22,7 +22,7 @@ lifecycle compliance; proposes VM restart / remediation **only after approval**.
 
 # Or manually:
 cd sdk/agent-runtime && npm ci
-npx fabric-agent build ../../examples/merion-agents/infra-ops/agent.ts \
+npx sentra-agent build ../../examples/merion-agents/infra-ops/agent.ts \
   --out /tmp/infra-ops.bundle.mjs
 # Fill deploy.json bundle_base64, then:
 ./scripts/merionctl create -f examples/merion-agents/infra-ops/deploy.json

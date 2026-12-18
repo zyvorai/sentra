@@ -108,7 +108,7 @@ Hybrid UI: public marketing pages (`/`, `/product`, `/platform`, `/security`) an
 Manage VMs as `VirtualMachine` CRDs with automatic reconciliation:
 
 ```yaml
-apiVersion: zyvorfabric.io/v1
+apiVersion: sentrad.io/v1alpha1
 kind: VirtualMachine
 metadata:
   name: web-server

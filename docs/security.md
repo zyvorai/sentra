@@ -7,7 +7,7 @@ group-to-role sync via SCIM 2.0, see [scim-identity.md](scim-identity.md).
 
 For the experimental OpenStack Keystone-compat surface (`/identity`, …), see
 [openstack-compat.md](openstack-compat.md) and
-[Tutorial 08](tutorials/08-openstack-clients.md). That path is separate from Fabric
+[Tutorial 08](tutorials/08-openstack-clients.md). That path is separate from Sentra
 JWT auth and from SCIM; treat it as a dialect adapter until it is wired to
 `enterprise-identity`.
 
@@ -66,7 +66,7 @@ export SENTRAD_JWT_SECRET="your-64-char-secret-here"
 All API endpoints (except `/api/auth/login`, `/health`, and `/readyz`) require authentication via JWT.
 
 Optional **`tenant` claim** (from the user DB `users.tenant` column): when present on the
-JWT, Fabric mirrors FluxVM token-tenant rules —
+JWT, Sentra mirrors FluxVM token-tenant rules —
 
 - create inherits the claim (body mismatch → **403**)
 - list is force-scoped (`?tenant=` mismatch → **403**)

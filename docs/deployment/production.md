@@ -86,7 +86,7 @@ ls -la /dev/kvm
 #    configured in sentrad.toml (driver.fluxvm_url):
 curl -sf "$(grep fluxvm_url /etc/sentrad/sentrad.toml | cut -d'"' -f2)/healthz"
 curl -sf "$(grep fluxvm_url /etc/sentrad/sentrad.toml | cut -d'"' -f2)/readyz"
-# Fabric readiness (store + FluxVM):
+# Sentra readiness (store + FluxVM):
 curl -skf https://127.0.0.1:9095/readyz
 # Tenant filter: GET /api/vms?tenant=acme  (JWT required; JWT tenant claim force-scopes)
 # When FluxVM auth is on:
@@ -527,7 +527,7 @@ curl -skf https://127.0.0.1:9095/health          # liveness
 curl -skf https://127.0.0.1:9095/readyz | jq .   # readiness (store + FluxVM)
 ```
 
-**Easiest install** — ship FluxVM + Fabric together:
+**Easiest install** — ship FluxVM + Sentra together:
 
 ```bash
 ./scripts/ship sus@HOST
@@ -538,15 +538,15 @@ curl -skf https://127.0.0.1:9095/readyz | jq .   # readiness (store + FluxVM)
 **Production readiness script** (read-only; doctor + devops + dataplane/VPN list APIs) — also run automatically by `ship`:
 
 ```bash
-FABRIC_URL=https://127.0.0.1:9095 \
+SENTRA_URL=https://127.0.0.1:9095 \
 FLUXVM_URL=http://127.0.0.1:7788 \
-FABRIC_TOKEN=<admin-or-ops-jwt> \
+SENTRA_TOKEN=<admin-or-ops-jwt> \
   ./scripts/test-production-readiness.sh
 ```
 
 Mutating WireGuard / edge e2e only with `RUN_MUTATING=1`. Pair with FluxVM
 [`scripts/test-production-readiness.sh`](https://github.com/zyvorai/fluxvm/blob/main/scripts/test-production-readiness.sh)
-on each dataplane host. Prod ship: `FABRIC_ADMIN_PASSWORD=… ./scripts/ship sus@HOST --prod`.
+on each dataplane host. Prod ship: `SENTRA_ADMIN_PASSWORD=… ./scripts/ship sus@HOST --prod`.
 
 Use `/health` for process-up probes and `/readyz` for load-balancer / Kubernetes
 readiness (DaemonSet templates already probe `/readyz`; FluxVM uses `/healthz` +
@@ -600,7 +600,7 @@ curl -skf https://127.0.0.1:9095/api/v1/vms > /dev/null && echo "OK" || echo "FA
 groups:
   - name: Sentra
     rules:
-      - alert: ZyvorFabricdDown
+      - alert: SentradDown
         expr: up{job="Sentra"} == 0
         for: 1m
         labels:

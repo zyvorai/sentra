@@ -9,7 +9,7 @@ Transcript (`.txt` or `.vtt`) in → `actions.md` out: candidate action items wi
 | Console | `/app/merion` → **Meeting actions** |
 | Script | `./scripts/merion-demo.sh meeting-actions [file.vtt]` |
 | Runtime API | `POST /v1/demos/meeting-actions` (multipart field `file`, optional) |
-| fabricd proxy | `POST /api/demos/meeting-actions` (JWT) |
+| sentrad proxy | `POST /api/demos/meeting-actions` (JWT) |
 | Pack | [`examples/merion-agents/meeting-actions/`](https://github.com/zyvorai/sentra/tree/main/examples/merion-agents/meeting-actions) |
 
 ## Pass bar

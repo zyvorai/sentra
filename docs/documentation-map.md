@@ -1,6 +1,6 @@
 # Documentation map
 
-The full table of Fabric documentation by area. The complete catalog is [index.md](index.md). Back to the [README](https://github.com/zyvorai/sentra/blob/main/README.md).
+The full table of Sentra documentation by area. The complete catalog is [index.md](index.md). Back to the [README](https://github.com/zyvorai/sentra/blob/main/README.md).
 
 ## Documentation
 
@@ -9,7 +9,7 @@ The full table of Fabric documentation by area. The complete catalog is [index.m
 | Quick start (dev) | [QUICKSTART.md](https://github.com/zyvorai/sentra/blob/main/QUICKSTART.md) | Kubernetes | [docs/KUBERNETES.md](KUBERNETES.md) | API reference | [docs/api.md](api.md) |
 | Features | [FEATURES.md](https://github.com/zyvorai/sentra/blob/main/FEATURES.md) | Docker / Podman | [docs/DOCKER.md](DOCKER.md) | Security policy | [SECURITY.md](https://github.com/zyvorai/sentra/blob/main/SECURITY.md) |
 | Architecture | [docs/architecture.md](architecture.md) | FluxVM driver | [docs/guides/vm-drivers/fluxvm.md](guides/vm-drivers/fluxvm.md) | OIDC / SSO | [docs/oidc.md](oidc.md) |
-| Docs index | [docs/README.md](README.md) | Fabric Doctor (preflight) | [docs/FABRIC_DOCTOR.md](FABRIC_DOCTOR.md) · [tools/sentra-doctor](https://github.com/zyvorai/sentra/tree/main/tools/sentra-doctor) | SCIM identity | [docs/scim-identity.md](scim-identity.md) |
+| Docs index | [docs/README.md](README.md) | Sentra Doctor (preflight) | [docs/FABRIC_DOCTOR.md](FABRIC_DOCTOR.md) · [tools/sentra-doctor](https://github.com/zyvorai/sentra/tree/main/tools/sentra-doctor) | SCIM identity | [docs/scim-identity.md](scim-identity.md) |
 | Naming / clone URL | [docs/NAMING.md](NAMING.md) | | | Networking (SDN + modes) | [docs/networking.md](networking.md) |
 | Product positioning | [docs/POSITIONING.md](POSITIONING.md) | | | VM edge dataplane (Network Fabric v4) | [docs/network-fabric-architecture.md](network-fabric-architecture.md) · [operator guide](guides/vm-drivers/fluxvm-dataplane.md) |
 | Product overview + metrics | [docs/PRODUCT_OVERVIEW.md](PRODUCT_OVERVIEW.md) | | | Service Fabric v6 (Maglev VIP LB) | [docs/ebpf-service-fabric.md](ebpf-service-fabric.md) |

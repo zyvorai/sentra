@@ -13,7 +13,7 @@ This cumulative kit delivers the state-plane/HA tranche on top of v4 while delib
    - per-service standby replay cursor;
    - whitelisted conntrack/NAT maps only.
 
-2. **Streaming/delta replication orchestration in Fabric**
+2. **Streaming/delta replication orchestration in Sentra**
    - durable per source/target cursor store;
    - per-target catch-up loops;
    - full-snapshot fallback on a journal gap;
@@ -43,7 +43,7 @@ This cumulative kit delivers the state-plane/HA tranche on top of v4 while delib
    - ServiceFabricConfig carries EDT and OTLP settings required by v4;
    - `fluxvm-network` enables reqwest's JSON feature for OTLP export;
    - FluxVM REST exposes FluxScope flow/OTLP endpoints and v5 delta endpoints;
-   - Fabric driver-core/fabricd carry v4 service performance fields through to `service-lb`.
+   - Sentra driver-core/sentrad carry v4 service performance fields through to `service-lb`.
 
 ## ABI decision
 

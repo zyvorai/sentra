@@ -1,7 +1,7 @@
 # Operating `ContainerGroup` (FluxVM Secure Containers)
 
 A step-by-step walkthrough for standing up `ContainerGroup` end to end: node
-setup on the FluxVM side, registering that host with Fabric, applying a
+setup on the FluxVM side, registering that host with Sentra, applying a
 `ContainerGroup` spec, and verifying it actually landed. See
 [FLUXVM-FABRIC-BOUNDARY.md](FLUXVM-FABRIC-BOUNDARY.md) for how the two
 projects divide ownership of this workload, and the gap-analysis notes in
@@ -34,12 +34,12 @@ On each capable node (see FluxVM `docs/secure-containers.md` /
    `secure_containers_ready` and the nested detail for the Datacenters UI.
 
 There is still no fleet-wide Helm automation for the shim — DaemonSet
-install remains FluxVM's responsibility; Fabric only consumes readiness.
+install remains FluxVM's responsibility; Sentra only consumes readiness.
 
-- A kubeconfig fabric can use to reach that cluster (a `ServiceAccount`
+- A kubeconfig Sentra can use to reach that cluster (a `ServiceAccount`
   token is the usual choice for a long-running daemon).
 
-## 2. Enable `ContainerGroup` support in fabric
+## 2. Enable `ContainerGroup` support in Sentra
 
 Off by default. In `sentrad.toml`:
 
@@ -57,26 +57,26 @@ ContainerGroup with a `tenant` gets its own `{namespace}-{tenant}`
 namespace, auto-created on first `apply`; an untenanted group always lands
 in the shared `namespace`.
 
-## 3. Register the host with fabric
+## 3. Register the host with Sentra
 
-Fabric places `ContainerGroup` Pods the same way it places VMs —
+Sentra places `ContainerGroup` Pods the same way it places VMs —
 `predictive_drs::DrsManager` scoring `datacenter::HostInfo` entries — filtered
 to hosts that have reported `secure_containers_ready`. A host has to exist in
-fabric's datacenter/cluster/host inventory before it can be picked.
+Sentra's datacenter/cluster/host inventory before it can be picked.
 
 ```bash
 # 1. A datacenter
-curl -s -X POST "$FABRIC_URL/api/datacenters" \
+curl -s -X POST "$SENTRA_URL/api/datacenters" \
   -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d '{"name": "dc1"}'
 
 # 2. A cluster in it
-curl -s -X POST "$FABRIC_URL/api/clusters" \
+curl -s -X POST "$SENTRA_URL/api/clusters" \
   -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d '{"name": "cluster1", "datacenter_id": "<dc-id-from-step-1>"}'
 
 # 3. The host itself, already flagged Secure-Containers-capable
-curl -s -X POST "$FABRIC_URL/api/hosts" \
+curl -s -X POST "$SENTRA_URL/api/hosts" \
   -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d '{
     "hostname": "node-1",
@@ -93,7 +93,7 @@ A host that registered with `secure_containers_ready: false` (or omitted
 it) can flip it later via its regular heartbeat:
 
 ```bash
-curl -s -X POST "$FABRIC_URL/api/hosts/<host-id>/heartbeat" \
+curl -s -X POST "$SENTRA_URL/api/hosts/<host-id>/heartbeat" \
   -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d '{
     "cpu_usage_pct": 12.5,
@@ -104,14 +104,14 @@ curl -s -X POST "$FABRIC_URL/api/hosts/<host-id>/heartbeat" \
   }'
 ```
 
-Hosts that go quiet for too long are marked `NotResponding` by fabric's own
+Hosts that go quiet for too long are marked `NotResponding` by Sentra's own
 stale-host detector and drop out of placement automatically — no manual
 deregistration needed for a host that's just temporarily down.
 
 ## 4. Apply a `ContainerGroup`
 
 ```bash
-curl -s -X POST "$FABRIC_URL/api/container-groups/apply" \
+curl -s -X POST "$SENTRA_URL/api/container-groups/apply" \
   -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d '{
     "name": "web",
@@ -165,7 +165,7 @@ looks like this (every field beyond `name`/`containers` is optional):
 ```
 
 If the caller's JWT carries a `tenant` claim, it must match `tenant` here (or
-the field can be left unset and fabric stamps it in automatically) — see
+the field can be left unset and Sentra stamps it in automatically) — see
 `tenant_scope::apply_create_tenant`. A quota scoped to that tenant
 (`POST /api/quotas` with `"tenant": "acme"`, admin-only) is enforced before
 any Pod gets created; see [quotas below](#quotas-and-billing).
@@ -185,7 +185,7 @@ Or directly against Kubernetes, in whichever namespace step 2 resolved to
 kubectl get pods -n default -l fabric.zyvor.dev/container-group=web
 ```
 
-Each Pod's `spec.nodeName` is pinned to the host fabric placed it on; Pod
+Each Pod's `spec.nodeName` is pinned to the host Sentra placed it on; Pod
 creation itself goes straight to the Kubernetes API (`k8s-pod-client`),
 never to FluxVM directly — FluxVM's shim and guest-agent only get invoked by
 `kubelet`/`containerd` on that node via the normal CRI path once the Pod
@@ -207,7 +207,7 @@ Optional but recommended for a shared/multi-tenant cluster. Create an
 admin-only quota scoped to a tenant:
 
 ```bash
-curl -s -X POST "$FABRIC_URL/api/quotas" \
+curl -s -X POST "$SENTRA_URL/api/quotas" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'content-type: application/json' \
   -d '{
     "name": "acme-quota",
@@ -248,11 +248,11 @@ running Pod.
   cross-referencing (placement only understands `node_hint` today).
 - Nested readiness is probed by host-agent from FluxVM `/readyz` and shown
   on the Datacenters host table; fleet-wide shim install automation still
-  lives in FluxVM, not Fabric charts.
+  lives in FluxVM, not Sentra charts.
 - Live Pod phase/node is exposed at `GET /api/container-groups/{name}/status`
   and in the Container Groups UI; Kubernetes Event objects are not mirrored
-  yet (Fabric audit events cover apply/delete).
-- A CRD-native path for backup/quota management — those stay Fabric REST/CLI
+  yet (Sentra audit events cover apply/delete).
+- A CRD-native path for backup/quota management — those stay Sentra REST/CLI
   operations, not part of the `ContainerGroup` custom resource the operator
   reconciles (see the Helm chart under `operator/charts/`).
 - Replacing the FluxVM Secure Containers shim or guest image pipeline.

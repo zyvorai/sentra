@@ -131,7 +131,7 @@ sentractl create my-first-vm \
 ```
 
 Optional `--tenant` is stored as `labels.tenant` and passed to FluxVM.
-When FluxVM has bearer auth enabled, set `driver.fluxvm_token` in Fabric config.
+When FluxVM has bearer auth enabled, set `driver.fluxvm_token` in Sentra config.
 
 ---
 
@@ -258,7 +258,7 @@ Returns `204 No Content` on success.
 - [Configuration Reference](03-Configuration.md) -- customize Sentra settings (`listen`, `public_url`)
 - [Web UI Guide](04-Web-UI.md) -- explore the full web dashboard
 - [API Reference](../api.md) -- learn the 780+ API endpoints
-- [Tutorial 08: OpenStack clients](../tutorials/08-openstack-clients.md) -- point `openstack` CLI at Fabric
+- [Tutorial 08: OpenStack clients](../tutorials/08-openstack-clients.md) -- point `openstack` CLI at Sentra
 - [OpenStack Compatibility](../openstack-compat.md) -- optional façade reference
 - [Networking Guide](../networking.md) -- configure VM networking
 - [Storage Guide](../storage.md) -- set up storage backends

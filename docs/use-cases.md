@@ -7,8 +7,8 @@ Pick the row that sounds like your problem. Each links to the page that gets you
 | Give an AI agent a computer without giving it your network | **Merion**: a sealed FluxVM microVM per run, egress rules the host sets, approvals only a person can give | [Merion](https://github.com/zyvorai/sentra/blob/main/docs/merion/README.md) |
 | Let an agent try a change and have a person approve it | **Merion speculate**: the command runs in an isolated copy of the cell; its file changes wait behind an approval | [Merion](https://github.com/zyvorai/sentra/blob/main/docs/merion/README.md), `merionctl speculate`; a bounded class can skip the click with an operator-set policy (`merionctl changeset-policy`, off by default) |
 | Merion an API key out of the agent's reach | **Merion credentials**: secrets from a file or Vault, injected by the host; optionally handed to FluxVM's broker as a grant | [Merion credentials](https://github.com/zyvorai/sentra/blob/main/docs/merion/README.md) |
-| Run a private cloud on Linux servers you own | **Fabric**: VMs, networking, storage and security from one daemon | [Quickstart](https://github.com/zyvorai/sentra/blob/main/README.md#quickstart) |
-| Manage VMs from Kubernetes | The Fabric operator and its `VirtualMachine` CRDs | [Kubernetes](KUBERNETES.md) |
+| Run a private cloud on Linux servers you own | **Sentra**: VMs, networking, storage and security from one daemon | [Quickstart](https://github.com/zyvorai/sentra/blob/main/README.md#quickstart) |
+| Manage VMs from Kubernetes | The Sentra operator and its `VirtualMachine` CRDs | [Kubernetes](KUBERNETES.md) |
 | Drive the same cloud from Terraform or the CLI | The same REST API behind `sentractl`, the console, the operator and Terraform | [API](api.md) |
 | Serve models next to your VMs | OpenAI-compatible inference on the same daemon (single-cluster Beta) | [AI Workloads](ai-workloads.md) |
 | Run agents on Macs | **Solvor**, the native Mac client for Merion | [Solvor](https://github.com/zyvorai/sentra/tree/main/integrations/macos-merion) |
@@ -16,7 +16,7 @@ Pick the row that sounds like your problem. Each links to the page that gets you
 
 ## What each piece rests on
 
-- **Fabric decides what should exist. FluxVM makes it exist.** Fabric talks to FluxVM over REST only, so every feature here is a documented FluxVM route. [FLUXVM-FABRIC-BOUNDARY.md](FLUXVM-FABRIC-BOUNDARY.md) lists which routes are used and which were exercised on a real FluxVM and which only against fakes.
+- **Sentra decides what should exist. FluxVM makes it exist.** Sentra talks to FluxVM over REST only, so every feature here is a documented FluxVM route. [FLUXVM-FABRIC-BOUNDARY.md](FLUXVM-FABRIC-BOUNDARY.md) lists which routes are used and which were exercised on a real FluxVM and which only against fakes.
 - **Merion is the agent workstation.** It adds signed policy, approvals and an audit journal on top of a FluxVM cell. The recorded demo ([how it is made](assets/demos/README.md)) is a real Merion run against a FluxVM stub, labelled as such.
 
 ## Credentials the agent never holds

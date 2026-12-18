@@ -52,7 +52,7 @@ Twelve crates provide a full-featured software-defined networking stack.
 | `networking`     | `backend/networking`         | Base networking utilities. Bridge, VLAN, TAP, bond, and VXLAN setup via direct netlink (`rtnetlink`) calls -- no config-file/reload step, no systemd-networkd dependency. |
 | `network-policy` | `backend/network-policy`     | L3/L4 network access control. Policy engine for identity-based traffic rules. Integrates with nftables for enforcement. |
 | `service-mesh`   | `backend/service-mesh`       | Service discovery and load balancing. Service registration, backend health checking, traffic routing. |
-| `service-lb`     | `backend/service-lb`         | Fabric-side orchestration for FluxVM Service Fabric v6+ -- service intent, node selection, rollout/rollback, multi-site `site_id`/`route_domain` fencing. Never touches bpffs/tc/bpftool directly; FluxVM owns every TC/XDP program and BPF map. |
+| `service-lb`     | `backend/service-lb`         | Sentra-side orchestration for FluxVM Service Fabric v6+ -- service intent, node selection, rollout/rollback, multi-site `site_id`/`route_domain` fencing. Never touches bpffs/tc/bpftool directly; FluxVM owns every TC/XDP program and BPF map. |
 | `traffic-shaping`| `backend/traffic-shaping`    | Quality of Service (QoS) management. Bandwidth limits, priority queuing via Linux `tc` (traffic control). |
 | `dns-policy`     | `backend/dns-policy`         | DNS zone and record management. Per-VM DNS policies, zone delegation, integration with systemd-resolved. |
 | `vm-firewall`    | `backend/vm-firewall`        | Per-VM firewall management. Firewall profiles and zones. Rules enforcement via nftables. |

@@ -23,7 +23,7 @@ sentractl ai profile add demo-24g --runtime vllm --gpu 1 --vram 24 --cpu 8 --mem
 sentractl ai deploy demo-qwen --profile demo-24g --replicas 1
 sentractl ai endpoint expose demo-qwen --openai-compatible
 sentractl ai key create demo-key --endpoint demo-qwen-openai
-# → POST $FABRIC_URL/api/ai/openai/demo-qwen-openai/v1/chat/completions
+# → POST $SENTRA_URL/api/ai/openai/demo-qwen-openai/v1/chat/completions
 ```
 
 **Guides:** [Tutorial 15 — how to use](tutorials/15-ai-workloads.md) · [Full reference](ai-workloads.md) · [Website tutorial](https://zyvor.dev/docs/sentra-manual/ai-workloads) · Lab smoke: `./scripts/smoke-ai-janus-lab.sh`

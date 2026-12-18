@@ -1,10 +1,10 @@
 # Deploy
 
-Four first-class ways to run Fabric: bare metal, Docker/Podman, Kubernetes and the operator. Back to the [README](https://github.com/zyvorai/sentra/blob/main/README.md).
+Four first-class ways to run Sentra: bare metal, Docker/Podman, Kubernetes and the operator. Back to the [README](https://github.com/zyvorai/sentra/blob/main/README.md).
 
 ## Deploy
 
-Four first-class ways to run Fabric. Pick one:
+Four first-class ways to run Sentra. Pick one:
 
 ```text
 ┌─────────────────┬──────────────────┬──────────────────┬─────────────────┐
@@ -12,23 +12,23 @@ Four first-class ways to run Fabric. Pick one:
 │  systemd/binary │  compose         │  DaemonSets      │  CRDs → API     │
 ├─────────────────┼──────────────────┼──────────────────┼─────────────────┤
 │  Production     │  Local eval      │  Lab k3s /       │  GitOps VMs     │
-│  hosts          │                  │  in-cluster CP   │  against fabricd│
+│  hosts          │                  │  in-cluster CP   │  against sentrad│
 └─────────────────┴──────────────────┴──────────────────┴─────────────────┘
 ```
 
 ### Bare metal (systemd) — easiest path
 
-Ship **FluxVM + Fabric** in one command (from the Fabric repo, with sibling `../fluxvm`):
+Ship **FluxVM + Sentra** in one command (from the Sentra repo, with sibling `../fluxvm`):
 
 ```bash
 ./scripts/ship sus@HOST              # lab quick redeploy + readiness
 ./scripts/ship sus@HOST --full       # first install (deps + firewall)
-FABRIC_ADMIN_PASSWORD='…' ./scripts/ship sus@HOST --prod
+SENTRA_ADMIN_PASSWORD='…' ./scripts/ship sus@HOST --prod
 ```
 
-Same from FluxVM: `./scripts/ship sus@HOST` (execs sibling Fabric `scripts/ship`).
+Same from FluxVM: `./scripts/ship sus@HOST` (execs sibling Sentra `scripts/ship`).
 
-Advanced (Fabric only):
+Advanced (Sentra only):
 
 ```bash
 ./scripts/deploy remote sus@HOST
@@ -36,7 +36,7 @@ Advanced (Fabric only):
 ./scripts/deploy check sus@HOST
 ```
 
-Installs `sentrad` + web UI, opens `0.0.0.0:9095` (HTTPS, self-signed by default). Admin password is generated on deploy unless you set `FABRIC_ADMIN_PASSWORD` / `SENTRAD_ADMIN_PASSWORD`, or `FABRIC_LAB_DEFAULTS=1` for convenient lab default `Admin@321`. Retrieve: `sudo cat /var/lib/sentrad/.admin_password`. Reseed with `FORCE_ADMIN_RESET=1 ./scripts/deploy remote USER@HOST --quick`.
+Installs `sentrad` + web UI, opens `0.0.0.0:9095` (HTTPS, self-signed by default). Admin password is generated on deploy unless you set `SENTRA_ADMIN_PASSWORD` / `SENTRAD_ADMIN_PASSWORD`, or `SENTRA_LAB_DEFAULTS=1` for convenient lab default `Admin@321`. Retrieve: `sudo cat /var/lib/sentrad/.admin_password`. Reseed with `FORCE_ADMIN_RESET=1 ./scripts/deploy remote USER@HOST --quick`.
 
 ### Docker / Podman
 
@@ -50,7 +50,7 @@ See [docs/DOCKER.md](DOCKER.md) for host prerequisites (`nbd`, KVM, rootful engi
 
 ### Run on Kubernetes
 
-Fabric on Kubernetes uses the same **lab packaging pattern as Ragnarok** (manifests, Helm, remote `k3s ctr import`), but workloads are **privileged `hostNetwork` DaemonSets** — required for nftables, KVM, and FluxVM on `127.0.0.1:7788` (same model as compose).
+Sentra on Kubernetes uses the same **lab packaging pattern as Ragnarok** (manifests, Helm, remote `k3s ctr import`), but workloads are **privileged `hostNetwork` DaemonSets** — required for nftables, KVM, and FluxVM on `127.0.0.1:7788` (same model as compose).
 
 > Full guide: **[docs/KUBERNETES.md](KUBERNETES.md)**
 
@@ -71,7 +71,7 @@ Fabric on Kubernetes uses the same **lab packaging pattern as Ragnarok** (manife
 | UI + API (hostNetwork) | **9095** |
 | FluxVM | **7788** (node-local) |
 
-Open `http://HOST:30095/` after deploy. **Login:** `admin` + password from Secret `sentra-secrets` (generated unless `FABRIC_ADMIN_PASSWORD` or `FABRIC_LAB_DEFAULTS=1`). Retrieve: `kubectl -n sentra get secret sentra-secrets -o jsonpath='{.data.admin-password}' | base64 -d; echo`.
+Open `http://HOST:30095/` after deploy. **Login:** `admin` + password from Secret `sentra-secrets` (generated unless `SENTRA_ADMIN_PASSWORD` or `SENTRA_LAB_DEFAULTS=1`). Retrieve: `kubectl -n sentra get secret sentra-secrets -o jsonpath='{.data.admin-password}' | base64 -d; echo`.
 
 **Local kubectl / Helm:**
 
@@ -91,8 +91,8 @@ helm upgrade --install sentra ./charts/sentra \
 
 | Piece | What it does |
 |-------|----------------|
-| **`charts/sentra`** / `k8s/base/` | Runs **fabricd + FluxVM** in the cluster |
-| **`operator/charts/sentra-operator`** | Watches `VirtualMachine` CRs and calls an **already-running** fabricd API |
+| **`charts/sentra`** / `k8s/base/` | Runs **sentrad + FluxVM** in the cluster |
+| **`operator/charts/sentra-operator`** | Watches `VirtualMachine` CRs and calls an **already-running** sentrad API |
 
 Point the operator at NodePort or the node IP (`SENTRAD_URL=http://NODE_IP:30095`). Do not expect ClusterIP DNS to replace `hostNetwork` across nodes.
 

@@ -1,4 +1,4 @@
-# merionctl (Fabric)
+# merionctl (Sentra)
 
 Binary: [`scripts/merionctl`](https://github.com/zyvorai/sentra/blob/main/scripts/merionctl)
 
@@ -65,5 +65,5 @@ Lab live gate (stub + FluxVM proof):
 ./scripts/merion-live-lab.sh
 ```
 
-Lives in **Fabric**, not FluxVM, not a third repo. FluxVM remains the VMM
+Lives in **Sentra**, not FluxVM, not a third repo. FluxVM remains the VMM
 (`security_profile`, Firecracker/QEMU cell). See [PRODUCTION.md](../PRODUCTION.md).

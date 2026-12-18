@@ -6,7 +6,7 @@ same no-code pack as before, so it takes a few minutes.
 
 **Level:** Beginner  
 **Time:** 10 minutes  
-**Needs:** A Fabric + Merion runtime with FluxVM (`./scripts/deploy keep user@host` sets one up),
+**Needs:** A Sentra + Merion runtime with FluxVM (`./scripts/deploy keep user@host` sets one up),
 Node 20+ for the CLI, `cd sdk/agent-runtime && npm ci` once.
 
 > **Honesty.** The digest is **extractive** and rule-based: it picks out lines that mention your keywords

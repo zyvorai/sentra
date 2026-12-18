@@ -1,6 +1,6 @@
 # The VM driver: FluxVM
 
-Sentra's VM lifecycle runs through `driver-core::VmDriver`, implemented against [FluxVM](https://github.com/zyvorai/fluxvm) — a standalone disposable-VM control plane with no systemd dependency, spoken to over its REST API and its vsock guest agent. FluxVM itself can run guests on **QEMU/KVM, Cloud Hypervisor, Firecracker, or the in-tree FluxVM hypervisor** (`backend: "flux-vm"`, agent-sandbox track). Fabric talks to whichever backends FluxVM has configured; there is no separate Fabric-side VMM picker.
+Sentra's VM lifecycle runs through `driver-core::VmDriver`, implemented against [FluxVM](https://github.com/zyvorai/fluxvm) — a standalone disposable-VM control plane with no systemd dependency, spoken to over its REST API and its vsock guest agent. FluxVM itself can run guests on **QEMU/KVM, Cloud Hypervisor, Firecracker, or the in-tree FluxVM hypervisor** (`backend: "flux-vm"`, agent-sandbox track). Sentra talks to whichever backends FluxVM has configured; there is no separate Sentra-side VMM picker.
 
 This page covers what's wired up today, what isn't yet, and how to configure it.
 
@@ -19,7 +19,7 @@ fluxvm_url = "http://127.0.0.1:7788"   # FluxVM's REST API base URL
 See [FluxVM's own README](https://github.com/zyvorai/fluxvm#readme) for running `fluxvm serve` itself.
 
 For Network Fabric (TC/eBPF VM-edge dataplane — groups, CNP,
-health/ipcache), Fabric ships [`configs/fluxvm-dataplane.toml`](https://github.com/zyvorai/sentra/blob/main/configs/fluxvm-dataplane.toml)
+health/ipcache), Sentra ships [`configs/fluxvm-dataplane.toml`](https://github.com/zyvorai/sentra/blob/main/configs/fluxvm-dataplane.toml)
 and mounts it as `/etc/fluxvm.toml` in compose/k8s. A current attach reports
 **schema 11**. `mode = "ebpf"` is required for the bridge-less direct datapath,
 which also needs `fluxvm_direct.bpf.o` next to `fluxvm_tc.bpf.o`. Service Fabric
@@ -36,7 +36,7 @@ required = true   # fail-closed when a host-visible VM edge exists
 Operator UX: [fluxvm-dataplane.md](fluxvm-dataplane.md) · tutorials
 [09-edge-dataplane.md](../../tutorials/09-edge-dataplane.md).
 
-Production alignment with FluxVM: Fabric `GET /readyz`, create `tenant` /
+Production alignment with FluxVM: Sentra `GET /readyz`, create `tenant` /
 `labels.tenant`, `GET /api/vms?tenant=`, `sentractl create --tenant`, and JWT
 `tenant` claim enforcement (create mismatch → 403; get/mutate other tenant → 404).
 When FluxVM enables `[[auth.tokens]]`, set `driver.fluxvm_token`. Optional
@@ -50,7 +50,7 @@ The FluxVM image must include both BPF objects (`fluxvm_tc.bpf.o` and
 
 ## Wired vs missing (FluxVM 0.4.x catch-up)
 
-| Area | Fabric status |
+| Area | Sentra status |
 | --- | --- |
 | VM lifecycle, agent shell/console/files, resources, freeze/thaw | Wired |
 | Guest **pause/resume** (`/api/vms/{name}/pause\|resume`) | Wired → FluxVM pause/resume |
@@ -68,7 +68,7 @@ The FluxVM image must include both BPF objects (`fluxvm_tc.bpf.o` and
 | Pod-ingress hooks on `DataplaneStatus` | Wired (`pod_ingress_required` / `pod_ingress_attached`) |
 | Per-direction Pod-policy counters on REST | Wired (`DataplaneStats.pod_policy` via `ppstat`/`prhit`) |
 | Agent-sandbox product UI | Wired via **agent-runtime** (`/api/agents`, `/api/sessions` + web Agents/Sessions). FLUXKVM1 snapshot engine stays FluxVM lab-only |
-| `fluxvm-kube` MicroVM CRDs / `fluxvm-agent` fleet | FluxVM co-deploy only — not absorbed into Fabric charts (see boundary doc) |
+| `fluxvm-kube` MicroVM CRDs / `fluxvm-agent` fleet | FluxVM co-deploy only — not absorbed into Sentra charts (see boundary doc) |
 
 ## What's wired today
 
@@ -80,12 +80,12 @@ Bridged VMs are created with `NetworkSpec::Tap { netns: true }` (per-VM network 
 {"network":{"mode":"tap","mac":"02:00:00:00:0a:0a","direct":{"outer":"enp1s0","mode":"l2-uplink","guest_ips":["192.168.1.50"]}}}
 ```
 
-On Fabric that is `direct_uplink` plus optional `direct_guest_ips` on create (`sentractl create --direct-uplink enp1s0 --direct-guest-ip 192.168.1.50`). The spec is stored on the VM and sent on first start. A later change is `PUT /api/vms/{name}/direct-uplink` (`sentractl direct-uplink`), which drops the FluxVM record so the next start creates the new tap. NIC hotplug of a direct uplink is `POST /v1/vms/{id}/hotplug/nic`; a bridged hotplug stays on QMP. A hotplug onto a VM that is not already bridged or NAT is stored on the VM so a restart keeps it.
+On Sentra that is `direct_uplink` plus optional `direct_guest_ips` on create (`sentractl create --direct-uplink enp1s0 --direct-guest-ip 192.168.1.50`). The spec is stored on the VM and sent on first start. A later change is `PUT /api/vms/{name}/direct-uplink` (`sentractl direct-uplink`), which drops the FluxVM record so the next start creates the new tap. NIC hotplug of a direct uplink is `POST /v1/vms/{id}/hotplug/nic`; a bridged hotplug stays on QMP. A hotplug onto a VM that is not already bridged or NAT is stored on the VM so a restart keeps it.
 
 | Capability | `driver-core` trait | FluxVM endpoint(s) |
 | --- | --- | --- |
 | Create, list, get, resolve by name | `VMDriver` | `POST`/`GET /v1/vms`, `GET /v1/vms?name=`, `GET /v1/vms?tenant=` |
-| Readiness | — | Fabric `GET /readyz` proxies FluxVM `GET /readyz` + local store |
+| Readiness | — | Sentra `GET /readyz` proxies FluxVM `GET /readyz` + local store |
 | Start, stop, pause, resume, delete | `VMDriver` | `/v1/vms/{id}/{start,stop,pause,resume}`, `DELETE /v1/vms/{id}` |
 | Hotplug (CPU/memory/disk) | — | Generic — resolves `VMDriver::get_control_socket` and speaks QMP directly |
 | Hotplug NIC (bridge) | — | QMP `netdev_add` + `device_add` |
@@ -102,15 +102,15 @@ On Fabric that is `direct_uplink` plus optional `direct_guest_ips` on create (`s
 | Bind-mount replacement (virtiofs) | `VMStartOptions.bind_mounts` (create-time only) | `CreateVmRequest.shared_folders` — one `virtiofsd` per share, auto-mounted in-guest via a generated cloud-init `/etc/fstab` entry |
 | Image catalog CRUD, incl. read-only flag + orphaned-download cleanup | `ImageDriver` | `/v1/images/catalog` add/remove/rename/clone/export/read-only/clean |
 | Pluggable storage + QGA enable | create path | `CreateVmRequest.storage` / `qga` / jailer fields on `VmRecord` |
-| Native migration receivers | — | `/v1/migration/receivers` (+ activate); Fabric `…/migration/native/prepare-receiver` |
+| Native migration receivers | — | `/v1/migration/receivers` (+ activate); Sentra `…/migration/native/prepare-receiver` |
 | Network migration state | — | `/v1/vms/{id}/network/migration/{state,quiesce,export,restore,resume}` |
-| QGA | — | `/v1/vms/{id}/qga/{ping,exec,firewall/*}` via Fabric `/api/vms/{name}/qga/*` |
-| **Network Fabric (VM edge dataplane, schema 11 on a current attach)** | `VmDataplaneDriver` | `/v1/vms/{id}/network/{policy,status,stats,flows,effective,drop-reasons,pod-policy}` + `/v1/network/{groups,cnp,identities,observe,health,ipcache,refresh-dns}` — proxied as Fabric `/api/vms/{name}/dataplane/*` and `/api/dataplane/*`. Status shows the schema FluxVM returns; Service Fabric is not attached to direct taps |
+| QGA | — | `/v1/vms/{id}/qga/{ping,exec,firewall/*}` via Sentra `/api/vms/{name}/qga/*` |
+| **Network Fabric (VM edge dataplane, schema 11 on a current attach)** | `VmDataplaneDriver` | `/v1/vms/{id}/network/{policy,status,stats,flows,effective,drop-reasons,pod-policy}` + `/v1/network/{groups,cnp,identities,observe,health,ipcache,refresh-dns}` — proxied as Sentra `/api/vms/{name}/dataplane/*` and `/api/dataplane/*`. Status shows the schema FluxVM returns; Service Fabric is not attached to direct taps |
 | **Service Fabric v6 (BPF schema 4 — Maglev VIP LB)** | `service-lb` + FluxVM services API | `/v1/network/services…` — proxied as `/api/dataplane/services…` (status/health/ads/GC/flows/delta/policy); see [ebpf-service-fabric.md](../../ebpf-service-fabric.md) |
 
 ### Sentra API and CLI for the dataplane
 
-| Fabric | FluxVM |
+| Sentra | FluxVM |
 | --- | --- |
 | `GET /api/vms/{name}/dataplane/status` | `…/network/status` |
 | `GET/POST /api/vms/{name}/dataplane/policy` | `…/network/policy` |
@@ -145,7 +145,7 @@ sentractl dataplane cnp list
 sentractl dataplane observe
 ```
 
-**Do not confuse** this with Fabric's `/api/network-policies` (label→nftables SDN on the host). The VM-detail tab is labeled **Dataplane**; cluster UI is **Edge Dataplane** (`/app/edge-dataplane`).
+**Do not confuse** this with Sentra's `/api/network-policies` (label→nftables SDN on the host). The VM-detail tab is labeled **Dataplane**; cluster UI is **Edge Dataplane** (`/app/edge-dataplane`).
 
 Operator UX detail: [fluxvm-dataplane.md](fluxvm-dataplane.md) ·
 [Tutorial 09](../../tutorials/09-edge-dataplane.md).
@@ -155,11 +155,11 @@ Log streaming's one fidelity reduction: raw serial console output has no journal
 
 `fluxvm-client`'s wire types are a **hand-synced mirror** of `fluxvm-core::model` — integration is out-of-process (REST, not a Cargo dependency on FluxVM's own crates), a deliberate trade for not coupling this repo's build to FluxVM's crate versions.
 
-Still deferred / out of scope for Fabric:
+Still deferred / out of scope for Sentra:
 
-- **Agent-sandbox / FLUXKVM1 product surface in fabricd** — FluxVM's `/v1/sandboxes`, in-tree KVM memory snapshots, AutoPause, L7 egress, and `/console` ops UI stay on FluxVM / [`agent-runtime`](https://github.com/zyvorai/sentra/tree/main/agent-runtime). Fabric Snapshot Manager remains QMP Disk/Full for classic VMs.
+- **Agent-sandbox / FLUXKVM1 product surface in sentrad** — FluxVM's `/v1/sandboxes`, in-tree KVM memory snapshots, AutoPause, L7 egress, and `/console` ops UI stay on FluxVM / [`agent-runtime`](https://github.com/zyvorai/sentra/tree/main/agent-runtime). Sentra Snapshot Manager remains QMP Disk/Full for classic VMs.
 - **Native live migration GA marketing** — receivers are wired; GA still requires a green e2e KVM-host test (see [FLUXVM-FABRIC-BOUNDARY.md](../../FLUXVM-FABRIC-BOUNDARY.md)).
-- **Policy Observer `:9091`** — optional Prometheus scrape (see below); not a Fabric product UI.
+- **Policy Observer `:9091`** — optional Prometheus scrape (see below); not a Sentra product UI.
 - **Not applicable to this driver** — FluxVM's `fluxvm-kube` Kubernetes `DisposableVm` CRD/operator, and its `fluxvm-agent` distributed fleet registry.
 
 ### Policy Observer scrape (optional)

@@ -1,6 +1,6 @@
 # Infrastructure Time Machine — Sentra API foundation
 
-Machina's Time Machine consumes these **Sentra** (`sentrad`) APIs. Fabric remains the source of truth; Machina records and correlates exports.
+Machina's Time Machine consumes these **Sentra** (`sentrad`) APIs. Sentra remains the source of truth; Machina records and correlates exports.
 
 ## Config snapshot
 
@@ -14,11 +14,11 @@ Returns a versioned JSON bundle:
 - `recent_events_count` — events currently retained on disk
 - `exported_at` — RFC3339 timestamp
 
-Use for periodic dumps before incidents. Fabric itself can now store and diff snapshots, see below.
+Use for periodic dumps before incidents. Sentra itself can now store and diff snapshots, see below.
 
 ## Snapshot history and diff
 
-Fabric can keep a short history of config snapshots and diff any two of them (or one against the live configuration). This only stores a record; it never changes VMs, networks or storage.
+Sentra can keep a short history of config snapshots and diff any two of them (or one against the live configuration). This only stores a record; it never changes VMs, networks or storage.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
@@ -54,7 +54,7 @@ Events are pruned in the background when new events are recorded. SSE stream (`/
 
 ## Machina integration (planned)
 
-1. Poll `/api/config/snapshot` on an interval per cluster (Fabric's own history is the 50 most recent snapshots; there is no scheduled capture yet)
+1. Poll `/api/config/snapshot` on an interval per cluster (Sentra's own history is the 50 most recent snapshots; there is no scheduled capture yet)
 2. Persist snapshots locally with cluster ID + timestamp
 3. On incident, copilot correlates snapshot diffs (`/api/config/diff`) with `/api/events` and audit logs
 

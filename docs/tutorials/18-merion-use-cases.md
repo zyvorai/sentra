@@ -7,7 +7,7 @@ no browser, and must finish with **0 CONNECT**.
 
 **Level:** Beginner  
 **Time:** 20 minutes  
-**Repos:** Fabric agent-runtime, FluxVM with template `node22-agent` (+ `pdftotext` for the
+**Repos:** Sentra agent-runtime, FluxVM with template `node22-agent` (+ `pdftotext` for the
 PDF demos), `curl`, optional Sentra console JWT.
 
 > **Honesty.** The summaries are **extractive**: no model is called and nothing found in

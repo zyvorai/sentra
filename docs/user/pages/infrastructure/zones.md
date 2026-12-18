@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Zones — availability / placement domains for the fabric: named zones (region, status, host count) plus **spot instances** (max price, priority, eviction policy) that can be requested, evicted, or deleted against those zones.
+Zones — availability / placement domains for Sentra: named zones (region, status, host count) plus **spot instances** (max price, priority, eviction policy) that can be requested, evicted, or deleted against those zones.
 
 In the UI this page is titled **Availability Zones**.
 

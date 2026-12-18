@@ -16,7 +16,7 @@ Cross-reference: [Documentation index](README.md) · [Main README](https://githu
 
 ### Story 1 — Create VM via CLI
 
-**As Alex** (Private Cloud Admin), I want full Fabric VM lifecycle from sentractl, **so that** I deliver reliable outcomes.
+**As Alex** (Private Cloud Admin), I want full Sentra VM lifecycle from sentractl, **so that** I deliver reliable outcomes.
 
 | Criterion | Notes |
 |-----------|-------|

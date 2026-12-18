@@ -2,22 +2,22 @@
 
 **Time:** ~15 min · **Level:** Beginner
 
-Confirm Fabric can reach FluxVM Network Fabric **schema v4**, inspect health,
+Confirm Sentra can reach FluxVM Network Fabric **schema v4**, inspect health,
 and read status on a bridged VM.
 
 ## 0. Platform readiness
 
 ```bash
-curl -sk "$FABRIC_HOST/readyz" | jq '{ok, store, fluxvm_ok: .fluxvm.ok}'
+curl -sk "$SENTRA_HOST/readyz" | jq '{ok, store, fluxvm_ok: .fluxvm.ok}'
 ```
 
-Expect `"ok": true`. This is unauthenticated and checks the Fabric store plus
+Expect `"ok": true`. This is unauthenticated and checks the Sentra store plus
 FluxVM `GET /readyz`.
 
 ## 1. Capability card
 
 ```bash
-curl -sk "$FABRIC_HOST/api/capabilities" "${AUTH[@]}" | jq '.vm_dataplane'
+curl -sk "$SENTRA_HOST/api/capabilities" "${AUTH[@]}" | jq '.vm_dataplane'
 ```
 
 Expect something like:
@@ -38,7 +38,7 @@ Expect something like:
 ## 2. Cluster health
 
 ```bash
-curl -sk "$FABRIC_HOST/api/dataplane/health" "${AUTH[@]}" | jq .
+curl -sk "$SENTRA_HOST/api/dataplane/health" "${AUTH[@]}" | jq .
 # or: sentractl dataplane health -o json
 ```
 
@@ -55,7 +55,7 @@ Important fields:
 ## 3. Pick a bridged VM
 
 ```bash
-VM=$(curl -sk "$FABRIC_HOST/api/vms" "${AUTH[@]}" | jq -r '
+VM=$(curl -sk "$SENTRA_HOST/api/vms" "${AUTH[@]}" | jq -r '
   (if type=="array" then . else (.items // .vms // []) end)
   | map(select(.state=="running" or .status=="Running"))
   | .[0].name // empty')
@@ -66,20 +66,20 @@ Create one with tap/netns if needed (name/image vary by lab):
 
 ```bash
 # Example — adjust image path for your host
-curl -sk -X POST "$FABRIC_HOST/api/vms" "${AUTH[@]}" -d '{
+curl -sk -X POST "$SENTRA_HOST/api/vms" "${AUTH[@]}" -d '{
   "name": "edge-lab-01",
   "cpus": 1,
   "memory_mb": 512,
   "network_tap": true
 }' | jq .
-curl -sk -X POST "$FABRIC_HOST/api/vms/edge-lab-01/start" "${AUTH[@]}" | jq .
+curl -sk -X POST "$SENTRA_HOST/api/vms/edge-lab-01/start" "${AUTH[@]}" | jq .
 VM=edge-lab-01
 ```
 
 ## 4. Per-VM status
 
 ```bash
-curl -sk "$FABRIC_HOST/api/vms/$VM/dataplane/status" "${AUTH[@]}" | jq '{
+curl -sk "$SENTRA_HOST/api/vms/$VM/dataplane/status" "${AUTH[@]}" | jq '{
   mode, attached, schema_version, schema_compatible,
   policy_synced, interface, identity, pin_dir
 }'
@@ -100,8 +100,8 @@ filters may remain — restart the VM or clear `tc filter` / pins under
 ## 5. Stats and flows smoke
 
 ```bash
-curl -sk "$FABRIC_HOST/api/vms/$VM/dataplane/stats" "${AUTH[@]}" | jq .
-curl -sk "$FABRIC_HOST/api/vms/$VM/dataplane/flows?limit=10" "${AUTH[@]}" | jq .
+curl -sk "$SENTRA_HOST/api/vms/$VM/dataplane/stats" "${AUTH[@]}" | jq .
+curl -sk "$SENTRA_HOST/api/vms/$VM/dataplane/flows?limit=10" "${AUTH[@]}" | jq .
 ```
 
 ## Next

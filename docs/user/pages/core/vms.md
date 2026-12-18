@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Virtual Machines — the fleet view of every VM in the fabric, and the starting point for managing any one of them.
+Virtual Machines — the fleet view of every VM in Sentra, and the starting point for managing any one of them.
 
 ## When to use it
 

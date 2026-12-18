@@ -6,7 +6,7 @@ No browser. No PacketWolf required.
 
 **Level:** Beginner  
 **Time:** 20 minutes  
-**Repos:** Fabric agent-runtime, FluxVM with template `node22-agent` (+ `pdftotext`),
+**Repos:** Sentra agent-runtime, FluxVM with template `node22-agent` (+ `pdftotext`),
 `curl`, optional Sentra console JWT.
 
 > **Honesty.** Evidence class stays `software-test`. Zero CONNECT means the
@@ -37,7 +37,7 @@ curl -fsS ${MERION_TOKEN:+-H "Authorization: Bearer $MERION_TOKEN"} "$MERION_API
 # with poppler-utils so guest `pdftotext` works.
 ```
 
-Console path (fabricd proxies demos): sign in → **Merion** → `/app/merion`.
+Console path (sentrad proxies demos): sign in → **Merion** → `/app/merion`.
 
 ---
 
@@ -73,7 +73,7 @@ curl -fsS ${MERION_TOKEN:+-H "Authorization: Bearer $MERION_TOKEN"} \
   "$MERION_API/v1/demos/pdf-brief" | jq '{session_id, egress_connects, artifact_title}'
 ```
 
-Via fabricd (JWT): `POST /api/demos/pdf-brief`.
+Via sentrad (JWT): `POST /api/demos/pdf-brief`.
 
 ---
 

@@ -14,12 +14,12 @@ against the session stand-in described in
 [agent-runtime/README.md](https://github.com/zyvorai/sentra/blob/main/agent-runtime/README.md#continuous-integration).
 
 ```bash
-export FABRIC_HOST="https://127.0.0.1:9095"    # sentrad, console API
+export SENTRA_HOST="https://127.0.0.1:9095"    # sentrad, console API
 export AGENT_URL="http://127.0.0.1:9096"       # sentra-agent-runtime
 export AGENT_TOKEN="the ZYVOR_AGENT_API_TOKEN value"
 ```
 
-`FABRIC_HOST` is the daemon. It proxies only agent list, deploy, and
+`SENTRA_HOST` is the daemon. It proxies only agent list, deploy, and
 session start/status. Schedules, webhooks, loops, approvals, delegation,
 and MCP are **not** on port 9095. Call those on `AGENT_URL`.
 
@@ -90,7 +90,7 @@ The model's reply is in the event journal. The guest never sees the key.
 
 **Nightly check.** Nobody clicks. `POST /v1/schedules` with a five-field
 UTC cron starts the ops agent when it is due. This is the runtime API
-only. It is not a console button, and it is not fabricd's VM
+only. It is not a console button, and it is not sentrad's VM
 `/schedules` routes. Step 4 shows the call.
 
 **External ping.** Another system POSTs a body to `/v1/hooks/{id}` with

@@ -1,12 +1,12 @@
-# Fabric ↔ FluxVM Service Fabric v6+
+# Sentra ↔ FluxVM Service Fabric v6+
 
-Fabric owns **distributed** service intent; FluxVM owns **node-local** TC/XDP
-execution and maps. Fabric never invokes `bpftool`, `tc`, `ip`, or writes
+Sentra owns **distributed** service intent; FluxVM owns **node-local** TC/XDP
+execution and maps. Sentra never invokes `bpftool`, `tc`, `ip`, or writes
 `/sys/fs/bpf` (including Cilium private maps).
 
 The **BPF ABI remains schema 4**. **v6** adds identity/L7 service policy and an
 HA mutation queue around that ABI, with **program generation 6** on FluxVM.
-v5 durable leases and sequence/ack HA deltas remain. **v6+** (Fabric) adds
+v5 durable leases and sequence/ack HA deltas remain. **v6+** (Sentra) adds
 minimal multi-site anycast fencing via optional `site_id` / `route_domain` on
 service intent and edge leases (default domain when unset).
 
@@ -17,7 +17,7 @@ FluxVM v6 examples: [service-fabric-v6](https://github.com/zyvorai/fluxvm/tree/m
 Shipped: [phase4](service-fabric-phase4.md) · [phase5](service-fabric-phase5.md) ·
 [phase6](service-fabric-phase6.md).
 
-## Fabric v6+ responsibilities
+## Sentra v6+ responsibilities
 
 Everything from v5, plus:
 
@@ -25,20 +25,20 @@ Everything from v5, plus:
   rollback on partial apply);
 - optional **site/route-domain** fencing for anycast VIP advertise and
   site-scoped policy fan-out (minimal);
-- **ClusterMesh-like identity directory (minimal)** — Fabric catalog +
+- **ClusterMesh-like identity directory (minimal)** — Sentra catalog +
   reconcile into FluxVM remote ipcache so cross-site `allow_identities` can
   resolve (see [phase6](service-fabric-phase6.md));
-- **Full mesh datapath lifecycle v2 (remote backends)** — Fabric catalog +
+- **Full mesh datapath lifecycle v2 (remote backends)** — Sentra catalog +
   reconcile merges peer-site Ready and active Draining endpoints into Maglev
   service upserts (weighted drain handoff + optional VIP match; no
   Geneve/VXLAN/WireGuard-in-BPF tunnels; L3/anycast + remote backends; use
-  Fabric VPN Mesh WireGuard as the encrypted underlay — see
+  Sentra VPN Mesh WireGuard as the encrypted underlay — see
   [WireGuard underlay](#wireguard-underlay-for-multi-site-service-fabric));
 - proxy of FluxVM policy and Envoy contract endpoints;
-- HA mutation-queue drain remains on FluxVM; Fabric still drives sequence/ack
+- HA mutation-queue drain remains on FluxVM; Sentra still drives sequence/ack
   delta replication and full-snapshot fallback.
 
-## Fabric REST (proxied)
+## Sentra REST (proxied)
 
 | Method | Path | Role |
 |--------|------|------|
@@ -94,12 +94,12 @@ HA delta export/import/ack and VIP `advertisements` require FluxVM host-side ser
 TC to be pinned. Configure `[sandbox.dataplane.service] north_south_interfaces` on
 each edge node (physical uplinks). Service specs must use `exposure` north-south or
 both; north-south **NAT** also requires `snat_address` so backend replies return
-through FluxVM. Fabric proxies these FluxVM endpoints unchanged; it does not attach
+through FluxVM. Sentra proxies these FluxVM endpoints unchanged; it does not attach
 TC programs itself.
 
 ## WireGuard underlay for multi-site Service Fabric
 
-WireGuard is **Fabric VPN Mesh** (Net Security → VPN), not a Maglev/eBPF tunnel.
+WireGuard is **Sentra VPN Mesh** (Net Security → VPN), not a Maglev/eBPF tunnel.
 FluxVM Service Fabric stays L3/anycast + remote backends; it does **not**
 encapsulate in `fluxvm_service*.bpf.o` (no Geneve/VXLAN/WireGuard in BPF).
 
@@ -110,12 +110,12 @@ remote-backends / remote-identities and reconcile.
 ```mermaid
 flowchart LR
   subgraph siteA [Site_A]
-    FA[Fabric_FluxVM]
+    FA[Sentra_FluxVM]
     WA[wg0]
     FA --> WA
   end
   subgraph siteB [Site_B]
-    FB[Fabric_FluxVM]
+    FB[Sentra_FluxVM]
     WB[wg0]
     FB --> WB
   end
@@ -150,7 +150,7 @@ curl -sk -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
       "persistent_keepalive": 25
     }]
   }' \
-  "https://$FABRIC:9095/api/vpn-tunnels"
+  "https://$SENTRA:9095/api/vpn-tunnels"
 ```
 
 Host package: `wireguard-tools`. Broader VPN Mesh examples:
@@ -170,14 +170,14 @@ Lab e2e (handshake, idempotent sync, remote-backends + remote-identities over
 `AllowedIPs`): [`scripts/test-wireguard-service-fabric.sh`](https://github.com/zyvorai/sentra/blob/main/scripts/test-wireguard-service-fabric.sh).
 
 Production readiness (read-only): [`scripts/test-production-readiness.sh`](https://github.com/zyvorai/sentra/blob/main/scripts/test-production-readiness.sh)
-with `FABRIC_TOKEN` (opt-in mutate via `RUN_MUTATING=1`).
+with `SENTRA_TOKEN` (opt-in mutate via `RUN_MUTATING=1`).
 
 ## Ownership reminder
 
 | Plane | Owner |
 |-------|--------|
-| Service intent, leases, fan-out, BGP/ECMP, HA replication cursors, policy transactions, remote identity/backend catalogs | Fabric (`service-lb`) |
-| WireGuard VPN Mesh (host overlays, peers, topologies) | Fabric (`vpn-mesh` / Net Security VPN) |
+| Service intent, leases, fan-out, BGP/ECMP, HA replication cursors, policy transactions, remote identity/backend catalogs | Sentra (`service-lb`) |
+| WireGuard VPN Mesh (host overlays, peers, topologies) | Sentra (`vpn-mesh` / Net Security VPN) |
 | TC/XDP programs, Maglev tables, fct/nat/edt/sflows, policy maps, HA queue, delta journal | FluxVM |
 | Per-VM L3/L4 policy (Network Fabric schema v4) | FluxVM (orthogonal) |
 | HTTP/gRPC parsing for L7 enforce | Envoy (eBPF only redirects) |

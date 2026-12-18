@@ -1,7 +1,7 @@
 # Running Sentra in Docker or Podman
 
-Two containers: `sentrad` (the daemon + web console) and `fluxvm` (the VM engine Fabric
-drives over REST at `127.0.0.1:7788`). Fabric alone can serve the API and console, but can't
+Two containers: `sentrad` (the daemon + web console) and `fluxvm` (the VM engine Sentra
+drives over REST at `127.0.0.1:7788`). Sentra alone can serve the API and console, but can't
 create/start/stop a real VM without FluxVM reachable.
 
 ## Host prerequisites
@@ -31,7 +31,7 @@ Compose mounts [`configs/fluxvm-dataplane.toml`](https://github.com/zyvorai/sent
 
 ## Build
 
-Fabric's own image is a plain single-context build; FluxVM's needs the sibling `guestkit` repo
+Sentra's own image is a plain single-context build; FluxVM's needs the sibling `guestkit` repo
 supplied as a second BuildKit build context, which a compose `build:` block can't express portably
 across Docker Compose and Podman Compose versions -- so it's built with a small script instead:
 
@@ -100,7 +100,7 @@ building locally.
 
 `sentrad`'s nftables/rtnetlink calls need to act on the *host's* real network namespace to
 manage actual VM traffic -- `CAP_NET_ADMIN` etc. only grant control over whatever netns the process
-is actually in. Running both containers on the host network is also what lets Fabric reach FluxVM
+is actually in. Running both containers on the host network is also what lets Sentra reach FluxVM
 at its default `127.0.0.1:7788` with zero config changes, the same reason FluxVM's own Kubernetes
 DaemonSet sets `hostNetwork: true`. This is intentional, not a hardening gap to close later -- it
 mirrors the capability grants the bare-metal systemd deployment already has.

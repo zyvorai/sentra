@@ -63,7 +63,7 @@ Keychain services and the iOS bundle id. This is what was run afterwards, on `ma
 | Speculate → approve → apply, and speculate → reject, on the stub | applied only after approve; reject never applies | `./scripts/demo/run-speculate.sh` |
 | iOS app | builds for the simulator, unsigned; **not run** | `xcodegen generate && xcodebuild -scheme MerionPhone -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build` in `integrations/ios-merion` |
 | Website | `npm run build` succeeds (it failed after the rename until the docs category id was fixed in #377) | `npm ci && npm run build` in `website/` |
-| fabricd on Linux | compiled on the lab host during `deploy-merion.sh`; `/health` 200 | `./scripts/deploy-merion.sh user@host` |
+| sentrad on Linux | compiled on the lab host during `deploy-merion.sh`; `/health` 200 | `./scripts/deploy-merion.sh user@host` |
 | Redeploy of the Merion runtime | services active, `/healthz` 200, `/v1/merion/status` 401 without a token, the CSV smoke test ran in a sealed cell with **0 CONNECT** | `./scripts/deploy-merion.sh user@host` |
 
 ### Signed approvals on a host, with required signatures on

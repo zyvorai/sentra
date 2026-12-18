@@ -1,6 +1,6 @@
 # deploy-op — Merion packaged agent
 
-Customer deployment readiness. Probes fabricd `/readyz` and `/health`, emits a
+Customer deployment readiness. Probes sentrad `/readyz` and `/health`, emits a
 readiness artifact mapped to [FABRIC_DOCTOR](../../../docs/FABRIC_DOCTOR.md).
 
 **No host writes by default** — the agent proposes privileged install commands;

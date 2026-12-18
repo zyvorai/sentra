@@ -5,7 +5,7 @@
 ## Identities
 
 ```bash
-curl -sk "$FABRIC_HOST/api/dataplane/identities" "${AUTH[@]}" | jq '.items[:8]'
+curl -sk "$SENTRA_HOST/api/dataplane/identities" "${AUTH[@]}" | jq '.items[:8]'
 # sentractl dataplane identities -o json
 ```
 
@@ -15,7 +15,7 @@ Includes reserved entities (`host=1`, `world=2`, …) and security-group identit
 ## Observe snapshot
 
 ```bash
-curl -sk "$FABRIC_HOST/api/dataplane/observe" "${AUTH[@]}" | jq '{
+curl -sk "$SENTRA_HOST/api/dataplane/observe" "${AUTH[@]}" | jq '{
   identity_count: (.identities|length),
   groups: [.groups[].name],
   policies: [.policies[].metadata.name // .policies[].name],
