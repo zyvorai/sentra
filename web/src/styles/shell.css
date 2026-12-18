@@ -1337,6 +1337,63 @@
     display: none;
   }
 }
+.sn-trend {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.5rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--zf-muted);
+}
+.sn-trend svg {
+  width: 6rem;
+  height: 1.5rem;
+  flex: none;
+}
+.sn-trend polyline {
+  fill: none;
+  stroke: var(--zf-link);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.sn-changes {
+  margin-top: 0.25rem;
+  font-size: 0.8125rem;
+}
+.sn-changes summary {
+  cursor: pointer;
+}
+.sn-changes dl {
+  margin: 0.35rem 0 0;
+  display: grid;
+  gap: 0.2rem;
+}
+.sn-changes dl > div {
+  display: grid;
+  grid-template-columns: 10rem minmax(0, 1fr);
+  gap: 0.5rem;
+}
+.sn-changes dt {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sn-changes dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.sn-changes del {
+  color: var(--zf-muted);
+}
+.sn-changes ins {
+  text-decoration: none;
+  color: var(--zf-ink);
+  font-weight: 600;
+}
+@media (max-width: 40rem) {
+  .sn-changes dl > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .sn-card-actions {
   display: flex;
   gap: 0.5rem;

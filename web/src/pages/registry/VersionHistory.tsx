@@ -13,11 +13,13 @@ import {
   type AgentVersions,
   type EvalRun,
 } from '../../api/agentGateway'
+import type { AgentRecord } from '../../api/agents'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToastContext } from '../../contexts/ToastContext'
 import { bomFileName } from '../../lib/agentBom'
 import { ago } from '../../lib/agentOverview'
 import { latestRatePerVersion, promoteVerdict } from '../../lib/promote'
+import { diffManifest, previousVersion, scoreTrend } from '../../lib/versionDiff'
 import type { RegistryEntry } from '../../lib/registry'
 import { formatUserError } from '../../utils/apiError'
 import { toastFailure } from '../../utils/toastError'
@@ -56,6 +58,7 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
   }, [load])
 
   const rates = useMemo(() => latestRatePerVersion(runs, name), [runs, name])
+  const trend = useMemo(() => scoreTrend(runs, name, data?.items ?? []), [runs, name, data])
   const stats = useMemo(() => new Map(entry.versions.map((v) => [v.version, v])), [entry.versions])
 
   /** `enforce` asks the runtime to refuse a version the evals do not back; the override click sends it off. */
@@ -117,6 +120,15 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
 
   return (
     <>
+    {trend.length > 1 ? (
+      <p className="sn-trend" aria-label={`Eval pass rate by version, oldest first: ${trend.map((p) => `${p.version.slice(0, 8)} ${p.rate}%`).join(', ')}`}>
+        <span>Eval pass rate</span>
+        <svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <polyline points={trend.map((p, i) => `${(i / (trend.length - 1)) * 100},${22 - (p.rate / 100) * 20}`).join(' ')} />
+        </svg>
+        <span>{trend.map((p) => `${p.rate}%`).join(' → ')}</span>
+      </p>
+    ) : null}
     <ul className="sn-history" aria-label={`Versions of ${name}`}>
       {data.items.map((v) => {
         const live = v.version === data.live
@@ -155,6 +167,7 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
                 </button>
               )}
             </div>
+            <Changes items={data.items} version={v.version} />
             {!live && <Link className="auth-link" to={reviewLink(name,v.version)}>Review release</Link>}
             {confirm === v.version && gateWhy ? (
               <p className="sn-card-warn" role="alert">
@@ -173,5 +186,28 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
     </ul>
     <ShadowResults agent={name} refresh={replays} />
     </>
+  )
+}
+
+/** What this version changed in the manifest against the one deployed before it. */
+function Changes({ items, version }: { items: AgentRecord[]; version: string }) {
+  const prev = previousVersion(items, version)
+  const here = items.find((v) => v.version === version)
+  if (!prev || !here) return null
+  const changes = diffManifest(prev.manifest, here.manifest)
+  return (
+    <details className="sn-changes">
+      <summary>{changes.length === 0 ? `No manifest changes since ${prev.version.slice(0, 8)}` : `${changes.length} manifest change${changes.length === 1 ? '' : 's'} since ${prev.version.slice(0, 8)}`}</summary>
+      {changes.length > 0 ? (
+        <dl>
+          {changes.map((c) => (
+            <div key={c.field}>
+              <dt>{c.field}</dt>
+              <dd><del>{c.before}</del> <ins>{c.after}</ins></dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+    </details>
   )
 }
