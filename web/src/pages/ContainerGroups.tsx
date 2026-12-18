@@ -223,7 +223,7 @@ export default function ContainerGroups() {
         onRefresh={() => void loadData()}
         refreshing={loading}
         title="Container Groups"
-        description="ContainerGroup workloads scheduled by fabric onto FluxVM Secure Containers"
+        description="ContainerGroup workloads scheduled by Sentra onto FluxVM Secure Containers"
         actions={
           <button onClick={() => setShowApplyDialog(true)} className="zf-btn zf-btn-primary">
             <Plus className="w-4 h-4" />

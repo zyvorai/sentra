@@ -11,25 +11,25 @@ const NODES = [
 ]
 const CORE = { x: 100, y: 90 }
 
-interface FabricGraphicProps {
+interface SentraGraphicProps {
   /** Fades everything toward decorative/ambient use rather than a focal illustration. */
   ambient?: boolean
 }
 
-/** Abstract "fabric" constellation -- a core node radiating out to satellite VM
+/** Abstract constellation -- a core node radiating out to satellite VM
     nodes. Pure inline SVG, theme-agnostic, no external assets. Reused as a small
     focal graphic (onboarding) and as a large faint ambient backdrop (dashboard hero). */
-export function FabricGraphic({ ambient = false }: FabricGraphicProps) {
+export function SentraGraphic({ ambient = false }: SentraGraphicProps) {
   return (
     <svg viewBox="0 0 200 176" className="w-full h-full" aria-hidden="true" style={ambient ? { opacity: 0.5 } : undefined}>
       <defs>
-        <radialGradient id="fabricCoreGlow" cx="50%" cy="50%" r="50%">
+        <radialGradient id="sentraCoreGlow" cx="50%" cy="50%" r="50%">
           <stop offset="0%" stopColor="#93c5fd" stopOpacity="0.9" />
           <stop offset="60%" stopColor="#60a5fa" stopOpacity="0.35" />
           <stop offset="100%" stopColor="#60a5fa" stopOpacity="0" />
         </radialGradient>
         {NODES.map((n, i) => (
-          <radialGradient key={i} id={`fabricNode${i}`} cx="35%" cy="30%" r="70%">
+          <radialGradient key={i} id={`sentraNode${i}`} cx="35%" cy="30%" r="70%">
             <stop offset="0%" stopColor="#fff" stopOpacity="0.9" />
             <stop offset="35%" stopColor={n.color} stopOpacity="0.95" />
             <stop offset="100%" stopColor={n.color} stopOpacity="0.6" />
@@ -39,10 +39,10 @@ export function FabricGraphic({ ambient = false }: FabricGraphicProps) {
       {NODES.map((n, i) => (
         <line key={i} x1={CORE.x} y1={CORE.y} x2={n.x} y2={n.y} stroke={n.color} strokeOpacity="0.35" strokeWidth="1.5" />
       ))}
-      <circle cx={CORE.x} cy={CORE.y} r="34" fill="url(#fabricCoreGlow)" />
-      <circle cx={CORE.x} cy={CORE.y} r="9" fill="#dbeafe" className="fabric-core-pulse" />
+      <circle cx={CORE.x} cy={CORE.y} r="34" fill="url(#sentraCoreGlow)" />
+      <circle cx={CORE.x} cy={CORE.y} r="9" fill="#dbeafe" className="sentra-core-pulse" />
       {NODES.map((n, i) => (
-        <circle key={i} cx={n.x} cy={n.y} r="6" fill={`url(#fabricNode${i})`} className="fabric-node-pulse" style={{ animationDelay: `${i * 0.35}s` }} />
+        <circle key={i} cx={n.x} cy={n.y} r="6" fill={`url(#sentraNode${i})`} className="sentra-node-pulse" style={{ animationDelay: `${i * 0.35}s` }} />
       ))}
     </svg>
   )

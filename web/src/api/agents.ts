@@ -592,7 +592,7 @@ export async function createSession(body: {
   request_id?: string
   /** Marks a "Run again": the finished run of the same agent this one starts from. */
   rerun_of?: string
-  /** Stamped by fabricd from JWT for non-admins; admins may set explicitly. */
+  /** Stamped by sentrad from JWT for non-admins; admins may set explicitly. */
   user_id?: string
 }): Promise<SessionView> {
   return apiPost('/api/sessions', body)

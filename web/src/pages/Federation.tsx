@@ -215,7 +215,7 @@ function AddPeerModal({ onClose, onAdded }: { onClose: () => void; onAdded: () =
         </div>
         <div>
           <label htmlFor="peer-url" className="block text-sm font-medium mb-1 text-[var(--zf-ink)]">Address</label>
-          <input id="peer-url" type="url" value={url} onChange={e => setUrl(e.target.value)} className="input-field" placeholder="https://fabric-b.example:9095" required />
+          <input id="peer-url" type="url" value={url} onChange={e => setUrl(e.target.value)} className="input-field" placeholder="https://sentra-b.example:9095" required />
         </div>
         <div>
           <label htmlFor="peer-token" className="block text-sm font-medium mb-1 text-[var(--zf-ink)]">Read-only token</label>

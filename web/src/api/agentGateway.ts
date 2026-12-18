@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 /**
- * Client for fabricd's agent gateway (`/api/agent/*`): goals, threads, memory, schedules, tool servers
+ * Client for sentrad's agent gateway (`/api/agent/*`): goals, threads, memory, schedules, tool servers
  * and usage. The server decides what each role may do and stamps the caller as the owner, so nothing
  * here passes a user id for a normal user.
  */

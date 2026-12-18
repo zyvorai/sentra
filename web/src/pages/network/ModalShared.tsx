@@ -5,7 +5,7 @@ import { Trash2, X } from 'lucide-react'
 import { formatUserError } from '../../utils/apiError'
 import { SENTRA_HELP } from '../../config/zyvorHelp'
 
-const FABRIC = SENTRA_HELP.name
+const SENTRA = SENTRA_HELP.name
 
 export function ModalWrapper({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
@@ -72,7 +72,7 @@ export function HostManagedActions({
   if (readOnly) {
     if (isHostManaged(item)) {
       return (
-        <span className="text-xs text-[var(--zf-muted)]" title={`Managed outside ${FABRIC}`}>
+        <span className="text-xs text-[var(--zf-muted)]" title={`Managed outside ${SENTRA}`}>
           {stateLabel ?? item.operational_state ?? 'external'}
         </span>
       )
@@ -82,7 +82,7 @@ export function HostManagedActions({
   if (isHostManaged(item)) {
     return (
       <div className="flex items-center gap-2">
-        <span className="text-xs text-[var(--zf-muted)]" title={`Managed outside ${FABRIC}`}>
+        <span className="text-xs text-[var(--zf-muted)]" title={`Managed outside ${SENTRA}`}>
           {stateLabel ?? item.operational_state ?? 'external'}
         </span>
         {onAdopt && (
@@ -90,7 +90,7 @@ export function HostManagedActions({
             type="button"
             onClick={onAdopt}
             className="px-2 py-1 text-xs rounded bg-amber-600/20 text-amber-300 border border-amber-500/30 hover:bg-amber-600/40 transition"
-            title={`Import into ${FABRIC} and write systemd-networkd config`}
+            title={`Import into ${SENTRA} and write systemd-networkd config`}
           >
             {adoptLabel}
           </button>

@@ -257,7 +257,7 @@ const MIGRATIONS = [
   { id: 'mg-3', vm_name: 'batch-7', target_host: 'node-b', migration_type: 'storage', state: 'failed', progress_percent: 18, bytes_transferred: 805306368, started: ago(7200), completed: ago(7000), error: 'target pool full' },
 ]
 const RUNTIME_CAPS = {
-  apiVersion: 'v1', scope: 'host', orchestrationOwner: 'fabric',
+  apiVersion: 'v1', scope: 'host', orchestrationOwner: 'sentra',
   migration: [{ backend: 'qemu', live: true, preCopy: true, postCopy: false, multifd: true, requiresSharedStorage: false, transports: ['tcp', 'unix'] }],
   snapshot: [{ backend: 'qemu', memory: true, disk: true, portable: false }],
 }
@@ -293,13 +293,13 @@ const NETD_PORT_FORWARDS = [netd({ id: 'pf-1', name: 'web-https', protocol: 'tcp
 // --- Seeds for the pages that crash on empty defaults (all invented) ---
 const D = 86400
 const CERT_CAS = [
-  { id: 'ca-root', name: 'Fabric Root CA', ca_type: 'internal', auto_approve: false, certificates_issued: 2, fingerprint_sha256: 'AB:CD:01:23:45:67:89:AB', created: ago(900 * D), updated: ago(900 * D) },
-  { id: 'ca-int', name: 'Fabric Issuing CA', ca_type: 'internal', auto_approve: true, certificates_issued: 3, fingerprint_sha256: 'CD:EF:23:45:67:89:AB:CD', created: ago(500 * D), updated: ago(500 * D) },
+  { id: 'ca-root', name: 'Sentra Root CA', ca_type: 'internal', auto_approve: false, certificates_issued: 2, fingerprint_sha256: 'AB:CD:01:23:45:67:89:AB', created: ago(900 * D), updated: ago(900 * D) },
+  { id: 'ca-int', name: 'Sentra Issuing CA', ca_type: 'internal', auto_approve: true, certificates_issued: 3, fingerprint_sha256: 'CD:EF:23:45:67:89:AB:CD', created: ago(500 * D), updated: ago(500 * D) },
   { id: 'ca-old', name: 'Legacy CA', ca_type: 'external_manual', auto_approve: false, certificates_issued: 0, created: ago(2000 * D), updated: ago(2000 * D) },
 ]
 const CERTS = [
-  { id: 'crt-1', subject: 'node-a.lab.example', issuer: 'Fabric Issuing CA', serial_number: '10AA01', ca_id: 'ca-int', cert_type: 'host', valid_from: ago(200 * D), valid_to: ago(-165 * D), key_algorithm: 'ECDSA', key_size: 384, san: ['node-a.lab.example', '10.0.0.11'], status: 'active', host_name: 'node-a', fingerprint: 'AB:CD:01:23', created: ago(200 * D) },
-  { id: 'crt-2', subject: 'api.lab.example', issuer: 'Fabric Issuing CA', serial_number: '10AA02', ca_id: 'ca-int', cert_type: 'server', valid_from: ago(350 * D), valid_to: ago(-12 * D), key_algorithm: 'RSA', key_size: 2048, san: ['api.lab.example'], status: 'expiring_soon', service_name: 'fabricd', fingerprint: 'AB:CD:02:34', created: ago(350 * D) },
+  { id: 'crt-1', subject: 'node-a.lab.example', issuer: 'Sentra Issuing CA', serial_number: '10AA01', ca_id: 'ca-int', cert_type: 'host', valid_from: ago(200 * D), valid_to: ago(-165 * D), key_algorithm: 'ECDSA', key_size: 384, san: ['node-a.lab.example', '10.0.0.11'], status: 'active', host_name: 'node-a', fingerprint: 'AB:CD:01:23', created: ago(200 * D) },
+  { id: 'crt-2', subject: 'api.lab.example', issuer: 'Sentra Issuing CA', serial_number: '10AA02', ca_id: 'ca-int', cert_type: 'server', valid_from: ago(350 * D), valid_to: ago(-12 * D), key_algorithm: 'RSA', key_size: 2048, san: ['api.lab.example'], status: 'expiring_soon', service_name: 'fabricd', fingerprint: 'AB:CD:02:34', created: ago(350 * D) },
   { id: 'crt-3', subject: 'old-svc.lab.example', issuer: 'Legacy CA', serial_number: '10AA03', ca_id: 'ca-old', cert_type: 'service', valid_from: ago(800 * D), valid_to: ago(20 * D), key_algorithm: 'RSA', key_size: 2048, status: 'expired', service_name: 'old-svc', fingerprint: 'AB:CD:03:45', created: ago(800 * D) },
 ]
 const CERT_REQUESTS = [
@@ -393,7 +393,7 @@ const HOSTS = [
 const MIG_REPORT = {
   total: 3, successful: 1, failed: 1, running: 1, avg_duration: '4m12s', timestamp: ago(60),
   migrations: [
-    { id: 'mig-1', name: 'web-01-to-node-b', vm_name: 'web-01', status: 'completed', duration: '3m40s', output_path: '/var/lib/fabric/migrations/web-01' },
+    { id: 'mig-1', name: 'web-01-to-node-b', vm_name: 'web-01', status: 'completed', duration: '3m40s', output_path: '/var/lib/sentra/migrations/web-01' },
     { id: 'mig-2', name: 'db-01-to-node-b', vm_name: 'db-01', status: 'failed', duration: '1m05s', error: 'target datastore full' },
     { id: 'mig-3', name: 'cache-01-to-node-a', vm_name: 'cache-01', status: 'running' },
   ],
@@ -490,13 +490,13 @@ const TOOL_SERVERS = [
 const GB = 1024 ** 3
 /** Storage pools. One list serves both pages: StoragePools reads pool_type/path/auto_start, StorageManager reads type/allocation. */
 const STORAGE_POOLS = [
-  { id: 'sp-1', name: 'default', pool_type: 'Directory', type: 'dir', path: '/var/lib/fabric/images', capacity: 500 * GB, allocation: 180 * GB, available: 320 * GB, state: 'Active', auto_start: true, created: ago(30 * 86400), updated: ago(3600) },
+  { id: 'sp-1', name: 'default', pool_type: 'Directory', type: 'dir', path: '/var/lib/sentra/images', capacity: 500 * GB, allocation: 180 * GB, available: 320 * GB, state: 'Active', auto_start: true, created: ago(30 * 86400), updated: ago(3600) },
   { id: 'sp-2', name: 'fast-lvm', pool_type: { LVM: { volume_group: 'vg_fast' } }, type: 'logical', path: '/dev/vg_fast', capacity: 200 * GB, allocation: 190 * GB, available: 10 * GB, state: 'Degraded', auto_start: true, created: ago(20 * 86400), updated: ago(600) },
   { id: 'sp-3', name: 'archive', pool_type: 'Local', type: 'dir', path: '/mnt/archive', capacity: 1000 * GB, allocation: 0, available: 1000 * GB, state: 'Inactive', auto_start: false, created: ago(10 * 86400), updated: ago(86400) },
 ]
 const STORAGE_VOLUMES = [
-  { name: 'web-01.qcow2', path: '/var/lib/fabric/images/web-01.qcow2', capacity: 40 * GB, allocation: 12 * GB, format: 'qcow2' },
-  { name: 'db-primary.qcow2', path: '/var/lib/fabric/images/db-primary.qcow2', capacity: 100 * GB, allocation: 64 * GB, format: 'qcow2' },
+  { name: 'web-01.qcow2', path: '/var/lib/sentra/images/web-01.qcow2', capacity: 40 * GB, allocation: 12 * GB, format: 'qcow2' },
+  { name: 'db-primary.qcow2', path: '/var/lib/sentra/images/db-primary.qcow2', capacity: 100 * GB, allocation: 64 * GB, format: 'qcow2' },
 ]
 
 // ---- AI Improve (traces, capture policies, routers, A/B report) ----

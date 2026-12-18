@@ -30,7 +30,7 @@ export function ConsoleMock() {
           <span className="h-2.5 w-2.5 rounded-full bg-[var(--zf-danger)]" />
           <span className="h-2.5 w-2.5 rounded-full bg-[var(--zf-warning)]" />
           <span className="h-2.5 w-2.5 rounded-full bg-[var(--zf-success)]" />
-          <span className="ml-3 rounded-full bg-[var(--zf-canvas)] px-3 py-0.5 text-xs text-[var(--zf-muted)]">fabric.example.internal/app</span>
+          <span className="ml-3 rounded-full bg-[var(--zf-canvas)] px-3 py-0.5 text-xs text-[var(--zf-muted)]">sentra.example.internal/app</span>
         </div>
         <div className="flex" aria-hidden="true">
           <nav className="hidden w-44 shrink-0 border-r border-[var(--zf-hairline)] bg-[var(--zf-surface)] p-3 sm:block">

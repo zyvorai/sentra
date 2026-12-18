@@ -40,8 +40,8 @@ For a separate run with durable local checkpoints, use the
 [workflow CLI](../sdk/agent-runtime/WORKFLOWS.md).
 
 ```sh
-fabric-agent workflow validate studio-workflow.json
-fabric-agent workflow run studio-workflow.json state.json
+sentra-agent workflow validate studio-workflow.json
+sentra-agent workflow run studio-workflow.json state.json
 ```
 
 ## Verification

@@ -4,7 +4,7 @@
 import { formatUserError } from './apiError'
 import { SENTRA_DAEMON, SENTRA_HELP } from '../config/zyvorHelp'
 
-const FABRIC = SENTRA_HELP.name
+const SENTRA = SENTRA_HELP.name
 const DAEMON = SENTRA_DAEMON
 
 /** Contextual hints for ErrorBanner based on error text or stable codes. */
@@ -15,7 +15,7 @@ export function hintsForError(err: unknown, domain?: 'vm' | 'storage' | 'network
   if (domain === 'storage' || msg.includes('storage') || msg.includes('pool') || msg.includes('volume')) {
     hints.push(
       'List storage pools under Storage or Storage Pools',
-      `Confirm the image path exists and is readable by ${FABRIC}`,
+      `Confirm the image path exists and is readable by ${SENTRA}`,
       'For NFS pools, verify mount and pool health endpoints',
     )
   }
@@ -42,14 +42,14 @@ export function hintsForError(err: unknown, domain?: 'vm' | 'storage' | 'network
 
   if (domain === 'vm' || msg.includes('not found') || msg.includes('vm ')) {
     hints.push(
-      `Refresh the VM list — the guest may have been removed outside ${FABRIC}`,
+      `Refresh the VM list — the guest may have been removed outside ${SENTRA}`,
       'Confirm FluxVM is reachable and the VM exists under Virtual Machines',
     )
   }
 
   if (hints.length === 0) {
     hints.push(
-      `Confirm ${FABRIC} is running: systemctl status ${DAEMON}`,
+      `Confirm ${SENTRA} is running: systemctl status ${DAEMON}`,
       'Check API reachability at /health',
       'Verify your session has not expired',
     )

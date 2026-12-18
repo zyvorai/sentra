@@ -22,7 +22,7 @@ import styles from './merion.module.css';
 const NEW_FEATURES: [string, string][] = [
   ['Approve from Slack or Teams', 'Each request arrives with the host-rendered preview and its digest. Buttons appear only when no phone signature is required; otherwise it is a link to your phone.'],
   ['Watch it in your own tools', 'Send the audit trail to any OpenTelemetry collector over OTLP/HTTP. An allowlist keeps file contents, previews and credentials out.'],
-  ['One view, every cluster', 'Register peer Fabric daemons and see hosts, VMs and health together. A host that is down never breaks the list.'],
+  ['One view, every cluster', 'Register peer Sentra daemons and see hosts, VMs and health together. A host that is down never breaks the list.'],
   ['Approve from Android', 'A native app signs with a hardware-backed key behind your fingerprint. Same signature format as iPhone.'],
 ];
 

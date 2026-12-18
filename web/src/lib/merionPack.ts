@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 /**
- * A `.merionpack.json` made by `fabric-agent pack bundle` / `merionctl bundle`.
+ * A `.merionpack.json` made by `sentra-agent pack bundle` / `merionctl bundle`.
  * `deploy_json` is the exact string that was signed; the console uploads the
  * file untouched so the signature still verifies. The signer seed never
  * reaches the browser.
@@ -27,7 +27,7 @@ export function inspectPack(text: string): { summary?: MerionPackSummary; error?
   }
   const o = raw as Record<string, unknown>
   if (o.format !== 'merionpack/1') {
-    return { error: 'This is not a merionpack/1 file. Make one with: fabric-agent pack bundle <dir>' }
+    return { error: 'This is not a merionpack/1 file. Make one with: sentra-agent pack bundle <dir>' }
   }
   if (typeof o.name !== 'string' || typeof o.deploy_json !== 'string') {
     return { error: 'The pack is missing "name" or "deploy_json".' }

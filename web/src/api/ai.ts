@@ -88,7 +88,7 @@ export interface InferenceApiKey {
   created: string
 }
 
-export interface FabricGpuView {
+export interface SentraGpuView {
   bdf: string
   vendor: string
   vendor_id: number
@@ -131,7 +131,7 @@ export const listProfiles = () => apiGet<InferenceProfile[]>('/api/ai/profiles')
 export const listDeployments = () => apiGet<InferenceDeployment[]>('/api/ai/deployments')
 export const listEndpoints = () => apiGet<InferenceEndpoint[]>('/api/ai/endpoints')
 export const listKeys = () => apiGet<InferenceApiKey[]>('/api/ai/keys')
-export const listGpus = () => apiGet<{ items: FabricGpuView[] } | FabricGpuView[]>('/api/ai/gpus')
+export const listGpus = () => apiGet<{ items: SentraGpuView[] } | SentraGpuView[]>('/api/ai/gpus')
 export const listNodes = () => apiGet<InferenceNode[] | { items?: InferenceNode[] }>('/api/ai/nodes')
 export const listCapacity = () => apiGet<Record<string, unknown>>('/api/ai/capacity')
 

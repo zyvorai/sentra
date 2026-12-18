@@ -10,7 +10,7 @@ import SentraMark from '../components/SentraMark'
 import { AuthShell } from '../components/auth/AuthShell'
 import { AuthArrowSubmit, AuthCheckbox, AuthError, FloatingInput } from '../components/auth/AuthFields'
 
-export type FabricInstanceInfo = {
+export type SentraInstanceInfo = {
   product: string
   product_id: string
   version: string
@@ -25,7 +25,7 @@ export type FabricInstanceInfo = {
 const SAVE_KEY = 'sentra-saved-login'
 
 function inferDeployFromBrowser(): Pick<
-  FabricInstanceInfo,
+  SentraInstanceInfo,
   'deploy_mode' | 'deploy_label' | 'kubernetes'
 > {
   const port = window.location.port
@@ -50,13 +50,13 @@ function inferDeployFromBrowser(): Pick<
   }
 }
 
-async function fetchInstance(): Promise<FabricInstanceInfo> {
+async function fetchInstance(): Promise<SentraInstanceInfo> {
   const fallbackHost = window.location.hostname || 'localhost'
   const inferred = inferDeployFromBrowser()
   try {
     const res = await fetch('/api/instance', { credentials: 'same-origin' })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const data = (await res.json()) as Partial<FabricInstanceInfo>
+    const data = (await res.json()) as Partial<SentraInstanceInfo>
     return {
       product: data.product || 'Sentra',
       product_id: data.product_id || 'sentra',
@@ -102,7 +102,7 @@ export default function SignIn() {
   const [rememberMe, setRememberMe] = useState(!!saved?.username)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [instance, setInstance] = useState<FabricInstanceInfo | null>(null)
+  const [instance, setInstance] = useState<SentraInstanceInfo | null>(null)
 
   useEffect(() => {
     let alive = true
