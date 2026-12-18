@@ -8,6 +8,9 @@
  */
 import { apiDelete, apiFetch, apiGet, apiPost, apiPut } from './client'
 import { parseJsonResponse } from '../utils/parseJsonResponse'
+import type { Alert, AlertRule } from '../lib/alertRules'
+import type { A2aRemote } from '../lib/a2aRemotes'
+import type { CreatedWebhook, Webhook } from '../lib/emailTriggers'
 
 const BASE = '/api/agent'
 
@@ -599,3 +602,31 @@ export interface ControlsReport {
 
 /** Admin: each deployed agent's controls and the published risks they map to (Sentra's own reading, not a certification). */
 export const getControlsMap = () => apiGet<ControlsReport>(agentPath('controls'))
+
+// ---- Alerts, A2A remotes and email triggers (all admin routes) ----
+
+export interface AlertRulesView {
+  rules: AlertRule[]
+  max_rules: number
+}
+export const getAlertRules = () => apiGet<AlertRulesView>(agentPath('alert-rules'))
+/** Replaces the whole rule set. A 400 carries the runtime's validation text. */
+export const putAlertRules = (rules: AlertRule[]) => apiPut<AlertRulesView>(agentPath('alert-rules'), { rules })
+/** `spend_data` is `calls_only` while the runtime has no prices file: cost rules are skipped. */
+export const listAlerts = () => apiGet<{ items: Alert[]; spend_data: 'priced' | 'calls_only' }>(agentPath('alerts'))
+
+export const listA2aRemotes = () => apiGet<{ remotes: A2aRemote[] }>(agentPath('a2a-remotes'))
+export const putA2aRemote = (name: string, url: string, timeoutSeconds?: number) =>
+  apiPut<A2aRemote>(agentPath('a2a-remotes', name), timeoutSeconds === undefined ? { url } : { url, timeout_seconds: timeoutSeconds })
+export const deleteA2aRemote = (name: string) => apiDelete(agentPath('a2a-remotes', name))
+
+export const listWebhooks = () => apiGet<{ items: Webhook[] }>(agentPath('webhooks'))
+/** The reply carries the signing `secret`. It is returned once and never again. */
+export const createEmailWebhook = (agent: string, senders: string[], maxRuns?: number) =>
+  apiPost<CreatedWebhook>(agentPath('webhooks'), {
+    agent,
+    kind: 'email',
+    senders,
+    ...(maxRuns === undefined ? {} : { bounds: { max_runs: maxRuns } }),
+  })
+export const deleteWebhook = (id: string) => apiDelete(agentPath('webhooks', id))

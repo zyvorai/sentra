@@ -1,0 +1,116 @@
+.pn-page,
+.pn-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.pn-panel {
+  padding: clamp(0.9rem, 3vw, 1.4rem);
+  border-radius: 16px;
+}
+.pn-page h2 {
+  font-size: 1.12rem;
+  font-weight: 650;
+}
+.pn-page p,
+.pn-page li {
+  color: var(--zf-secondary);
+  line-height: 1.55;
+}
+.pn-page .sn-input,
+.pn-page select.sn-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 0.3rem;
+}
+.pn-page textarea.sn-input {
+  height: auto;
+  resize: vertical;
+}
+.pn-links,
+.pn-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+}
+.pn-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.8rem;
+}
+.pn-fields label {
+  min-width: 0;
+  color: var(--zf-ink);
+}
+.pn-hint {
+  display: block;
+  font-size: 0.82rem;
+  color: var(--zf-muted);
+  font-weight: 400;
+}
+.pn-err {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--zf-danger-text);
+}
+.pn-page button {
+  max-width: 100%;
+  white-space: normal;
+}
+.pn-table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.pn-table-wrap .sn-table td,
+.pn-table-wrap .sn-table th {
+  min-width: 5rem;
+  vertical-align: top;
+}
+/* A header word is never split mid-word; the wrapper scrolls instead. */
+.pn-table-wrap .sn-table th {
+  min-width: 6.5rem;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+.pn-table-wrap caption {
+  text-align: left;
+  padding: 0.4rem 1rem;
+  font-weight: 650;
+  color: var(--zf-ink);
+}
+.pn-secret {
+  border: 2px solid var(--zf-warning);
+  background: color-mix(in srgb, var(--zf-warning) 12%, transparent);
+}
+.pn-secret code[data-testid='secret'] {
+  display: block;
+  padding: 0.6rem 0.8rem;
+  border-radius: 10px;
+  background: var(--zf-hover-tint);
+  color: var(--zf-ink);
+  word-break: break-all;
+  user-select: all;
+}
+.pn-status {
+  color: var(--zf-ink);
+}
+.pn-page .pn-ok {
+  color: var(--zf-success-text);
+}
+.pn-table-wrap .zf-btn-sm {
+  white-space: nowrap;
+}
+.pn-page code {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 639px) {
+  .pn-table-wrap caption {
+    display: block;
+    width: 100%;
+    padding-left: 0;
+  }
+}

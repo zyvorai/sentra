@@ -43,6 +43,9 @@ const Usage = lazy(() => import('./pages/Usage'))
 const ModelAccess = lazy(() => import('./pages/ModelAccess'))
 const Registry = lazy(() => import('./pages/Registry'))
 const AgentPools = lazy(() => import('./pages/AgentPools'))
+const AgentAlerts = lazy(() => import('./pages/AgentAlerts'))
+const A2aRemotes = lazy(() => import('./pages/A2aRemotes'))
+const EmailTriggers = lazy(() => import('./pages/EmailTriggers'))
 const ReleaseReview = lazy(() => import('./pages/registry/ReleaseReview'))
 const Tools = lazy(() => import('./pages/Tools'))
 const Triggers = lazy(() => import('./pages/Triggers'))
@@ -222,6 +225,9 @@ function ConsoleRoutes() {
             <Route path="ai/improve" element={<AiImprove />} />
             <Route path="agents" element={<Registry />} />
             <Route path="agents/pools" element={<AgentPools />} />
+            <Route path="agents/alerts" element={<AgentAlerts />} />
+            <Route path="agents/remotes" element={<A2aRemotes />} />
+            <Route path="agents/email" element={<EmailTriggers />} />
             <Route path="release-review" element={<ReleaseReview />} />
             <Route path="tools" element={<Tools />} />
             <Route path="triggers" element={<Triggers />} />
