@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Fabric, evaluateRun } from "../src/index.js";
+import { Sentra, evaluateRun } from "../src/index.js";
 
 const item = (name, passed = true, cost = 0) => ({ name, passed, cost, checks: [] });
 const run = (results, changes = {}) => ({
@@ -12,7 +12,7 @@ const done = run([item("a"), item("b")]);
 const started = { ...done, status: "running", results: [] };
 function fixture(responses) {
   const calls = [];
-  const client = new Fabric({ fetch: async (url, init) => {
+  const client = new Sentra({ fetch: async (url, init) => {
     calls.push([init.method, url, init.body]);
     return Response.json(responses.shift());
   } });

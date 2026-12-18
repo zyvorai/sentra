@@ -6,7 +6,7 @@ import { readFile, open, link, unlink, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { Fabric } from "./index.js";
+import { Sentra } from "./index.js";
 import { collectEvidence, verifyEvidence } from "./evidence.js";
 
 const HELP = `Usage:
@@ -50,7 +50,7 @@ export async function savePrivate(path, contents) {
 }
 
 export async function run(args, { env = process.env, write = (s) => process.stdout.write(s),
-  clientFactory = (settings) => new Fabric(settings) } = {}) {
+  clientFactory = (settings) => new Sentra(settings) } = {}) {
   const [command, ...rest] = args;
   if (command === "verify" && rest.length === 1) {
     if ((await stat(rest[0])).size > 64 * 1024 * 1024) throw new Error("bundle exceeds 64 MiB");

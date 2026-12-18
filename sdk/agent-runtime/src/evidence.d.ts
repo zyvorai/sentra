@@ -1,4 +1,4 @@
-import type { Fabric } from "./index.js";
+import type { Sentra } from "./index.js";
 
 export declare const EVIDENCE_FORMAT: "zyvor-merion-evidence-v1";
 
@@ -27,7 +27,7 @@ export interface EvidenceBundle {
   integrity: { algorithm: "sha256"; digest: string };
 }
 
-export declare function collectEvidence(client: Fabric, options: {
+export declare function collectEvidence(client: Sentra, options: {
   sessionId: string;
   exportToken: string;
   capturedAt?: () => string;

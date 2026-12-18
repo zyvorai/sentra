@@ -3,7 +3,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Fabric, defineAgent } from "../src/index.js";
+import { Sentra, defineAgent } from "../src/index.js";
 
 test("defineAgent validates definitions", () => {
   const fn = async () => 1;
@@ -13,9 +13,9 @@ test("defineAgent validates definitions", () => {
 
 test("session create uses bearer token and model-independent input", async () => {
   const calls = [];
-  const client = new Fabric({
-    baseUrl: "https://fabric.example",
-    token: "fabric-token",
+  const client = new Sentra({
+    baseUrl: "https://sentra.example",
+    token: "sentra-token",
     fetch: async (url, init) => {
       calls.push({ url, init });
       return new Response(JSON.stringify({
@@ -26,8 +26,8 @@ test("session create uses bearer token and model-independent input", async () =>
   });
   const session = await client.agent("research").run({ prompt: "hello", model: "anything" });
   assert.equal(session.id, "s1");
-  assert.equal(calls[0].url, "https://fabric.example/v1/sessions");
-  assert.equal(calls[0].init.headers.authorization, "Bearer fabric-token");
+  assert.equal(calls[0].url, "https://sentra.example/v1/sessions");
+  assert.equal(calls[0].init.headers.authorization, "Bearer sentra-token");
   assert.deepEqual(JSON.parse(calls[0].init.body), {
     agent: "research", input: { prompt: "hello", model: "anything" },
   });
@@ -35,7 +35,7 @@ test("session create uses bearer token and model-independent input", async () =>
 
 test("steer targets the durable session endpoint", async () => {
   let seen;
-  const client = new Fabric({
+  const client = new Sentra({
     fetch: async (url, init) => {
       seen = { url, init };
       return new Response(JSON.stringify({ accepted: true }), { status: 202, headers: { "content-type": "application/json" } });
@@ -50,7 +50,7 @@ test("steer targets the durable session endpoint", async () => {
 
 test("request_id is forwarded for idempotent session creation", async () => {
   let body;
-  const client = new Fabric({
+  const client = new Sentra({
     fetch: async (_url, init) => {
       body = JSON.parse(init.body);
       return new Response(JSON.stringify({
@@ -67,7 +67,7 @@ test("request_id is forwarded for idempotent session creation", async () => {
 test("createMany bounds concurrency and preserves result order", async () => {
   let active = 0;
   let peak = 0;
-  const client = new Fabric({
+  const client = new Sentra({
     fetch: async (_url, init) => {
       const request = JSON.parse(init.body);
       active += 1;
@@ -93,13 +93,13 @@ test("createMany bounds concurrency and preserves result order", async () => {
 });
 
 test("createMany rejects invalid concurrency", async () => {
-  const client = new Fabric({ fetch: async () => { throw new Error("should not fetch"); } });
+  const client = new Sentra({ fetch: async () => { throw new Error("should not fetch"); } });
   await assert.rejects(() => client.sessions.createMany([], { concurrency: 0 }), /positive integer/);
 });
 
 test("warm-pool SDK endpoints are agent scoped", async () => {
   const calls = [];
-  const client = new Fabric({
+  const client = new Sentra({
     fetch: async (url, init) => {
       calls.push({ url, init });
       return new Response(JSON.stringify({
@@ -117,7 +117,7 @@ test("warm-pool SDK endpoints are agent scoped", async () => {
 });
 
 test("result surfaces TTL expiry distinctly", async () => {
-  const client = new Fabric({
+  const client = new Sentra({
     fetch: async () => new Response("", { status: 500 }),
   });
   const { Session } = await import("../src/index.js");
@@ -133,7 +133,7 @@ test("result surfaces TTL expiry distinctly", async () => {
 
 test("start_policy is forwarded for warm scheduling control", async () => {
   let body;
-  const client = new Fabric({
+  const client = new Sentra({
     fetch: async (_url, init) => {
       body = JSON.parse(init.body);
       return new Response(JSON.stringify({
@@ -149,7 +149,7 @@ test("start_policy is forwarded for warm scheduling control", async () => {
 
 test("Keep evidence requests encode filters and keep export capability in a header", async () => {
   const calls = [];
-  const client = new Fabric({
+  const client = new Sentra({
     baseUrl: "https://keep.example/",
     token: "operator-token",
     fetch: async (url, init) => {
@@ -175,7 +175,7 @@ test("Keep evidence requests encode filters and keep export capability in a head
 
 test("Keep approval decisions validate scope before sending and surface runtime conflicts", async () => {
   const calls = [];
-  const client = new Fabric({
+  const client = new Sentra({
     fetch: async (url, init) => {
       calls.push({ url, init });
       if (init.method === "POST") return new Response(JSON.stringify({ error: "approval is already decided" }),
@@ -195,13 +195,13 @@ test("Keep approval decisions validate scope before sending and surface runtime 
 });
 
 test("full audit export requires an explicit scoped capability", async () => {
-  const client = new Fabric({ fetch: async () => { throw new Error("must not call runtime"); } });
+  const client = new Sentra({ fetch: async () => { throw new Error("must not call runtime"); } });
   assert.throws(() => client.evidence.exportAudit({}), /exportToken is required/);
 });
 
 test("identity API mints scoped user tokens and revokes without exposing tokens in URLs", async () => {
   const calls = [];
-  const client = new Fabric({
+  const client = new Sentra({
     token: "operator-token",
     fetch: async (url, init) => {
       calls.push({ url, init });
@@ -229,7 +229,7 @@ test("evals create, start, filter history and delete through the runtime", async
   const run = { id: "r1", eval_id: set.id, status: "running" };
   const responses = [set, { items: [set] }, run, { items: [run] }, { items: [] }];
   const calls = [];
-  const client = new Fabric({ baseUrl: "https://runtime.test", token: "test", fetch: async (url, init) => {
+  const client = new Sentra({ baseUrl: "https://runtime.test", token: "test", fetch: async (url, init) => {
     assert.equal(init.headers.authorization, "Bearer test");
     calls.push([init.method, new URL(url).pathname + new URL(url).search, init.body]);
     return responses.length ? Response.json(responses.shift()) : new Response(null, { status: 204 });
@@ -252,7 +252,7 @@ test("evals create, start, filter history and delete through the runtime", async
 
 test("evals surface admission errors without retrying a paid run", async () => {
   let calls = 0;
-  const client = new Fabric({ fetch: async () => {
+  const client = new Sentra({ fetch: async () => {
     calls++;
     return Response.json({ error: "this eval is already running" }, { status: 429 });
   } });

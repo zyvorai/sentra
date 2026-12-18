@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Fabric, Session } from "../src/index.js";
+import { Sentra, Session } from "../src/index.js";
 
 function fixture(fetch) {
-  const client = new Fabric({ baseUrl: "https://runtime.example/api", token: "test", fetch });
+  const client = new Sentra({ baseUrl: "https://runtime.example/api", token: "test", fetch });
   return new Session(client, { id: "run", status: "running", last_event_seq: 0 });
 }
 

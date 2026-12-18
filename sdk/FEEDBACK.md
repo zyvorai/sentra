@@ -22,9 +22,9 @@ print([row["session_id"] for row in report["sessions"] if row["disputed"]])
 ```
 
 ```js
-import { Fabric, previewRegression, reviewFeedback } from "@zyvor/sentra-agent";
+import { Sentra, previewRegression, reviewFeedback } from "@zyvor/sentra-agent";
 
-const client = new Fabric();
+const client = new Sentra();
 const report = reviewFeedback(await client.feedback.list({ agent: "billing" }));
 console.log(report.versions);
 console.log(report.sessions.filter(row => row.disputed).map(row => row.session_id));

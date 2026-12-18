@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Fabric } from "./index.js";
+import { Sentra } from "./index.js";
 import { runWorkflow } from "./workflow.js";
 import { save, readState, lock } from "./workflow-store.js";
 import { github, publishDraft, snapshotIssue } from "./github-api.js";
@@ -48,7 +48,7 @@ export async function githubCommand(args) {
   const snapshot = await readJson(source);
   const workflow = issueWorkflow(snapshot);
   if (prepare || mode === "resume") {
-    const client = new Fabric({ baseUrl: process.env.FABRIC_AGENT_URL, token: process.env.FABRIC_AGENT_TOKEN });
+    const client = new Sentra({ baseUrl: (process.env.SENTRA_AGENT_URL || process.env.FABRIC_AGENT_URL), token: (process.env.SENTRA_AGENT_TOKEN || process.env.FABRIC_AGENT_TOKEN) });
     const controller = new AbortController();
     const stop = () => controller.abort();
     process.on("SIGINT", stop);

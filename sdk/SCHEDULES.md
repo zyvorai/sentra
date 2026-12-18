@@ -28,9 +28,9 @@ print(next(row for row in report["rows"] if row["id"] == job["id"]))
 ## JavaScript and TypeScript
 
 ```js
-import { Fabric, previewCron, reviewSchedules } from "@zyvor/sentra-agent";
+import { Sentra, previewCron, reviewSchedules } from "@zyvor/sentra-agent";
 
-const client = new Fabric();
+const client = new Sentra();
 const cron = "0 9 * * 1-5";
 console.log(previewCron(cron, { after: "2026-12-31T23:00:00Z", count: 3 }));
 

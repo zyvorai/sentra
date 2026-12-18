@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline/promises";
-import { Fabric } from "@zyvor/sentra-agent";
+import { Sentra } from "@zyvor/sentra-agent";
 import { reviewMissionFunding } from "@zyvor/sentra-agent/workflow";
 
 const [command, current, proposed, checkpoint, ...extra] = process.argv.slice(2);
@@ -11,7 +11,7 @@ async function main() {
   if (!["preview", "apply"].includes(command) || !checkpoint || extra.length) {
     throw Error("Expected preview|apply <current.json> <proposed.json> <checkpoint>");
   }
-  const api = new Fabric({ baseUrl: process.env.FABRIC_AGENT_URL, token: process.env.FABRIC_AGENT_TOKEN });
+  const api = new Sentra({ baseUrl: process.env.SENTRA_AGENT_URL, token: process.env.SENTRA_AGENT_TOKEN });
   const options = { checkpoint };
   if (command === "apply") {
     if (!process.stdin.isTTY || !process.stderr.isTTY) throw Error("Interactive approval required");

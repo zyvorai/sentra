@@ -13,7 +13,7 @@ reviews the exact edits and supplies the approval digest to publish a draft.
 ## 1. Deploy the four roles
 
 Run the examples from sdk/agent-runtime after installing SDK dependencies.
-Set FABRIC_AGENT_URL and FABRIC_AGENT_TOKEN for your runtime. Substitute a
+Set SENTRA_AGENT_URL and SENTRA_AGENT_TOKEN for your runtime. Substitute a
 trusted template, model socket and host-side grant. The three model agents
 send selected repository content and issue text to that socket. Check any
 provider fallback settings before using private data.

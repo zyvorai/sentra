@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline/promises";
-import { Fabric } from "@zyvor/sentra-agent";
+import { Sentra } from "@zyvor/sentra-agent";
 import { createBriefEvidence } from "@zyvor/sentra-agent/evidence";
 import { runBrief } from "@zyvor/sentra-agent/team";
 
@@ -25,8 +25,8 @@ if (mode === "--usage") {
   throw new Error("Expected <input.json> [--checkpoint|--resume|--inspect <path> | --retry <path> <worker-session-id> ...]");
 }
 const { objective, sources } = JSON.parse(await readFile(file, "utf8"));
-const client = new Fabric({ baseUrl: process.env.FABRIC_AGENT_URL, token: process.env.FABRIC_AGENT_TOKEN });
-const config = { objective, sources, user_id: process.env.FABRIC_USER_ID };
+const client = new Sentra({ baseUrl: process.env.SENTRA_AGENT_URL, token: process.env.SENTRA_AGENT_TOKEN });
+const config = { objective, sources, user_id: process.env.SENTRA_USER_ID };
 if (mode === "--usage") {
   const priceFile = extra.length ? JSON.parse(await readFile(extra[0], "utf8")) : {};
   const budget = extra.length === 2 ? Number(extra[1]) : undefined;

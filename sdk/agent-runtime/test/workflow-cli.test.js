@@ -81,8 +81,8 @@ async function setup(t, mode) {
   });
   const env = {
     ...process.env,
-    FABRIC_AGENT_URL: "http://127.0.0.1:" + server.address().port,
-    FABRIC_AGENT_TOKEN: "local-fixture",
+    SENTRA_AGENT_URL: "http://127.0.0.1:" + server.address().port,
+    SENTRA_AGENT_TOKEN: "local-fixture",
   };
   await writeFile(join(cwd, "plan.json"), JSON.stringify({ steps: [
     { id: "a", agent: "reader", input: "sensitive-input" },

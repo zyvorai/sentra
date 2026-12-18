@@ -6,7 +6,7 @@ import argparse
 import json
 import sys
 
-from .client import ZyvorFabricClient
+from .client import ZyvorSentraClient
 
 
 def _print_result(result, output_format="json"):
@@ -195,7 +195,7 @@ def main():
         parser.print_help()
         sys.exit(1)
 
-    client = ZyvorFabricClient(args.url, args.token)
+    client = ZyvorSentraClient(args.url, args.token)
     fmt = args.output
 
     try:
@@ -213,7 +213,7 @@ def main():
         sys.exit(1)
 
 
-def _dispatch(client: ZyvorFabricClient, args) -> object:
+def _dispatch(client: ZyvorSentraClient, args) -> object:
     """Dispatch CLI command to the appropriate client method."""
     cmd = args.command
 

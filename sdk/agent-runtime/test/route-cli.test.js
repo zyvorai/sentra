@@ -14,7 +14,7 @@ function cli(...args) {
   return new Promise(resolve => {
     execFile(process.execPath, ["src/cli.js", ...args], {
       cwd, timeout: 15000,
-      env: { ...process.env, FABRIC_AGENT_URL: "http://127.0.0.1:1", FABRIC_AGENT_TOKEN: "" },
+      env: { ...process.env, SENTRA_AGENT_URL: "http://127.0.0.1:1", SENTRA_AGENT_TOKEN: "" },
     }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
   });
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Fabric } from "../src/index.js";
+import { Sentra } from "../src/index.js";
 
 const request = (request_id, overrides = {}) => ({
   agent: "reader", request_id, input: { doc: "private-input" }, ...overrides,
@@ -13,7 +13,7 @@ const requests = () => [request("one"), request("two"), request("three")];
 
 function fixture(items, create = row => Response.json(session(row))) {
   const writes = [];
-  const client = new Fabric({
+  const client = new Sentra({
     token: "private-token",
     fetch: async (url, init) => {
       assert.equal(new URL(url).pathname, "/v1/sessions");
@@ -31,7 +31,7 @@ function fixture(items, create = row => Response.json(session(row))) {
 
 test("rejects batch mistakes before issuing even a list request", async () => {
   let calls = 0;
-  const api = new Fabric({ fetch: async () => { calls++; } }).sessions;
+  const api = new Sentra({ fetch: async () => { calls++; } }).sessions;
   for (const fields of [
     { request_id: "bad key" }, { request_id: "a".repeat(129) }, { agent: "" },
     { input: [NaN] }, { input: new Date() }, { input: 2 ** 53 }, { user_id: "a..b" },

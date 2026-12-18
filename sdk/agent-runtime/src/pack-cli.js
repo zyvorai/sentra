@@ -18,7 +18,7 @@ function flagsOf(argv) {
   return out;
 }
 
-/** `fabric-agent pack <deploy|bundle|keys> ...` */
+/** `sentra-agent pack <deploy|bundle|keys> ...` */
 export async function runPackCommand(argv) {
   const [sub, ...rest] = argv;
   try {
@@ -29,8 +29,8 @@ export async function runPackCommand(argv) {
       process.env[seedVar] ||
       (f["seed-env"] ? undefined : process.env.KEEP_POLICY_SEED) ||
       undefined;
-    const url = f.url || process.env.FABRIC_AGENT_URL || (process.env.MERION_API ?? process.env.KEEP_API) || "http://127.0.0.1:9096";
-    const token = f.token || process.env.FABRIC_AGENT_TOKEN || (process.env.MERION_TOKEN ?? process.env.KEEP_TOKEN);
+    const url = f.url || (process.env.SENTRA_AGENT_URL || process.env.FABRIC_AGENT_URL) || (process.env.MERION_API ?? process.env.KEEP_API) || "http://127.0.0.1:9096";
+    const token = f.token || (process.env.SENTRA_AGENT_TOKEN || process.env.FABRIC_AGENT_TOKEN) || (process.env.MERION_TOKEN ?? process.env.KEEP_TOKEN);
 
     if (sub === "keys") {
       if (!seed) throw new Error(`set ${seedVar} to a 32-byte hex seed (openssl rand -hex 32)`);
@@ -38,7 +38,7 @@ export async function runPackCommand(argv) {
       return;
     }
     const dir = f._[0];
-    if (!dir) throw new Error("usage: fabric-agent pack <deploy|bundle> <dir>");
+    if (!dir) throw new Error("usage: sentra-agent pack <deploy|bundle> <dir>");
 
     if (sub === "deploy") {
       const r = await deployPack(dir, { url, token, seed, run: f.run, test: f.test, dryRun: f["dry-run"] });
@@ -58,7 +58,7 @@ export async function runPackCommand(argv) {
       console.log('Upload it in the console: Keep → "Deploy a pack".');
       return;
     }
-    throw new Error("usage: fabric-agent pack <deploy|bundle|keys> ...");
+    throw new Error("usage: sentra-agent pack <deploy|bundle|keys> ...");
   } catch (error) {
     console.error(error.message);
     process.exit(1);

@@ -1,15 +1,15 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-// `fabric-agent eval run <eval id|name>`: run a saved evaluation against the agent's live version and exit non-zero
+// `sentra-agent eval run <eval id|name>`: run a saved evaluation against the agent's live version and exit non-zero
 // when the result is below the gate, so a pipeline can stop a release. Exit codes: 0 gate passed, 2 gate failed,
 // 1 usage or runtime error (the same convention as `route`).
 import { appendFile } from "node:fs/promises";
-import { Fabric, evaluateRun } from "./index.js";
+import { Sentra, evaluateRun } from "./index.js";
 
 const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
-export const EVAL_USAGE = `fabric-agent eval run <eval id or name> [options]
+export const EVAL_USAGE = `sentra-agent eval run <eval id or name> [options]
 
 Starts the saved evaluation, waits for it and checks the result against a gate.
 Exit 0 when the gate passes, 2 when it fails, 1 on an error.
@@ -118,9 +118,9 @@ export async function evalCommand(args, io = {}) {
     console.error(error.message + "\n\n" + EVAL_USAGE);
     return 1;
   }
-  const client = new Fabric({
-    baseUrl: opts.url || env.FABRIC_AGENT_URL || "http://127.0.0.1:9096",
-    token: opts.token || env.FABRIC_AGENT_TOKEN,
+  const client = new Sentra({
+    baseUrl: opts.url || (env.SENTRA_AGENT_URL || env.FABRIC_AGENT_URL) || "http://127.0.0.1:9096",
+    token: opts.token || (env.SENTRA_AGENT_TOKEN || env.FABRIC_AGENT_TOKEN),
     ...(io.fetch ? { fetch: io.fetch } : {}),
   });
   const set = await resolveEval(client, opts.target);

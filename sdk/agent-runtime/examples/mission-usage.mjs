@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { readFile } from "node:fs/promises";
-import { Fabric } from "@zyvor/sentra-agent";
+import { Sentra } from "@zyvor/sentra-agent";
 import { missionUsage } from "@zyvor/sentra-agent/workflow";
 
 const [file, checkpoint, prices, amount, ...extra] = process.argv.slice(2);
@@ -11,7 +11,7 @@ async function main() {
       (amount !== undefined && !/^\d+(?:\.\d+)?$/.test(amount))) {
     throw Error("Expected <config> <checkpoint> [prices.json [budget]]");
   }
-  const api = new Fabric({ baseUrl: process.env.FABRIC_AGENT_URL, token: process.env.FABRIC_AGENT_TOKEN });
+  const api = new Sentra({ baseUrl: process.env.SENTRA_AGENT_URL, token: process.env.SENTRA_AGENT_TOKEN });
   const report = await missionUsage(api, await json(file), {
     checkpoint, priceFile: prices ? await json(prices) : undefined,
     budget: amount === undefined ? undefined : Number(amount),

@@ -238,7 +238,7 @@ test("CLI uses distinct credentials and cannot publish from prepare, review or a
   let publishing = false;
   t.mock.method(console, "log", text => output.push(JSON.parse(text)));
   const env = { SENTRA_GITHUB_READ_TOKEN: "reader", SENTRA_GITHUB_WRITE_TOKEN: "writer",
-    FABRIC_AGENT_URL: "http://runtime.local", FABRIC_AGENT_TOKEN: "runtime" };
+    SENTRA_AGENT_URL: "http://runtime.local", SENTRA_AGENT_TOKEN: "runtime" };
   for (const [key, value] of Object.entries(env)) {
     const old = process.env[key];
     process.env[key] = value;

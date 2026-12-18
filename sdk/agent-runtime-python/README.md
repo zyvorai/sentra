@@ -4,15 +4,15 @@ Use Python 3.10+ to operate already deployed agents. The client uses only the
 standard library. Agent code still runs in the configured guest runtime.
 
 From the repository root run `python -m pip install ./sdk/agent-runtime-python`.
-Set FABRIC_AGENT_URL to the runtime endpoint (use HTTPS for remote hosts)
-and FABRIC_AGENT_TOKEN to a scoped bearer token.
+Set SENTRA_AGENT_URL to the runtime endpoint (use HTTPS for remote hosts)
+and SENTRA_AGENT_TOKEN to a scoped bearer token.
 
 ```python
 import os
 from uuid import uuid4
 from sentra_agent import Client
 
-client = Client(os.environ["FABRIC_AGENT_URL"], token=os.environ["FABRIC_AGENT_TOKEN"])
+client = Client(os.environ["SENTRA_AGENT_URL"], token=os.environ["SENTRA_AGENT_TOKEN"])
 task_id = str(uuid4())  # Persist this ID and reuse it if the request times out.
 session = client.create_session("echo-agent", {"text": "hello"}, request_id=task_id)
 print(client.get_session(session["id"])["status"])

@@ -20,7 +20,7 @@ export function defineAgent(definition) {
   return definition;
 }
 
-export class Fabric {
+export class Sentra {
   constructor({ baseUrl = "http://127.0.0.1:9096", token, fetch: fetchImpl = globalThis.fetch } = {}) {
     if (typeof fetchImpl !== "function") throw new TypeError("fetch implementation is required");
     this.baseUrl = baseUrl.replace(/\/$/, "");
@@ -153,7 +153,7 @@ export class Fabric {
     });
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
-      const error = new Error(payload?.error || `Fabric Agent Runtime returned HTTP ${response.status}`);
+      const error = new Error(payload?.error || `Sentra Agent Runtime returned HTTP ${response.status}`);
       error.status = response.status;
       throw error;
     }
@@ -161,6 +161,9 @@ export class Fabric {
     return response.json();
   }
 }
+
+/** @deprecated Use `Sentra`. Kept so existing `import { Fabric }` code keeps working. */
+export { Sentra as Fabric };
 
 function query(params) {
   const search = new URLSearchParams();

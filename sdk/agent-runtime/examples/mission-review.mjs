@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline/promises";
-import { Fabric } from "@zyvor/sentra-agent";
+import { Sentra } from "@zyvor/sentra-agent";
 import { readMissionDecisions, runReviewedMission, summarizeMissionDecisions } from "@zyvor/sentra-agent/review";
 
 const [command, ...args] = process.argv.slice(2);
@@ -19,7 +19,7 @@ async function main() {
     throw Error("Expected history <checkpoint> [hash], summary <checkpoints...> or interactive run|resume <config> <checkpoint> <operator> [hash]");
   }
   const config = JSON.parse(await readFile(file, "utf8"));
-  const client = new Fabric({ baseUrl: process.env.FABRIC_AGENT_URL, token: process.env.FABRIC_AGENT_TOKEN });
+  const client = new Sentra({ baseUrl: process.env.SENTRA_AGENT_URL, token: process.env.SENTRA_AGENT_TOKEN });
   const prompt = createInterface({ input: process.stdin, output: process.stderr });
   async function ask(request, action) {
     console.error(display(request));

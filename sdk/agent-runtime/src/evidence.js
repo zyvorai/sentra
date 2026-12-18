@@ -35,7 +35,7 @@ export async function collectEvidence(client, { sessionId, exportToken, captured
   assertId(sessionId, "sessionId");
   if (typeof exportToken !== "string" || !exportToken) throw new TypeError("exportToken is required");
   if (!client?.evidence?.cockpit || !client.evidence.exportAudit || !client.evidence.receipts) {
-    throw new TypeError("a Fabric SDK client with evidence APIs is required");
+    throw new TypeError("a Sentra SDK client with evidence APIs is required");
   }
   const startedAt = capturedAt();
   const cockpit = await client.evidence.cockpit(sessionId);

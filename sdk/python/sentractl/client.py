@@ -6,7 +6,7 @@ import requests
 from typing import Optional, List, Dict, Any
 
 
-class ZyvorFabricClient:
+class ZyvorSentraClient:
     """Python SDK client for sentrad REST API.
 
     Provides methods for managing VMs, datacenters, clusters, hosts,
@@ -1268,3 +1268,7 @@ class ZyvorFabricClient:
     def metrics(self) -> str:
         """Get Prometheus metrics."""
         return self._get_raw("/metrics")
+
+
+# Deprecated alias: the old class name keeps working.
+ZyvorFabricClient = ZyvorSentraClient
