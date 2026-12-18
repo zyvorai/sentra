@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { AnimatedNumber, Donut } from './ui'
-import { LiveFabric } from './LiveFabric'
+import { LiveSentra } from './LiveSentra'
 import { LoadBar } from './LoadBar'
 import { fleetCounts } from '../lib/fleet'
 import { SAMPLE_FLEET } from '../lib/sampleFleet'
@@ -66,7 +66,7 @@ export function ConsoleMock() {
                   ))}
                 </div>
               </div>
-              <div className="hidden rounded-xl border border-[var(--zf-hairline)] bg-[var(--zf-surface)] p-2 sm:block"><LiveFabric vms={SAMPLE_FLEET} decorative /></div>
+              <div className="hidden rounded-xl border border-[var(--zf-hairline)] bg-[var(--zf-surface)] p-2 sm:block"><LiveSentra vms={SAMPLE_FLEET} decorative /></div>
               <div className="flex items-center justify-center rounded-xl border border-[var(--zf-hairline)] bg-[var(--zf-surface)] p-2">
                 <Donut
                   size={96}

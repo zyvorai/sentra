@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { FlowLine } from '../ui'
-import { LiveFabric } from '../LiveFabric'
+import { LiveSentra } from '../LiveSentra'
 import { SealedPipeline } from '../merion/SealedPipeline'
 import { SAMPLE_FLEET } from '../../lib/sampleFleet'
 
@@ -10,7 +10,7 @@ import { SAMPLE_FLEET } from '../../lib/sampleFleet'
 export function VmVisual() {
   return (
     <div className="mx-auto h-52 w-full max-w-xs">
-      <LiveFabric vms={SAMPLE_FLEET} decorative />
+      <LiveSentra vms={SAMPLE_FLEET} decorative />
     </div>
   )
 }

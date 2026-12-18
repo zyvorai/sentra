@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { StaticRouter } from 'react-router'
-import { LiveFabric } from '../LiveFabric'
+import { LiveSentra } from '../LiveSentra'
 import { LoadBar } from '../LoadBar'
 import { GettingStarted } from '../GettingStarted'
 import { StatusBadge } from '../ui'
@@ -18,9 +18,9 @@ import { fleetCounts } from '../../lib/fleet'
 
 const vm = (name: string, state: string) => ({ name, state })
 
-describe('LiveFabric', () => {
+describe('LiveSentra', () => {
   it('has one node per VM, in the colour of its state, and says what it shows in words', () => {
-    const html = renderToStaticMarkup(<LiveFabric vms={[vm('a', 'running'), vm('b', 'paused'), vm('c', 'failed'), vm('d', 'stopped')]} />)
+    const html = renderToStaticMarkup(<LiveSentra vms={[vm('a', 'running'), vm('b', 'paused'), vm('c', 'failed'), vm('d', 'stopped')]} />)
     expect(html).toContain('aria-label="4 virtual machines: 1 running, 1 paused, 1 stopped, 1 failed"')
     expect(html).toContain('role="img"')
     for (const n of ['a: running', 'b: paused', 'c: failed', 'd: stopped']) expect(html).toContain(`<title>${n}</title>`)
@@ -29,15 +29,15 @@ describe('LiveFabric', () => {
   })
 
   it('moves only the running VM\'s line', () => {
-    const html = renderToStaticMarkup(<LiveFabric vms={[vm('a', 'running'), vm('b', 'stopped')]} />)
+    const html = renderToStaticMarkup(<LiveSentra vms={[vm('a', 'running'), vm('b', 'stopped')]} />)
     expect((html.match(/class="zf-flow"/g) ?? []).length).toBe(1)
   })
 
   it('shows the empty core for no VMs, and says how many did not fit', () => {
-    const empty = renderToStaticMarkup(<LiveFabric vms={[]} />)
+    const empty = renderToStaticMarkup(<LiveSentra vms={[]} />)
     expect(empty).toContain('No virtual machines yet')
     expect(empty).not.toContain('<title>')
-    const many = renderToStaticMarkup(<LiveFabric vms={Array.from({ length: 11 }, (_, i) => vm(`vm-${i}`, 'running'))} />)
+    const many = renderToStaticMarkup(<LiveSentra vms={Array.from({ length: 11 }, (_, i) => vm(`vm-${i}`, 'running'))} />)
     expect(many).toContain('+3 more')
     expect((many.match(/<title>/g) ?? []).length).toBe(8)
   })
@@ -80,9 +80,9 @@ describe('StatusBadge', () => {
   })
 })
 
-describe('decorative LiveFabric', () => {
+describe('decorative LiveSentra', () => {
   it('is hidden from assistive tech and carries no role, label or titles', () => {
-    const html = renderToStaticMarkup(<LiveFabric vms={SAMPLE_FLEET} decorative />)
+    const html = renderToStaticMarkup(<LiveSentra vms={SAMPLE_FLEET} decorative />)
     expect(html).toContain('aria-hidden="true"')
     expect(html).not.toContain('role="img"')
     expect(html).not.toContain('aria-label')
