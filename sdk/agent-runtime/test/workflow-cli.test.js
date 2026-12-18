@@ -326,3 +326,29 @@ test("fund-retry reserves for downstream work and only writes with explicit --ou
   assert.equal(JSON.parse(saved.stdout).status, "prepared");
   assert.ok(requests.slice(count).every(line => line.startsWith("GET ")));
 });
+
+test("settle accounts for skipped work and never reads inherited session data", async t => {
+  const { cwd, run, requests, sessions } = await setup(t, "failed");
+  assert.equal((await run("run", "plan.json", "original.json")).code, 2);
+  for (const session of sessions.values()) session.status = "failed";
+  const priceFile = { currency: "USD", prices: { demo: { input_per_mtok: 1, output_per_mtok: 1 } } };
+  const spend = { priceFile, limitMicros: 3000, reserveMicros: 1000 };
+  await writeFile(join(cwd, "fund.json"), JSON.stringify({ spend }));
+  await writeFile(join(cwd, "prices.json"), JSON.stringify({ priceFile }));
+  const prepared = await run("fund-retry", "plan.json", "fund.json", "original.json", "--out", "retry.json");
+  assert.equal(prepared.code, 0, prepared.stderr);
+  const args = ["settle", "plan.json", "prices.json", "retry.json"];
+  assert.equal((await run(...args)).code, 2);
+  assert.equal((await run("resume", "plan.json", "retry.json")).code, 2);
+  for (const session of sessions.values()) session.status = "failed";
+  const count = requests.length;
+  const result = await run(...args);
+  assert.equal(result.code, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.totals.varianceMicros, -1000);
+  assert.equal(report.steps[1].status, "skipped");
+  assert.equal(report.steps[1].actualMicros, 0);
+  assert.equal(requests.length - count, 2);
+  assert.equal(requests[count], "GET /v1/sessions/2");
+  assert.doesNotMatch(result.stdout, /sensitive|local-fixture/);
+});

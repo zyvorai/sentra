@@ -129,6 +129,13 @@ export async function fundRetry(client, plan, load, requestFor, options) {
   const next = retryState(plan, state, actions);
   next.fundingReview = { reviewHash, currency: usage.currency, spentMicros,
     reservedMicros: reservation.reservedMicros, limitMicros };
+  next.fundingReview.details = {
+    priceHash: digest(priceFile),
+    allocations: next.jobs.filter(job => job.status === "queued").map(({ id, agent }) => ({
+      id, reservedMicros: Object.hasOwn(spend.agents ?? {}, agent) ? spend.agents[agent] : spend.reserveMicros,
+    })),
+    limits: agentBudgets.map(({ agent, limitMicros, spentMicros }) => ({ agent, limitMicros, spentMicros })),
+  };
   publish(snapshots, target, next);
   return { ...result, status: "prepared", runId: next.runId };
 }

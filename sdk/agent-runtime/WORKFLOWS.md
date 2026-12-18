@@ -513,3 +513,55 @@ does not authenticate a reviewer or prevent multiple separate approvals.
 A prepared checkpoint records the review hash, currency, past charges,
 reserve and overall limit in `fundingReview`. This receipt describes the
 decision at preparation time. Use `workflow usage` for subsequent spending.
+
+## Compare a funded retry with its reserve
+
+After resuming a funded retry, run the following read-only check against
+its checkpoint. Supply the same plan, endpoint and credentials used for
+execution. Only the funded child checkpoint is needed.
+
+```sh
+fabric-agent workflow settle plan.json settlement.json next.json
+```
+
+In `settlement.json`, put the original `spend.priceFile` under the top-level
+key `priceFile`. Include the original top-level `policy` for guarded runs.
+Keep the price file's key order unchanged. For example, the funding example
+above uses these settings for an unguarded run.
+
+```json
+{
+  "priceFile": {
+    "currency": "USD",
+    "prices": {
+      "example-model": { "input_per_mtok": 1, "output_per_mtok": 2 }
+    }
+  }
+}
+```
+
+The SDK exports `settleWorkflowRetry(client, plan, { checkpoint, policy, priceFile })`.
+New funding receipts record each queued step's allocation, a price file hash
+and any per-agent ceilings. Older receipts lack these details. Use
+`workflow usage` with the full checkpoint history for those runs.
+
+The report reads audit data only for the funded attempts. A skipped step
+uses zero of its reserve. A failed step can still incur model charges.
+An inherited result has no new charge. Each amount is in millionths of
+the receipt currency, rounded up per session using the original rates.
+
+- `knownMicros` sums attempts with complete audit evidence. Incomplete
+  groups return null for actual cost, variance and remaining funds.
+- `varianceMicros` is the retry cost minus its reserve. A positive value
+  means an overrun. An agent overrun can fail the check even when another
+  agent used less than its allocation.
+- `remainingMicros` subtracts previously reviewed charges and retry costs
+  from the limit. Agents without a separate ceiling have null remaining
+  funds and prior charges.
+
+Exit code 0 means the cost comparison is complete and within both reserves
+and limits. Check workflow status separately for task success. Exit code 2
+means an overrun or incomplete evidence. Invalid receipts, changed prices,
+identity mismatches and command errors return 1. Use trusted local files.
+This estimate cannot verify provider invoices, revise older charges or
+account for work outside the receipt.

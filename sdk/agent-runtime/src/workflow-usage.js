@@ -3,7 +3,7 @@ import { add, collectAuditUsage, counters } from "./audit-usage.js";
 import { inputDigest } from "./mission-usage.js";
 import { inspectHistory } from "./workflow-history.js";
 
-function verify(session, entry) {
+export function verifyWorkflowSession(session, entry) {
   const { step, runId, sessionId, agent, expected, pin, status } = entry;
   if (session.id !== sessionId || session.agent !== agent ||
       session.request_id !== "workflow:" + runId + ":" + step ||
@@ -55,7 +55,7 @@ export async function collectWorkflowUsage(client, plan, paths, load, requestFor
       expected: inputs.get(runId).get(id), pin: plan.digests?.[agent],
       role: agent, attempt: retry ? 2 : 1 });
   });
-  const audit = await collectAuditUsage(client, history.rootRunId, entries, verify, options);
+  const audit = await collectAuditUsage(client, history.rootRunId, entries, verifyWorkflowSession, options);
   const sessions = audit.sessions.map(({ usage, issues, status }, index) => {
     const { runId, step, agent, retry } = entries[index];
     return { runId, step, agent, retry, status, usage, issues };

@@ -3,6 +3,7 @@ export { workflowHistory } from "./workflow-history.js";
 export { analyzeWorkflow } from "./workflow-analysis.js";
 export { preflightWorkflow } from "./workflow-preflight.js";
 import { prepareRetry, retryState } from "./workflow-retry.js";
+import { settleRetry } from "./workflow-settlement.js";
 import { fundRetry } from "./workflow-funding.js";
 import { collectWorkflowUsage } from "./workflow-usage.js";
 import { inspectInventory } from "./workflow-reconcile.js";
@@ -85,6 +86,15 @@ export function retryWorkflow(client, source, { checkpoint, destination, steps, 
   } finally {
     release?.();
   }
+}
+
+export async function settleWorkflowRetry(client, source, { checkpoint, policy, priceFile, signal }) {
+  signal?.throwIfAborted();
+  const plan = compile(source);
+  const evaluation = policy === undefined ? undefined : evaluatePolicy(plan, policy);
+  if (evaluation && !evaluation.report.passed) throw new WorkflowPolicyError(evaluation.report);
+  const state = openRun(resolve(checkpoint), plan, client.baseUrl, true, evaluation?.report.policyHash);
+  return settleRetry(client, plan, state, requestFor, priceFile, signal);
 }
 
 export async function fundWorkflowRetry(client, source, options) {
