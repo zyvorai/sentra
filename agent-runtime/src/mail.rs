@@ -318,13 +318,7 @@ where
     let session_id = start(input, request_id)
         .await
         .map_err(ApiError::bad_gateway)?;
-    // The run reads untrusted text from its first step, so it starts tainted: the egress rules that follow
-    // reading an untrusted page apply to it.
-    let domain = from.rsplit_once('@').map(|(_, d)| d).unwrap_or("unknown");
-    let _ = state
-        .store
-        .taint_session(session_id, &format!("email:{domain}"))
-        .await;
+    // The taint is set when the session is admitted (`initial_taint`), so it holds from the first step.
     hook.runs = hook.runs.saturating_add(1);
     let started = hook.clone();
     state
@@ -339,8 +333,33 @@ where
     ))
 }
 
+/// The taint a new session starts with. A run whose input carries an untrusted email starts tainted `email:<domain>`,
+/// set at admission so no step can run before it. A caller who adds that marker to an ordinary session only makes
+/// that session stricter.
+pub(crate) fn initial_taint(input: &Value) -> Vec<String> {
+    let email = match input.get("email") {
+        Some(e) if e.get("untrusted") == Some(&Value::Bool(true)) => e,
+        _ => return Vec::new(),
+    };
+    let from = email.get("from").and_then(Value::as_str).unwrap_or("");
+    let domain = from.rsplit_once('@').map(|(_, d)| d).unwrap_or("unknown");
+    vec![format!("email:{domain}")]
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_untrusted_email_in_the_input_taints_the_session_at_admission() {
+        let tainted = json!({"email": {"untrusted": true, "from": "a@corp.com"}});
+        assert_eq!(initial_taint(&tainted), ["email:corp.com"]);
+        assert!(initial_taint(&json!({"email": {"from": "a@corp.com"}})).is_empty());
+        assert!(initial_taint(&json!({"x": 1})).is_empty());
+        assert_eq!(
+            initial_taint(&json!({"email": {"untrusted": true}})),
+            ["email:unknown"]
+        );
+    }
+
     use super::*;
     use crate::{
         model::{CreateWebhookRequest, LoopBounds},
@@ -467,6 +486,8 @@ mod tests {
             st.store
                 .update_session(s.id, |r| {
                     r.agent = agent;
+                    // The real admission sets the taint from the input; the stand-in does the same.
+                    r.tainted_by = initial_taint(&input);
                     r.input = input;
                     r.request_id = Some(request_id);
                 })
