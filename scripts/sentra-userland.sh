@@ -49,9 +49,13 @@ install_cmd() {
   secret jwt_secret openssl rand -base64 32
   secret admin_password openssl rand -base64 18
   [[ -f "$H/secrets/runtime.env" ]] || { (umask 077; : > "$H/secrets/runtime.env"); }
-  local fluxvm_url="${SENTRA_FLUXVM_URL:-http://127.0.0.1:1}"
+  # An upgrade re-runs install: keep the FluxVM address a previous install set in runtime.env unless a new one is given.
+  local kept_url=""
+  [[ -f "$H/secrets/runtime.env" ]] && kept_url="$(sed -n 's/^ZYVOR_AGENT_FLUXVM_URL=//p' "$H/secrets/runtime.env" | tail -1)"
+  local fluxvm_url="${SENTRA_FLUXVM_URL:-${kept_url:-http://127.0.0.1:1}}"
   if [[ -n "${SENTRA_FLUXVM_URL:-}" ]]; then
-    grep -q '^ZYVOR_AGENT_FLUXVM_URL=' "$H/secrets/runtime.env" || echo "ZYVOR_AGENT_FLUXVM_URL=$SENTRA_FLUXVM_URL" >> "$H/secrets/runtime.env"
+    sed -i '/^ZYVOR_AGENT_FLUXVM_URL=/d' "$H/secrets/runtime.env"
+    echo "ZYVOR_AGENT_FLUXVM_URL=$SENTRA_FLUXVM_URL" >> "$H/secrets/runtime.env"
   fi
   if [[ -n "${SENTRA_FLUXVM_TOKEN_FILE:-}" ]]; then
     (umask 077; cp "$SENTRA_FLUXVM_TOKEN_FILE" "$H/secrets/fluxvm_token"); chmod 600 "$H/secrets/fluxvm_token"

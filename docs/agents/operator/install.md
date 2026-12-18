@@ -172,7 +172,17 @@ The platform's VM backup API (`/api/v1/backups`) does not cover this state.
 
 ## Upgrade and roll back
 
-Not yet tested end to end. The shape of it is: build the new binaries, `stop`, keep the old `$SENTRA_HOME/bin` as a copy, run `install` with the new binaries (secrets and `runtime.env` are kept), `start`, and restore the copy to roll back. Treat that as unverified until it has been run.
+An upgrade is: build the new binaries and console, collect the binaries in one directory (step 2), `stop`, run `install` again with the new directory, `start`. Rolling back is the same with the old directory, so keep it.
+
+```bash
+./scripts/sentra-userland.sh stop
+./scripts/sentra-userland.sh install ~/sentra-bins-new web/dist     # same SENTRA_* settings as before
+./scripts/sentra-userland.sh start
+```
+
+`install` leaves the secrets, `runtime.env`, and the state and data directories alone. It rewrites the binaries, the console and the gateway's `fabricd.toml` from your `SENTRA_*` settings, so pass the same ports and settings you used the first time. An existing FluxVM address is kept when you do not pass `SENTRA_FLUXVM_URL` again, and replaced in both places when you do.
+
+Tried on a lab host in a throwaway home with two builds from the same day: an agent, a webhook and an eval set were created on the older build, then the home was upgraded to the newer one and rolled back to the older one. After each switch the agent (same version), the webhook, the eval set and the audit chain (`chain_ok: true`) were all still there, and the token file was kept. Back up first (step 9) anyway: this test did not involve a database or format change between builds. A session running during the swap and a console sign-in after it were not tried.
 
 ## Remove it
 
@@ -185,4 +195,4 @@ rm -rf "$SENTRA_HOME"
 
 Run on 2026-12-18 on a Linux lab host with FluxVM and KVM: a clone made without credentials, a separate home and ports, steps 1 to 9 except where marked. A signed webhook trigger was also checked (valid signature accepted, bad or missing one refused with 401); see the developer guides.
 
-Not checked: a FluxVM that requires a token, a template built from scratch (tutorial 11 steps 1 and 2), approvals decided in the console, an upgrade, other Linux distributions, running as a system service.
+Not checked: a FluxVM that requires a token, a template built from scratch (tutorial 11 steps 1 and 2), an upgrade across a format change, other Linux distributions, running as a system service.
