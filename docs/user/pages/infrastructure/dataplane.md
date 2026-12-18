@@ -9,7 +9,7 @@ Per-VM **edge** security and telemetry powered by FluxVM Network Fabric
 - Deny CIDRs that override allows
 - Attach **security groups** / labels and inspect **effective** merged policy
 - Cap egress Mbps/PPS and sample flows
-- Inspect allow/drop counters — without touching Fabric’s host SDN
+- Inspect allow/drop counters — without touching Sentra’s host SDN
 
 This is **not** the same as [Net Security](network-security.md) network policies
 (label → host nftables). For cluster-wide groups/CNP/health UI, see

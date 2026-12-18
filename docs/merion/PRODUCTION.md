@@ -11,8 +11,8 @@ On a host that already runs FluxVM:
 ```
 
 It creates a signer seed on **your** machine (`~/.config/zyvor/keep-signer.seed`, never copied to
-the host), deploys Fabric and the console, builds and installs agent-runtime with its systemd unit,
-registers only your **public** key as a trusted signer, points fabricd at it, and runs the CSV cleanup
+the host), deploys Sentra and the console, builds and installs agent-runtime with its systemd unit,
+registers only your **public** key as a trusted signer, points sentrad at it, and runs the CSV cleanup
 once as a smoke test (the PDF demos also need a template with `pdftotext`; it reports if yours has none). It does not install FluxVM or bake templates: if FluxVM is not answering, or
 the demo template does not boot, it stops and says what to do. Re-running is safe.
 
@@ -126,10 +126,10 @@ Software scaffolding already in tree (still `software-test`):
 - Cockpit / console **attestation receipt** (never labels software-test as unread)
 - `POST /v1/sessions/{id}/host-recover` — **forbidden** on confidential; measured
   needs dual recover keys (`ZYVOR_AGENT_RECOVER_KEY_A` / `_B`)
-- Browser **screenshot** + **screencast** (frames only; no input) — fabricd
+- Browser **screenshot** + **screencast** (frames only; no input) — sentrad
   `WS /ws/sessions/{id}/browser/screencast?token=`
 - User-held **challenge** API (`merionctl user-held-*`) — complete refused without SNP/TDX;
-  fabricd `/api/vault/user-held/*` + `/api/vault/status`
+  sentrad `/api/vault/user-held/*` + `/api/vault/status`
 - `scripts/merion-bake-browser-agent.sh` for Chromium template bake
 
 Until then: **the host can still see a measured VM.** That is intentional honesty, not an unfinished checkbox we can close in CI without silicon.

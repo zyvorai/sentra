@@ -1,38 +1,38 @@
 # Network Fabric architecture (how it works)
 
-This is the deep technical dive into Fabric's VM-edge dataplane. For the short version, see [Architecture: FluxVM + GuestKit](architecture-fluxvm-guestkit.md); for the operator guide (enablement, troubleshooting, UX checklist), see [docs/guides/vm-drivers/fluxvm-dataplane.md](guides/vm-drivers/fluxvm-dataplane.md).
+This is the deep technical dive into Sentra's VM-edge dataplane. For the short version, see [Architecture: FluxVM + GuestKit](architecture-fluxvm-guestkit.md); for the operator guide (enablement, troubleshooting, UX checklist), see [docs/guides/vm-drivers/fluxvm-dataplane.md](guides/vm-drivers/fluxvm-dataplane.md).
 
-Fabric exposes FluxVM **Network Fabric schema v4** (TC/eBPF VM-edge dataplane) as first-class API, CLI, and UI — while keeping Fabric's own host SDN separate. Kernel program source of truth: [FluxVM Network Fabric](https://github.com/zyvorai/fluxvm#network-fabric-architecture-how-it-works).
+Sentra exposes FluxVM **Network Fabric schema v4** (TC/eBPF VM-edge dataplane) as first-class API, CLI, and UI — while keeping Sentra's own host SDN separate. Kernel program source of truth: [FluxVM Network Fabric](https://github.com/zyvorai/fluxvm#network-fabric-architecture-how-it-works).
 
 ## Two policy planes (do not conflate)
 
 | Plane | Owns | API / UX |
 |-------|------|----------|
-| **Fabric SDN** | Host isolation (label → nftables) | `/api/network-policies` · Security → Network Policies |
+| **Sentra SDN** | Host isolation (label → nftables) | `/api/network-policies` · Security → Network Policies |
 | **VM edge (Network Fabric schema v4)** | Per-VM allowlists, Mbps/PPS, stats/flows on the TAP/netns edge | `/api/vms/{name}/dataplane/*` · VM → **Dataplane** tab · `sentractl dataplane …` |
 | **Service Fabric v6** (BPF schema 4 / gen 6) | Maglev VIP LB + EDT/FluxScope/host-routing + leases + HA deltas + identity/L7 policy | `/api/dataplane/services…` · Edge Dataplane → **Services** · [docs/ebpf-service-fabric.md](ebpf-service-fabric.md) |
 
 ```mermaid
 flowchart LR
   UI[Web / sentractl / Terraform]
-  Fabricd[sentrad]
+  Sentrad[sentrad]
   Client[fluxvm-client]
   FluxVM["fluxvm serve"]
   TC[TC eBPF VM edge]
-  SDN[Fabric network-policies nftables]
+  SDN[Sentra network-policies nftables]
 
-  UI --> Fabricd
-  Fabricd -->|"/api/vms/name/dataplane/*"| Client
+  UI --> Sentrad
+  Sentrad -->|"/api/vms/name/dataplane/*"| Client
   Client -->|"/v1/vms/id/network/*"| FluxVM
   FluxVM --> TC
-  Fabricd --> SDN
+  Sentrad --> SDN
 ```
 
-## Big picture (Fabric + FluxVM + kernel)
+## Big picture (Sentra + FluxVM + kernel)
 
 ```mermaid
 flowchart TB
-  subgraph fabricCtrl [Fabric control plane]
+  subgraph fabricCtrl [Sentra control plane]
     WebTab[VM Dataplane tab]
     Zctl[sentractl dataplane]
     FabAPI["/api/vms/name/dataplane\nstatus policy stats flows"]
@@ -61,7 +61,7 @@ flowchart TB
     TAP[TAP / macvtap / netns]
     HostEdge["Host-visible iface\nvh-star or tap"]
     TC["TC ingress\nfluxvm_egress"]
-    HostRt[Host routing / Cilium / Fabric SDN]
+    HostRt[Host routing / Cilium / Sentra SDN]
     Guest --> TAP --> HostEdge --> TC --> HostRt
   end
 
@@ -73,9 +73,9 @@ flowchart TB
   Sched -->|reconcile heal + orphan GC| DP
 ```
 
-## Namespaced TAP path (what Fabric bridged VMs use)
+## Namespaced TAP path (what Sentra bridged VMs use)
 
-Fabric creates bridged VMs with `NetworkSpec::Tap { netns: true }`. The classifier attaches on the **host** veth (`vh-…`), not inside the guest:
+Sentra creates bridged VMs with `NetworkSpec::Tap { netns: true }`. The classifier attaches on the **host** veth (`vh-…`), not inside the guest:
 
 ```mermaid
 flowchart LR
@@ -119,7 +119,7 @@ flowchart TD
   Rate -->|no| Allow
 ```
 
-## Control-plane lifecycle (through Fabric)
+## Control-plane lifecycle (through Sentra)
 
 ```mermaid
 sequenceDiagram
@@ -179,13 +179,13 @@ flowchart TB
   Edge --> Own["Pins only under /sys/fs/bpf/fluxvm\nnever Cilium private maps"]
   Xdp[Optional XDP on uplink]
   Edge -.->|refused when cilium| Xdp
-  FabSDN[Fabric /network-policies]
+  FabSDN[Sentra /network-policies]
   FabSDN -.->|independent host SDN| HostNft[host nftables]
 ```
 
-## REST surface (Fabric ↔ FluxVM)
+## REST surface (Sentra ↔ FluxVM)
 
-| Fabric | FluxVM | Role |
+| Sentra | FluxVM | Role |
 |--------|--------|------|
 | `GET …/dataplane/status` | `GET …/network/status` | mode, attached, schema_version, policy_synced, iface |
 | `GET/POST …/dataplane/policy` | `GET/POST …/network/policy` | Read / replace durable policy (+ live map update) |
@@ -205,7 +205,7 @@ HTTPS labs: `export SENTRA_URL=https://127.0.0.1:9095` and `export SENTRA_TOKEN=
 
 Ship [`configs/fluxvm-dataplane.toml`](https://github.com/zyvorai/sentra/blob/main/configs/fluxvm-dataplane.toml) (`mode = "ebpf"`). Compose/k8s mount it as `/etc/fluxvm.toml`, mount host `/sys/fs/bpf`, and raise memlock (`SYS_RESOURCE` / `ulimit memlock=-1`). The image must include `/usr/lib/fluxvm/bpf/fluxvm_tc.bpf.o` and, for a direct uplink, `fluxvm_direct.bpf.o` beside it. After the first green attach (`attached=true`, schema version whatever FluxVM reports — 11 on a current attach), set `required = true` for fail-closed production. Service Fabric is not attached to direct taps.
 
-## Shipped in Fabric UX
+## Shipped in Sentra UX
 
 | Surface | Status · Policy · Stats · Flows |
 |---------|----------------------------------|

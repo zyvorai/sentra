@@ -4,12 +4,12 @@ Configure virtual networking for your VMs. This tutorial covers bridges,
 VLANs, bond interfaces, port forwarding, network policies, and DNS
 configuration.
 
-> **Two policy planes:** Fabric **Net Security** network policies are host SDN
+> **Two policy planes:** Sentra **Net Security** network policies are host SDN
 > (label → nftables). Per-VM TC/eBPF edge policy is the **Dataplane** tab /
 > `/api/vms/{name}/dataplane/*` and cluster `/api/dataplane/*` — see
 > [VM edge dataplane](../guides/vm-drivers/fluxvm-dataplane.md) and
 > [Tutorial 09](09-edge-dataplane.md). This tutorial focuses on bridges, VLANs,
-> forwards, and Fabric SDN.
+> forwards, and Sentra SDN.
 
 **Level:** Intermediate
 **Time:** 45 minutes
@@ -31,8 +31,8 @@ configuration.
 ## Setup
 
 ```bash
-export FABRIC_HOST="http://localhost:3000"
-TOKEN=$(curl -s "$FABRIC_HOST/api/auth/login" \
+export SENTRA_HOST="http://localhost:3000"
+TOKEN=$(curl -s "$SENTRA_HOST/api/auth/login" \
   -H "Content-Type: application/json" \
   -d '{"username": "admin", "password": "your-password"}' | jq -r '.token')
 ```
@@ -78,7 +78,7 @@ like a virtual switch.
 ### Create a Bridge
 
 ```bash
-curl -s -X POST "$FABRIC_HOST/api/networkd/bridges" \
+curl -s -X POST "$SENTRA_HOST/api/networkd/bridges" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -137,21 +137,21 @@ Expected response:
 ### List Bridges
 
 ```bash
-curl -s "$FABRIC_HOST/api/networkd/bridges" \
+curl -s "$SENTRA_HOST/api/networkd/bridges" \
   -H "Authorization: Bearer $TOKEN" | jq .
 ```
 
 ### Get a Specific Bridge
 
 ```bash
-curl -s "$FABRIC_HOST/api/networkd/bridges/c3d4e5f6-a7b8-9012-cdef-345678901234" \
+curl -s "$SENTRA_HOST/api/networkd/bridges/c3d4e5f6-a7b8-9012-cdef-345678901234" \
   -H "Authorization: Bearer $TOKEN" | jq .
 ```
 
 ### Update a Bridge
 
 ```bash
-curl -s -X PUT "$FABRIC_HOST/api/networkd/bridges/c3d4e5f6-a7b8-9012-cdef-345678901234" \
+curl -s -X PUT "$SENTRA_HOST/api/networkd/bridges/c3d4e5f6-a7b8-9012-cdef-345678901234" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -171,7 +171,7 @@ curl -s -X PUT "$FABRIC_HOST/api/networkd/bridges/c3d4e5f6-a7b8-9012-cdef-345678
 ### Delete a Bridge
 
 ```bash
-curl -s -X DELETE "$FABRIC_HOST/api/networkd/bridges/c3d4e5f6-a7b8-9012-cdef-345678901234" \
+curl -s -X DELETE "$SENTRA_HOST/api/networkd/bridges/c3d4e5f6-a7b8-9012-cdef-345678901234" \
   -H "Authorization: Bearer $TOKEN"
 
 # Returns 204 No Content
@@ -182,7 +182,7 @@ curl -s -X DELETE "$FABRIC_HOST/api/networkd/bridges/c3d4e5f6-a7b8-9012-cdef-345
 When starting a VM, enable TAP networking to attach it to a bridge:
 
 ```bash
-curl -s -X POST "$FABRIC_HOST/api/vms/web-server/start" \
+curl -s -X POST "$SENTRA_HOST/api/vms/web-server/start" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -200,7 +200,7 @@ VLANs provide Layer 2 isolation on top of a physical or bridge interface.
 ### Create a VLAN
 
 ```bash
-curl -s -X POST "$FABRIC_HOST/api/networkd/vlans" \
+curl -s -X POST "$SENTRA_HOST/api/networkd/vlans" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -236,7 +236,7 @@ Expected response:
 ### Create a Second VLAN for Application Servers
 
 ```bash
-curl -s -X POST "$FABRIC_HOST/api/networkd/vlans" \
+curl -s -X POST "$SENTRA_HOST/api/networkd/vlans" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -253,7 +253,7 @@ curl -s -X POST "$FABRIC_HOST/api/networkd/vlans" \
 ### List VLANs
 
 ```bash
-curl -s "$FABRIC_HOST/api/networkd/vlans" \
+curl -s "$SENTRA_HOST/api/networkd/vlans" \
   -H "Authorization: Bearer $TOKEN" | jq .
 ```
 
@@ -289,7 +289,7 @@ throughput.
 ### Create a Bond
 
 ```bash
-curl -s -X POST "$FABRIC_HOST/api/networkd/bonds" \
+curl -s -X POST "$SENTRA_HOST/api/networkd/bonds" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -341,7 +341,7 @@ Expected response:
 ### List Bonds
 
 ```bash
-curl -s "$FABRIC_HOST/api/networkd/bonds" \
+curl -s "$SENTRA_HOST/api/networkd/bonds" \
   -H "Authorization: Bearer $TOKEN" | jq .
 ```
 
@@ -356,7 +356,7 @@ Forward host ports to VM services. This is implemented through nftables rules.
 Forward host port 8080 to a VM's port 80:
 
 ```bash
-curl -s -X POST "$FABRIC_HOST/api/networkd/port-forwards" \
+curl -s -X POST "$SENTRA_HOST/api/networkd/port-forwards" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -388,7 +388,7 @@ Expected response:
 ### Forward SSH Access
 
 ```bash
-curl -s -X POST "$FABRIC_HOST/api/networkd/port-forwards" \
+curl -s -X POST "$SENTRA_HOST/api/networkd/port-forwards" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -410,7 +410,7 @@ ssh -p 2222 user@host-ip
 ### List Port Forwards
 
 ```bash
-curl -s "$FABRIC_HOST/api/networkd/port-forwards" \
+curl -s "$SENTRA_HOST/api/networkd/port-forwards" \
   -H "Authorization: Bearer $TOKEN" | jq .
 ```
 
@@ -427,7 +427,7 @@ Allow the `app` tier to receive HTTP traffic and communicate with the `database`
 tier:
 
 ```bash
-curl -s -X POST "$FABRIC_HOST/api/network-policies" \
+curl -s -X POST "$SENTRA_HOST/api/network-policies" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -486,7 +486,7 @@ Expected response:
 Create a default-deny policy, then allowlist specific flows:
 
 ```bash
-curl -s -X POST "$FABRIC_HOST/api/network-policies" \
+curl -s -X POST "$SENTRA_HOST/api/network-policies" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -505,7 +505,7 @@ curl -s -X POST "$FABRIC_HOST/api/network-policies" \
 ### List Network Policies
 
 ```bash
-curl -s "$FABRIC_HOST/api/network-policies" \
+curl -s "$SENTRA_HOST/api/network-policies" \
   -H "Authorization: Bearer $TOKEN" | jq .
 ```
 
@@ -518,7 +518,7 @@ Sentra supports internal DNS zones for VM name resolution.
 ### Create a DNS Zone
 
 ```bash
-curl -s -X POST "$FABRIC_HOST/api/dns/zones" \
+curl -s -X POST "$SENTRA_HOST/api/dns/zones" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -544,7 +544,7 @@ Expected response:
 DNS policies control which VMs can resolve which domains:
 
 ```bash
-curl -s -X POST "$FABRIC_HOST/api/dns/policies" \
+curl -s -X POST "$SENTRA_HOST/api/dns/policies" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -562,7 +562,7 @@ curl -s -X POST "$FABRIC_HOST/api/dns/policies" \
 ### List DNS Zones
 
 ```bash
-curl -s "$FABRIC_HOST/api/dns/zones" \
+curl -s "$SENTRA_HOST/api/dns/zones" \
   -H "Authorization: Bearer $TOKEN" | jq .
 ```
 
@@ -579,7 +579,7 @@ addresses automatically.
 ### Configure DHCP on a Bridge
 
 ```bash
-curl -s -X POST "$FABRIC_HOST/api/networkd/dhcp" \
+curl -s -X POST "$SENTRA_HOST/api/networkd/dhcp" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -640,7 +640,7 @@ itself (if you're running a DNS forwarder there) or upstream resolvers.
 
 ```bash
 # Advertise two upstream resolvers with a longer lease time
-curl -s -X POST "$FABRIC_HOST/api/networkd/dhcp" \
+curl -s -X POST "$SENTRA_HOST/api/networkd/dhcp" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -661,7 +661,7 @@ curl -s -X POST "$FABRIC_HOST/api/networkd/dhcp" \
 Create a standalone TAP interface for direct VM attachment:
 
 ```bash
-curl -s -X POST "$FABRIC_HOST/api/networkd/taps" \
+curl -s -X POST "$SENTRA_HOST/api/networkd/taps" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -676,7 +676,7 @@ curl -s -X POST "$FABRIC_HOST/api/networkd/taps" \
 MACVTAP provides direct attachment to the physical NIC without a bridge:
 
 ```bash
-curl -s -X POST "$FABRIC_HOST/api/networkd/macvtaps" \
+curl -s -X POST "$SENTRA_HOST/api/networkd/macvtaps" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -691,7 +691,7 @@ curl -s -X POST "$FABRIC_HOST/api/networkd/macvtaps" \
 VXLAN extends Layer 2 networks across hosts for multi-node setups:
 
 ```bash
-curl -s -X POST "$FABRIC_HOST/api/networkd/vxlans" \
+curl -s -X POST "$SENTRA_HOST/api/networkd/vxlans" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -712,7 +712,7 @@ Here is a real-world setup with a bridge, two VLANs, and network policies:
 
 ```bash
 # 1. Create the main bridge
-curl -s -X POST "$FABRIC_HOST/api/networkd/bridges" \
+curl -s -X POST "$SENTRA_HOST/api/networkd/bridges" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -724,7 +724,7 @@ curl -s -X POST "$FABRIC_HOST/api/networkd/bridges" \
   }' | jq .id
 
 # 2. Create app VLAN
-curl -s -X POST "$FABRIC_HOST/api/networkd/vlans" \
+curl -s -X POST "$SENTRA_HOST/api/networkd/vlans" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -735,7 +735,7 @@ curl -s -X POST "$FABRIC_HOST/api/networkd/vlans" \
   }' | jq .id
 
 # 3. Create database VLAN
-curl -s -X POST "$FABRIC_HOST/api/networkd/vlans" \
+curl -s -X POST "$SENTRA_HOST/api/networkd/vlans" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -746,7 +746,7 @@ curl -s -X POST "$FABRIC_HOST/api/networkd/vlans" \
   }' | jq .id
 
 # 4. Allow app -> db on port 5432 only
-curl -s -X POST "$FABRIC_HOST/api/network-policies" \
+curl -s -X POST "$SENTRA_HOST/api/network-policies" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -766,17 +766,17 @@ curl -s -X POST "$FABRIC_HOST/api/network-policies" \
 
 ```bash
 # Delete VLANs (use actual IDs from your responses)
-curl -s -X DELETE "$FABRIC_HOST/api/networkd/vlans/$VLAN_APP_ID" \
+curl -s -X DELETE "$SENTRA_HOST/api/networkd/vlans/$VLAN_APP_ID" \
   -H "Authorization: Bearer $TOKEN"
-curl -s -X DELETE "$FABRIC_HOST/api/networkd/vlans/$VLAN_DB_ID" \
+curl -s -X DELETE "$SENTRA_HOST/api/networkd/vlans/$VLAN_DB_ID" \
   -H "Authorization: Bearer $TOKEN"
 
 # Delete bridge
-curl -s -X DELETE "$FABRIC_HOST/api/networkd/bridges/$BRIDGE_ID" \
+curl -s -X DELETE "$SENTRA_HOST/api/networkd/bridges/$BRIDGE_ID" \
   -H "Authorization: Bearer $TOKEN"
 
 # Delete network policies
-curl -s -X DELETE "$FABRIC_HOST/api/network-policies/$POLICY_ID" \
+curl -s -X DELETE "$SENTRA_HOST/api/network-policies/$POLICY_ID" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -787,5 +787,5 @@ curl -s -X DELETE "$FABRIC_HOST/api/network-policies/$POLICY_ID" \
 - [Tutorial 03: Snapshots & Backups](03-snapshots-backups.md) -- Protect your VMs with snapshots and automated backups
 - [Tutorial 05: Multi-Node Clustering](05-clustering.md) -- Use VXLAN and bridges across a cluster
 - [Tutorial 06: Security Hardening](06-security-hardening.md) -- Firewall profiles and network isolation
-- [Tutorial 09: VM Edge Dataplane](09-edge-dataplane.md) -- FluxVM schema v4 groups/CNP via Fabric (orthogonal to Step 5 SDN)
+- [Tutorial 09: VM Edge Dataplane](09-edge-dataplane.md) -- FluxVM schema v4 groups/CNP via Sentra (orthogonal to Step 5 SDN)
 - [Edge dataplane series](edge-dataplane/README.md) -- Short labs for health, groups, CNP, observe, UX

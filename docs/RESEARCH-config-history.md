@@ -5,16 +5,16 @@ different from when it worked"? Searches were run in November 2026. Vendor pages
 were mostly not opened directly; claims are limited to what search results
 stated, and anything not confirmed from a primary source is marked [U].
 
-| Platform | What it offers | Gap for Fabric's question |
+| Platform | What it offers | Gap for Sentra's question |
 |---|---|---|
-| AWS Config | Keeps a per-resource history of configuration items and a timeline; pairs with CloudTrail for "who" (API activity). Detection latency is described inconsistently by secondary sources (minutes vs hours) [U]. | Timeline plus actor is the model to copy. Fabric has the actor already: its own audit log. |
-| Terraform / CloudFormation drift | Compare a declared template with the live resource and list differing properties. | Needs a declared desired state. Fabric VMs are often created imperatively, so the baseline is "a previous recorded revision", not a template. |
+| AWS Config | Keeps a per-resource history of configuration items and a timeline; pairs with CloudTrail for "who" (API activity). Detection latency is described inconsistently by secondary sources (minutes vs hours) [U]. | Timeline plus actor is the model to copy. Sentra has the actor already: its own audit log. |
+| Terraform / CloudFormation drift | Compare a declared template with the live resource and list differing properties. | Needs a declared desired state. Sentra VMs are often created imperatively, so the baseline is "a previous recorded revision", not a template. |
 | Proxmox VE | Pending changes: edits that cannot be hot-applied show as pending until reboot; `qm pending` lists current vs pending values. No stored history of past configs found. | Shows "not yet applied", not "what changed last week". |
 | oVirt | A snapshot stores the VM configuration; comparing it with the live VM is a manual diff of two documents [U]. | Snapshots are heavy; a config-only timeline is cheaper. |
 | vSphere | Host Profiles and Configuration Profiles detect drift of host settings from a desired state, on a schedule (8 or 24 hours, sources disagree) [U]. VM-level history is the vCenter task/event log. | Host-level and desired-state based. |
 | libvirt | Domain XML has no history; `virsh dumpxml` plus an external diff is the usual practice [U]. | Nothing built in. |
 
-## What Fabric does with this
+## What Sentra does with this
 
 - Record a redacted revision per change (timeline, as AWS Config), chained to
   the audit event that carries the actor (as AWS Config pairs with CloudTrail).
@@ -29,7 +29,7 @@ stated, and anything not confirmed from a primary source is marked [U].
 
 - Automatic revert: the request was read-only; a wrong revert on a running VM is
   worse than the original problem. The API prints nothing destructive.
-- Guest or application health as the good signal: Fabric has no reliable
+- Guest or application health as the good signal: Sentra has no reliable
   in-guest health signal for every VM. The automatic mark uses lifecycle events
   (started, no stop/pause/error) and says so; operators can mark explicitly.
 - Storing full configuration text: cloud-init commands, kernel arguments and

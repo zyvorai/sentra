@@ -1,4 +1,4 @@
-## Fabric Doctor / Production Preflight
+## Sentra Doctor / Production Preflight
 
 Added a standalone production-readiness and support-bundle utility for Sentra hosts.
 

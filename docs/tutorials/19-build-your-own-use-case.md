@@ -5,7 +5,7 @@ first without code, then as a TypeScript agent.
 
 **Level:** Beginner  
 **Time:** 25 minutes  
-**Needs:** A Fabric + Merion runtime with FluxVM (`./scripts/deploy keep user@host` sets one up),
+**Needs:** A Sentra + Merion runtime with FluxVM (`./scripts/deploy keep user@host` sets one up),
 Node 20+ for the CLI, `cd sdk/agent-runtime && npm ci` once.
 
 > **Honesty.** Summaries from a declarative use case are **extractive**: no model is called and

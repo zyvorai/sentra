@@ -27,7 +27,7 @@ and the API returns `409`.
 |---|---|
 | Console | `/app/merion` (pick a use case) |
 | Runtime API | `GET /v1/demos`, `POST /v1/demos/{id}` (multipart field `file`) |
-| fabricd proxy | `GET /api/demos`, `POST /api/demos/{id}` (JWT) |
+| sentrad proxy | `GET /api/demos`, `POST /api/demos/{id}` (JWT) |
 | Registry | `agent-runtime/src/demos.rs` (`DEMOS`) |
 | Builders | `agent-runtime/src/demo_builders.rs` |
 
@@ -62,7 +62,7 @@ the cell.
 
 To add a **built-in** (shipped with the runtime) instead: add a builder to `demo_builders.rs` with
 a unit test, a `DemoSpec` to `DEMOS` in `demos.rs`, then `examples/merion-agents/<id>/` (with
-`"kind": "builtin"`) and `docs/merion/demos/<id>.md`. The console picker, the fabricd proxy and
+`"kind": "builtin"`) and `docs/merion/demos/<id>.md`. The console picker, the sentrad proxy and
 `merion-demo.sh` pick it up without further changes.
 
 Honesty: evidence class stays `software-test`; zero CONNECT is a Merion audit claim, not

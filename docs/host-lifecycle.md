@@ -1,6 +1,6 @@
 # Host Lifecycle: Maintenance and Evacuation
 
-Fabric already has host inventory, a `HostStatus::Maintenance` state, and lifecycle remediation models. The missing operational layer is the part that safely moves workloads before a host is taken out of service.
+Sentra already has host inventory, a `HostStatus::Maintenance` state, and lifecycle remediation models. The missing operational layer is the part that safely moves workloads before a host is taken out of service.
 
 This change adds a dedicated `host-lifecycle` crate that owns that orchestration logic without hard-coding it to a specific hypervisor transport.
 
@@ -114,7 +114,7 @@ POST /api/maintenance/jobs/{job_id}/cancel
 POST /api/maintenance/jobs/{job_id}/complete
 ```
 
-`plan` should accept a dry-run policy and persist the serialized `MaintenanceJob` to Fabric's `StateStore`. The server should rebuild a manager from persisted jobs on restart or introduce a `JobRepository` adapter in the next integration slice.
+`plan` should accept a dry-run policy and persist the serialized `MaintenanceJob` to Sentra's `StateStore`. The server should rebuild a manager from persisted jobs on restart or introduce a `JobRepository` adapter in the next integration slice.
 
 ## Failure semantics
 
@@ -126,7 +126,7 @@ The source is cordoned before migration begins. If any migration fails:
 - the host stays cordoned intentionally;
 - the error is retained on both the failed assignment and the job.
 
-Fabric should not automatically uncordon a partially evacuated host because doing so can allow new workloads onto a host while an operator is recovering split placement.
+Sentra should not automatically uncordon a partially evacuated host because doing so can allow new workloads onto a host while an operator is recovering split placement.
 
 ## Tests included
 

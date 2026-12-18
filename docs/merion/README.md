@@ -103,7 +103,7 @@ You (phone or laptop)
 +---------------------------------------------------------------+
 ```
 
-Merion is a product layer of [Fabric](../../README.md) on the [agent runtime](../../agent-runtime/) and [FluxVM](https://github.com/zyvorai/fluxvm). It is not a second hypervisor and not a separate repository.
+Merion is a product layer of [Sentra](../../README.md) on the [agent runtime](../../agent-runtime/) and [FluxVM](https://github.com/zyvorai/fluxvm). It is not a second hypervisor and not a separate repository.
 
 The [agent SDK](../../sdk/agent-runtime/README.md#merion-approvals-and-evidence) also exposes Merion's operator
 APIs (`keep.approvals.list()` / `decide()` and evidence queries) to your own code. It needs a runtime API token; a
@@ -335,7 +335,7 @@ network policy and device-signed approvals. They fit together more than they com
 
 **Can I try it without KVM?** Yes. Steps 1 and 2 of [Try it](#try-it-in-60-seconds) run against a FluxVM stand-in. A real cell needs a FluxVM host.
 
-**Is Merion a hypervisor?** No. FluxVM is the VM engine; Merion is Fabric's agent runtime plus a FluxVM cell.
+**Is Merion a hypervisor?** No. FluxVM is the VM engine; Merion is Sentra's agent runtime plus a FluxVM cell.
 
 **What does `software-test` mean?** Merion runs on measured VMs with software-level evidence. It is not confidential computing, and it does not stop the host's operator from seeing inside the VM. See [the limits above](#security-profiles-and-what-we-do-not-claim).
 
@@ -359,6 +359,6 @@ Start with [VENDORS.md](VENDORS.md); it lists what is built, what is reference c
 - [RECIPES.md](RECIPES.md) — calling Merion from Siri Shortcuts, macOS, Windows and other agents
 - [VENDORS.md](VENDORS.md) — offering Merion to many users, as a phone vendor might · [picture version](https://zyvorai.github.io/sentra/merion/phones)
 - [PRODUCTION.md](PRODUCTION.md) — production checklist · [STATUS.md](STATUS.md) — what ships today
-- [Fabric](../../README.md) — the control plane Merion runs on
+- [Sentra](../../README.md) — the control plane Merion runs on
 
 License: Zyvor Production Licence v2.0 (a commercial license is required, sales@zyvor.dev).

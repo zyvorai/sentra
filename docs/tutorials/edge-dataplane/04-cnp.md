@@ -3,7 +3,7 @@
 **Time:** ~20 min · **Level:** Intermediate · **Prereq:** [03](03-security-groups.md)
 
 CNP-shaped JSON (`apiVersion: cilium.io/v2`, `kind: CiliumNetworkPolicy`) is
-**compiled onto FluxVM security groups**. Fabric stores and applies the document
+**compiled onto FluxVM security groups**. Sentra stores and applies the document
 via `/api/dataplane/cnp` — this does **not** install foreign CNI CRDs or write
 foreign private maps.
 
@@ -15,7 +15,7 @@ egress/egressDeny/ingress/ingressDeny, `toCIDR` / `toCIDRSet`, `toEntities`,
 ## 1. Apply
 
 ```bash
-curl -sk -X POST "$FABRIC_HOST/api/dataplane/cnp" "${AUTH[@]}" -d '{
+curl -sk -X POST "$SENTRA_HOST/api/dataplane/cnp" "${AUTH[@]}" -d '{
   "apiVersion": "cilium.io/v2",
   "kind": "CiliumNetworkPolicy",
   "metadata": { "name": "web-egress" },
@@ -34,9 +34,9 @@ Response is the compiled **security group** (name / identity / policy).
 ## 2. List / get / delete
 
 ```bash
-curl -sk "$FABRIC_HOST/api/dataplane/cnp" "${AUTH[@]}" | jq '.items[].metadata.name'
-curl -sk "$FABRIC_HOST/api/dataplane/cnp/web-egress" "${AUTH[@]}" | jq .
-curl -sk -X DELETE "$FABRIC_HOST/api/dataplane/cnp/web-egress" "${AUTH[@]}" | jq .
+curl -sk "$SENTRA_HOST/api/dataplane/cnp" "${AUTH[@]}" | jq '.items[].metadata.name'
+curl -sk "$SENTRA_HOST/api/dataplane/cnp/web-egress" "${AUTH[@]}" | jq .
+curl -sk -X DELETE "$SENTRA_HOST/api/dataplane/cnp/web-egress" "${AUTH[@]}" | jq .
 ```
 
 ## 3. CLI

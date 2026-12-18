@@ -34,7 +34,7 @@ Three words are used strictly:
 | Kubernetes install (`charts/zyvor-merion`) | The runtime started against the credentials JSON the chart rendered | `helm lint`, `kubeconform`, a CI check | An install in a cluster; the runtime image (`agent-runtime/Dockerfile`) was never built |
 | Android app | | | **Not built** (a signing sketch is in [mobile/README.md](mobile/README.md)) |
 | Windows companion, Windows or Linux client | | | Not built |
-| Consoles (Fabric `web/`, Zorvia) | Typography change checked on a Zorvia build only | | |
+| Consoles (Sentra `web/`, Zorvia) | Typography change checked on a Zorvia build only | | |
 
 ## 2. Blocked on you (an account, a key, a machine)
 
@@ -135,13 +135,13 @@ step would be an opt-in flag that applies only the TCP connect allowlist to a No
 ## 7. Housekeeping
 
 - **The test VM** `~/keepvm` on the lab host (nested KVM, built by `merion-up.sh`) stays until you say to delete it.
-- **Dependabot:** two open bumps in `zyvorai/fabric` (`rand` in `backend`, `thiserror` in `operator`), major-version bumps in other repos, and `zorvia#28` (needs a required review). See [TODO.md](TODO.md).
+- **Dependabot:** two open bumps in `zyvorai/sentra` (`rand` in `backend`, `thiserror` in `operator`), major-version bumps in other repos, and `zorvia#28` (needs a required review). See [TODO.md](TODO.md).
 - **Old branches:** about 60 on the personal mirror `ssahani/sentra` (mostly Dependabot) and the local `fix-pr-*`, `review/agent-runtime-v3`, `try-devops`.
 - **A near miss to close:** a real Google refresh token was once staged by `git add -A` in a local checkout and blocked by GitHub push protection; it was never pushed and the commit was rewritten. An unreferenced local object still holds it until git cleans up. Revoke the access at <https://myaccount.google.com/permissions> and delete the token file and the downloaded client JSON when the demo is finished.
 - **Disk:** Rust `target` directories are several GB each on the Mac and are safe to delete; a full disk stopped work twice (the second time
   `agent-runtime/target/debug/incremental`, 3 GB, was enough to remove).
 - **The lab host `80.79.5.173`** (KVM, FluxVM, the Merion runtime) accepted SSH from the owner's Mac on 2026-09-30, and `deploy-remote.sh` and
-  `deploy-merion.sh --skip-fabric` ran there. Its runtime was last redeployed from `main` at `81df3aac` (through the GPU and binary-identity work); the credential sources (#318 to #320) have not been deployed there. Its API token was not read.
+  `deploy-merion.sh --skip-sentra` ran there. Its runtime was last redeployed from `main` at `81df3aac` (through the GPU and binary-identity work); the credential sources (#318 to #320) have not been deployed there. Its API token was not read.
 - **Known and unresolved:** the intermittent FluxVM eBPF refusal and the stale `qemu-nbd` on the lab host ([TODO.md](TODO.md)).
 
 ## 8. Documentation that was out of date and is fixed

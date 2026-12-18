@@ -204,11 +204,11 @@ Create a new VM.
 ```
 
 Optional `tenant` is merged into `labels["tenant"]` (existing label wins). On
-start, Fabric passes that value to FluxVM’s first-class `CreateVmRequest.tenant`.
+start, Sentra passes that value to FluxVM’s first-class `CreateVmRequest.tenant`.
 
 VM name constraints: alphanumeric plus `-` and `_`, validated server-side.
 
-On create, Fabric provisions a disk image under its storage path (`cp --reflink=auto`
+On create, Sentra provisions a disk image under its storage path (`cp --reflink=auto`
 from `image` when the source exists, otherwise `qemu-img create`) so clone/start
 have a backing file. Failures are logged but do not fail the create.
 
@@ -673,7 +673,7 @@ curl -s -X POST http://localhost:3000/api/vms/my-vm/resume \
 ### POST /api/vms/:name/clone
 
 Clone a VM by duplicating its disk image and creating a new VM record. Source disk
-is resolved from the FluxVM driver path or Fabric storage when the VM was created
+is resolved from the FluxVM driver path or Sentra storage when the VM was created
 via `POST /api/vms` (disk provisioned on create).
 
 **Auth level:** User+
@@ -716,7 +716,7 @@ Get runtime metrics for a VM.
 
 **Auth level:** Viewer+
 
-Returns **404** only when the VM is absent from Fabric's store. When the VM exists
+Returns **404** only when the VM is absent from Sentra's store. When the VM exists
 in the store but is not registered in FluxVM (metadata-only / stopped), returns
 **200** with zeroed counters instead of an error.
 
@@ -1360,7 +1360,7 @@ curl -s http://localhost:3000/api/backups/jobs \
 
 ## VM edge dataplane (Network Fabric)
 
-FluxVM TC/eBPF edge proxied by Fabric. Orthogonal to host SDN
+FluxVM TC/eBPF edge proxied by Sentra. Orthogonal to host SDN
 `/api/network-policies`. Schema **v4**. Operator guide:
 [fluxvm-dataplane.md](../vm-drivers/fluxvm-dataplane.md).
 

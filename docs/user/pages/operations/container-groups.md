@@ -4,11 +4,11 @@
 
 Apply and manage ContainerGroup workloads on FluxVM Secure Containers (`RuntimeClass fluxvm`); placement uses hosts with `secure_containers_ready`.
 
-Fabric places Pods via `spec.nodeName` after DRS filters to ready hosts; it does not talk to the Secure Containers shim directly (heartbeat / `/readyz.secure_containers`).
+Sentra places Pods via `spec.nodeName` after DRS filters to ready hosts; it does not talk to the Secure Containers shim directly (heartbeat / `/readyz.secure_containers`).
 
 ## When to use it
 
-- Run container workloads on FluxVM Secure Containers through Fabric
+- Run container workloads on FluxVM Secure Containers through Sentra
 - Inspect live status for a named group
 
 ## How to get there

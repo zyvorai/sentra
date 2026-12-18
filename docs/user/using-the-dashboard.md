@@ -52,7 +52,7 @@ Per-VM TC/eBPF edge (Network Fabric schema v4) is on the VM detail **Dataplane**
 | Replication | `/app/replication` | Cross-site replication + RPO |
 | Site Recovery | `/app/site-recovery` | DR plans and failover executions |
 | Migrations | `/app/migrations` | Move a VM to another host |
-| Migration Wizard | `/app/migration-wizard` | Disk-image → Fabric VM conversion |
+| Migration Wizard | `/app/migration-wizard` | Disk-image → Sentra VM conversion |
 | Templates | `/app/templates` | Stamp new VMs from saved configs |
 | Content Library | `/app/content-library` | Templates / ISOs / guest specs |
 | Schedules | `/app/schedules` | Recurring start/stop/restart/snapshot |
@@ -68,7 +68,7 @@ Per-VM TC/eBPF edge (Network Fabric schema v4) is on the VM detail **Dataplane**
 
 | Page | Route | When to use |
 |------|-------|-------------|
-| Logs | `/app/logs` | Searchable Fabric audit/event log |
+| Logs | `/app/logs` | Searchable Sentra audit/event log |
 | Analytics | `/app/analytics` | Fleet utilization trends / reports |
 | Audit | `/app/audit` | Who did what (security trail) |
 | Notifications | `/app/notifications` | Delivery channels, rules, history |

@@ -1,12 +1,12 @@
 # OIDC / External SSO
 
-Fabric supports OpenID Connect (OIDC) Authorization Code flow for enterprise
+Sentra supports OpenID Connect (OIDC) Authorization Code flow for enterprise
 SSO (Keycloak, Microsoft Entra ID, Okta, and other OIDC-compliant IdPs).
 
 API surface:
 
 - `GET /api/auth/oidc/login/{provider_id}` — returns the IdP authorization URL
-- `POST /api/auth/oidc/callback` — exchanges `code` + `state` for a Fabric JWT
+- `POST /api/auth/oidc/callback` — exchanges `code` + `state` for a Sentra JWT
 
 Configure providers via `POST /api/auth/providers` with `provider_type: "oidc"`.
 
@@ -38,42 +38,42 @@ HTTPS destinations only).
   "provider_type": "oidc",
   "default_role": "viewer",
   "config": {
-    "issuer_url": "https://idp.example.com/realms/fabric",
+    "issuer_url": "https://idp.example.com/realms/sentra",
     "client_id": "sentra",
     "client_secret": "<secret>",
-    "redirect_uri": "https://fabric.example.com/auth/oidc/callback",
+    "redirect_uri": "https://sentra.example.com/auth/oidc/callback",
     "scopes": ["openid", "profile", "email"],
     "username_claim": "preferred_username",
     "role_claim": "roles",
     "role_mapping": {
-      "fabric-admins": "admin",
-      "fabric-users": "user"
+      "sentra-admins": "admin",
+      "sentra-users": "user"
     }
   }
 }
 ```
 
-Register the Fabric `redirect_uri` as an allowed redirect on the IdP client.
+Register the Sentra `redirect_uri` as an allowed redirect on the IdP client.
 The client must allow the **authorization code** grant and PKCE.
 
 ### Keycloak
 
 1. Create a confidential client (or public + PKCE-only if you omit the secret —
-   Fabric currently always sends `client_secret` on token exchange).
-2. Valid redirect URIs: your Fabric callback URL.
+   Sentra currently always sends `client_secret` on token exchange).
+2. Valid redirect URIs: your Sentra callback URL.
 3. Issuer is typically `https://<host>/realms/<realm>`.
 4. Map realm/client roles into a claim named to match `role_claim` (e.g. via a
    protocol mapper), or rely on `default_role` / SCIM.
 
 ### Microsoft Entra ID
 
-1. App registration → Web redirect URI = Fabric callback.
+1. App registration → Web redirect URI = Sentra callback.
 2. Issuer: `https://login.microsoftonline.com/<tenant-id>/v2.0` (or the
    organization-specific issuer from the discovery document).
 3. Create a client secret under Certificates & secrets.
 4. Prefer `preferred_username` or `email` for `username_claim`. Group/role
    claims require optional claims / group overage configuration in Entra;
-   Fabric maps a **string** `role_claim` value today.
+   Sentra maps a **string** `role_claim` value today.
 
 ### Okta
 

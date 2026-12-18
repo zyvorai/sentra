@@ -7,7 +7,7 @@ Scoreboard (software-test only): `./scripts/merion-scoreboard.sh` · `agent-runt
 | FluxVM Phase 6 | Merged (`security_profile` / measured) | [zyvorai/fluxvm](https://github.com/zyvorai/fluxvm) |
 | **Merion 0.1 pilot** | Live gate twice (happy + deny) on FluxVM host | [`pilot-runs/`](pilot-runs/) · `./scripts/merion-pilot-gate.sh` |
 | Merion 0.1 live proof | Merion mode + live e2e path + browser view + credential authority | this tree |
-| Merion docs | In Fabric | `docs/merion/` |
+| Merion docs | In Sentra | `docs/merion/` |
 | merionctl | Script | `scripts/merionctl` |
 | Agent runtime | Policy YAML, goals/artifacts, cockpit, export-token | `agent-runtime/` |
 | Packaged agents | `infra-ops`, `migration-op`, `deploy-op`, `browser-research`, `pdf-brief` + `_fabric` | [`examples/merion-agents/`](https://github.com/zyvorai/sentra/tree/main/examples/merion-agents) |
@@ -40,7 +40,7 @@ Scoreboard (software-test only): `./scripts/merion-scoreboard.sh` · `agent-runt
 
 ## Packaged agents
 
-| Pack | Fabric surface |
+| Pack | Sentra surface |
 |---|---|
 | infra-ops | alerts, VMs, lifecycle; restart/remediation behind ask |
 | migration-op | `/api/migrations` + GuestKit inspect/rescue (no Transiva in-repo) |

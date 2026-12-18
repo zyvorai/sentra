@@ -19,7 +19,7 @@ curl -s http://127.0.0.1:9095/api/v1/auth/me \
 
 ## OpenStack Compatibility (experimental)
 
-Same port as Fabric. Set `daemon.public_url` / `SENTRAD_PUBLIC_URL` for remote hosts.
+Same port as Sentra. Set `daemon.public_url` / `SENTRAD_PUBLIC_URL` for remote hosts.
 Full guide: [openstack-compat.md](../openstack-compat.md) ·
 [Tutorial 08](../tutorials/08-openstack-clients.md).
 
@@ -462,7 +462,7 @@ curl -s -X DELETE http://127.0.0.1:9095/api/v1/vms/my-vm/usb/DEVICE_ID \
 ```toml
 [daemon]
 listen = "127.0.0.1:9095"       # Bind address
-# public_url = "https://fabric.example.com:9095"  # OpenStack catalog / clients
+# public_url = "https://sentra.example.com:9095"  # OpenStack catalog / clients
 cors_origins = ["http://..."]    # Allowed CORS origins
 
 [storage]

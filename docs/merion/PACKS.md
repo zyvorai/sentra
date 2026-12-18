@@ -1,7 +1,7 @@
 # Merion packs: `pack.json` reference
 
 A **pack** is a directory with a `pack.json`. One file drives everything: the console,
-`merionctl deploy`, `fabric-agent pack`, and the docs. Three kinds:
+`merionctl deploy`, `sentra-agent pack`, and the docs. Three kinds:
 
 | `kind` | What it is | Deploy with |
 |---|---|---|
@@ -106,7 +106,7 @@ node sdk/agent-runtime/src/cli.js pack keys           # public key: register it 
                                                       # as ZYVOR_AGENT_POLICY_TRUSTED_SIGNERS
 ```
 
-`fabric-agent pack` signs with Node's built-in crypto, so no Rust toolchain is needed. A Rust
+`sentra-agent pack` signs with Node's built-in crypto, so no Rust toolchain is needed. A Rust
 test pins a Node-made signature against `merion_sign_policy`, so the two cannot drift. The seed
 stays on your machine; the console only ever receives a finished, signed `.merionpack.json`.
 

@@ -76,7 +76,7 @@ flowchart LR
 
 ## Quick start
 
-You need a Merion host ([zyvorai/fabric](https://github.com/zyvorai/sentra), on a Linux machine with FluxVM) and a scoped **user token**
+You need a Merion host ([zyvorai/sentra](https://github.com/zyvorai/sentra), on a Linux machine with FluxVM) and a scoped **user token**
 (`POST /v1/user-tokens`, scopes `read run approve`), not the operator token. Solvor needs **macOS 26** (Tahoe) and Xcode 26 to build: it is built on the Liquid Glass styles.
 
 ```bash
@@ -122,7 +122,7 @@ polled every 20 s while the app runs), a Share-sheet extension, and Firefox emai
 ## Where this lives
 
 This repository is a **snapshot** of [`integrations/macos-merion`](https://github.com/zyvorai/sentra/tree/main/integrations/macos-merion) in
-[zyvorai/fabric](https://github.com/zyvorai/sentra), which is the source of truth for Solvor, the Merion runtime, the API and the packs.
+[zyvorai/sentra](https://github.com/zyvorai/sentra), which is the source of truth for Solvor, the Merion runtime, the API and the packs.
 Design notes and the API mapping: [docs/merion/MACOS-APP.md](https://github.com/zyvorai/sentra/blob/main/docs/merion/MACOS-APP.md).
 Please open issues and pull requests there.
 

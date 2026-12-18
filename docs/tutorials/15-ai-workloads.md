@@ -1,6 +1,6 @@
 # Tutorial 15: AI Workloads (Beta)
 
-Deploy an OpenAI-compatible inference endpoint on Fabric — from model
+Deploy an OpenAI-compatible inference endpoint on Sentra — from model
 registration through chat completions — using either a real NVIDIA GPU VM
 or the Janus lab stand-in when the host has no GPU.
 
@@ -34,12 +34,11 @@ or the Janus lab stand-in when the host has no GPU.
 ## Step 0: Shell setup
 
 ```bash
-export FABRIC_URL="${FABRIC_URL:-https://127.0.0.1:9095}"
-export SENTRA_URL="$FABRIC_URL"
+export SENTRA_URL="${SENTRA_URL:-https://127.0.0.1:9095}"
 
 PASS="$(sudo cat /var/lib/sentrad/.admin_password)"
 export SENTRA_TOKEN="$(
-  curl -sk -X POST "$FABRIC_URL/api/auth/login" \
+  curl -sk -X POST "$SENTRA_URL/api/auth/login" \
     -H 'content-type: application/json' \
     -d "{\"username\":\"admin\",\"password\":\"$PASS\"}" \
   | jq -r .token
@@ -47,12 +46,12 @@ export SENTRA_TOKEN="$(
 test -n "$SENTRA_TOKEN" && test "$SENTRA_TOKEN" != null
 
 curl -sk -H "authorization: Bearer $SENTRA_TOKEN" \
-  "$FABRIC_URL/readyz" | jq '{ok, store}'
+  "$SENTRA_URL/readyz" | jq '{ok, store}'
 ```
 
 ---
 
-## Step 1: See what Fabric thinks the GPU plane is
+## Step 1: See what Sentra thinks the GPU plane is
 
 ```bash
 sentractl ai gpus -o json | jq .
@@ -71,7 +70,7 @@ PCI MIG create needs `FLUXVM_AI_PCI_MIG=1` (see Step 6).
 Lab smoke that covers nodes → chat → MIG → admit:
 
 ```bash
-FABRIC_URL="$FABRIC_URL" ./scripts/smoke-ai-janus-lab.sh
+SENTRA_URL="$SENTRA_URL" ./scripts/smoke-ai-janus-lab.sh
 ```
 
 ---
@@ -94,7 +93,7 @@ sentractl ai profile add demo-24g \
 sentractl ai profile list -o json | jq .
 ```
 
-On Janus, the profile still describes the *logical* shape; Fabric does not
+On Janus, the profile still describes the *logical* shape; Sentra does not
 create a VFIO VM — the replica address becomes the Janus hostport.
 
 To block a runtime: `FLUXVM_AI_DENY_RUNTIMES=triton`.  
@@ -138,7 +137,7 @@ KEY="$(jq -r '.secret // .key // .token // empty' /tmp/ai-key.json)"
 # If the CLI prints the secret outside JSON, copy it from the create output.
 ENDPOINT="$(sentractl ai endpoint list -o json | jq -r '.[0].name // "demo-qwen-openai"')"
 
-export OPENAI_BASE_URL="$FABRIC_URL/api/ai/openai/$ENDPOINT"
+export OPENAI_BASE_URL="$SENTRA_URL/api/ai/openai/$ENDPOINT"
 curl -sk "$OPENAI_BASE_URL/v1/chat/completions" \
   -H "authorization: Bearer $KEY" \
   -H 'content-type: application/json' \
@@ -194,7 +193,7 @@ sentractl ai node mig-delete node-0 'janus:node-0:gpu-0--1g.10gb--0'
 **PCI (driver):**
 
 ```bash
-# On fabricd host
+# On sentrad host
 # Environment=FLUXVM_AI_PCI_MIG=1
 # Optional lab without nvidia-smi: FLUXVM_AI_PCI_MIG_RECORD_ONLY=1
 
@@ -212,19 +211,19 @@ Catalog profiles: `1g.10gb`, `1g`, `2g.20gb`, `2g`, `3g.40gb`, `3g`,
 
 ## Step 7: Admission webhook (optional, Kubernetes)
 
-Fabric exposes `POST /api/ai/admit`. Lab k3s can enable the operator chart
+Sentra exposes `POST /api/ai/admit`. Lab k3s can enable the operator chart
 value `admissionWebhook.enabled=true` so `InferenceDeployment` CRs are
 validated against tenant policy (model allow-list, deploy window, sites).
 
 ```bash
 # Direct admit check
-curl -sk -X POST "$FABRIC_URL/api/ai/admit" \
+curl -sk -X POST "$SENTRA_URL/api/ai/admit" \
   -H "authorization: Bearer $SENTRA_TOKEN" \
   -H 'content-type: application/json' \
   -d '{"tenant":"lab","model":"demo-qwen"}' | jq .
 ```
 
-Unreachable fabricd fails closed when the webhook is enabled.
+Unreachable sentrad fails closed when the webhook is enabled.
 
 ---
 

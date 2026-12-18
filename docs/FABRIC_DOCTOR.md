@@ -1,6 +1,6 @@
-# Fabric Doctor: production-readiness gate
+# Sentra Doctor: production-readiness gate
 
-Fabric Doctor is designed to be used at four lifecycle points:
+Sentra Doctor is designed to be used at four lifecycle points:
 
 1. **Before installation** — `sentra-doctor check --skip-service-ping`
 2. **After installation** — `sentra-doctor check --strict-services`
@@ -15,21 +15,21 @@ For a production VM host:
 - `compute.qemu` may remain `warn` when FluxVM is configured for a non-QEMU backend
 - `host.time_sync` should be treated as blocking by the provisioning platform even though Doctor reports it as a warning
 - use at least `--min-free-gib 50` for a small node and set a higher site-specific threshold for image-heavy nodes
-- use `--strict-services` only after Fabric and FluxVM are expected to be running
+- use `--strict-services` only after Sentra and FluxVM are expected to be running
 
-Service checks (after install): Fabric `GET /health` + `GET /readyz`, FluxVM TCP
-and `GET /readyz` (`--fabric-ready-url` / `--fluxvm-ready-url` override defaults).
+Service checks (after install): Sentra `GET /health` + `GET /readyz`, FluxVM TCP
+and `GET /readyz` (`--sentra-ready-url` / `--fluxvm-ready-url` override defaults).
 
 ## Kubernetes / privileged DaemonSet use
 
-When Fabric runs as a privileged host-network DaemonSet, execute Doctor with the same host visibility if you want meaningful `/dev/kvm`, TUN, cgroup and kernel-module checks. A restricted pod will correctly report those host capabilities as unavailable.
+When Sentra runs as a privileged host-network DaemonSet, execute Doctor with the same host visibility if you want meaningful `/dev/kvm`, TUN, cgroup and kernel-module checks. A restricted pod will correctly report those host capabilities as unavailable.
 
 ## Future integration
 
 The JSON schema is intentionally stable so the same engine can later back:
 
 - `sentractl doctor`
-- a Fabric `/api/system/readiness` endpoint
+- a Sentra `/api/system/readiness` endpoint
 - the web console's **Host Readiness** page
 - a Kubernetes admission/preflight Job
 - bare-metal bootstrap gates in HyperCluster/Machina

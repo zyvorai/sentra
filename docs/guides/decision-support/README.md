@@ -11,8 +11,8 @@ Sentra is a strong fit when your environment meets these criteria:
 - **Single-host or small-cluster deployments** -- You want lightweight VM management without the operational overhead of full cluster orchestration platforms.
 - **Security-conscious environments** -- You value PAM-based authentication, role-based access control, audit logging, and network policy enforcement built into the platform.
 
-## When Fabric Is Not Yet the Right Fit
+## When Sentra Is Not Yet the Right Fit
 
-- **Large multi-host clusters with live migration** -- Fabric's native live-migration transport is still preview; the disk-copy path is GA.
+- **Large multi-host clusters with live migration** -- Sentra's native live-migration transport is still preview; the disk-copy path is GA.
 - **Existing libvirt ecosystem** -- If your tooling already depends on libvirt's XML domain definitions and virsh, migrating to Sentra requires API adaptation.
 - **Windows guest workloads** -- Sentra focuses on Linux guests via its QEMU/KVM-based VM drivers. Mixed Windows/Linux environments are not yet a good fit.

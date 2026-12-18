@@ -18,7 +18,7 @@ Datacenters — the physical inventory tree: datacenters, the clusters inside ea
 
 ## Operate from the console (UX)
 
-1. Read the top-of-page summary cards: total datacenters, clusters, hosts, and VMs across the whole fabric.
+1. Read the top-of-page summary cards: total datacenters, clusters, hosts, and VMs across the whole of Sentra.
 2. Click a datacenter to expand it — you'll see a rollup (cluster count, host count, VM count, and, once summary data loads, total CPUs and memory) plus its list of clusters.
 3. **Create a datacenter** with the button in the header — a modal asks for a name and optional description.
 4. Inside an expanded datacenter, click **+ Cluster** to create a cluster there (name + description), or the trash icon to delete the datacenter — both are confirmed first.
@@ -27,7 +27,7 @@ Datacenters — the physical inventory tree: datacenters, the clusters inside ea
 7. Toggle a host in or out of maintenance mode with the wrench icon next to it.
 8. Host rows also surface **Secure Containers readiness** when heartbeats /
    FluxVM `/readyz.secure_containers` report it (`secure_containers_ready`).
-   Fabric uses that flag to place [Container Groups](../operations/container-groups.md)
+   Sentra uses that flag to place [Container Groups](../operations/container-groups.md)
    — it does not talk to the Secure Containers shim directly.
 
 **Empty / fail:** Error banner, empty table, or failed toast — confirm you are signed in, `sentrad` is healthy (`/readyz`), and any backend this page needs (FluxVM, storage, network) is reachable. See [Admin basics](../../admin-basics.md).

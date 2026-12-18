@@ -1,12 +1,12 @@
-# Roadmap (Fabric): Cilium / Hubble / density
+# Roadmap (Sentra): Cilium / Hubble / density
 
 See FluxVM [ROADMAP-DENSITY.md](https://github.com/zyvorai/fluxvm/blob/main/docs/ROADMAP-DENSITY.md)
 for the shared plan. FluxVM Phase **2b** (agent CEP identity) and **3c**
 (`FLUXKVM1` KVM memory snapshots) are **Done** on FluxVM.
 
-## Fabric surface
+## Sentra surface
 
-| Track | Fabric status |
+| Track | Sentra status |
 |-------|----------------|
 | Hubble UI link + Edge Dataplane packet flow | **Done** (`network.hubble_ui_url`, `/api/dataplane/hubble/flows`) |
 | CEP-*shaped* endpoints + `identity_source` | **Done** — `GET /api/dataplane/endpoints` → Edge Dataplane **Endpoints** tab |
@@ -15,9 +15,9 @@ for the shared plan. FluxVM Phase **2b** (agent CEP identity) and **3c**
 
 ## Notes
 
-- Fabric never writes Cilium private maps. Agent enrich is read-only via FluxVM.
+- Sentra never writes Cilium private maps. Agent enrich is read-only via FluxVM.
 - QMP Disk/Full snapshots stay on classic VMs; in-tree KVM `FLUXKVM1` is FluxVM-only.
-- Density numbers: run FluxVM benches on the lab host; Fabric `benchmarks/` is API latency only.
+- Density numbers: run FluxVM benches on the lab host; Sentra `benchmarks/` is API latency only.
 
 Docs: [hubble-ui.md](guides/operations/hubble-ui.md) ·
 [fluxvm-dataplane.md](guides/vm-drivers/fluxvm-dataplane.md).

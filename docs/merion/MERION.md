@@ -6,18 +6,18 @@
 
 Merion is a personal workstation for an untrusted agent. Merion is the version you run on your own hardware: **you run it, you read it, you take it with you.**
 
-Zyvor Production Licence v2.0, same as FluxVM. Merion is a **product layer in Fabric** on FluxVM —
+Zyvor Production Licence v2.0, same as FluxVM. Merion is a **product layer in Sentra** on FluxVM —
 not a third repo and not a second VMM.
 
-**Docs home:** `fabric/docs/merion/` (this tree).  
-**CLI:** `fabric/scripts/merionctl` (alias-worthy as `merionctl` on PATH).  
-**Runtime:** `fabric/agent-runtime` (Sentinel, vault, egress ask, browser, approvals).  
+**Docs home:** `sentra/docs/merion/` (this tree).  
+**CLI:** `sentra/scripts/merionctl` (alias-worthy as `merionctl` on PATH).  
+**Runtime:** `sentra/agent-runtime` (Sentinel, vault, egress ask, browser, approvals).  
 **Hypervisor:** FluxVM Phase 6 `security_profile` only.
 
 ## How to test (same as CI)
 
 ```bash
-# From fabric repo root — no KVM required
+# From the sentra repo root — no KVM required
 cargo test --manifest-path agent-runtime/Cargo.toml --lib
 cargo test --manifest-path agent-runtime/Cargo.toml policy -- --nocapture
 
@@ -59,7 +59,7 @@ Treat the model as compromised the moment it reads a webpage.
 
 ## Stack
 
-**Merion** (product) → **Fabric** (control plane) → **FluxVM** (cell + host eBPF). Signed policy, and CONNECT 0 from Merion’s journal + FluxVM’s pin.
+**Merion** (product) → **Sentra** (control plane) → **FluxVM** (cell + host eBPF). Signed policy, and CONNECT 0 from Merion’s journal + FluxVM’s pin.
 
 ## Architecture
 
@@ -143,7 +143,7 @@ sentra/agent-runtime/   # policy, model_socket, cockpit API, export-token, demos
 ## Related code
 
 - FluxVM: https://github.com/zyvorai/fluxvm — Phase 6 `security_profile` (hypervisor only)
-- Fabric: agent-runtime + **`sentractl keep` / `merionctl`** + `docs/merion/` (this product surface)
-- Design precursor: `fabric/docs/design/confidential-agent-vms.md`
+- Sentra: agent-runtime + **`sentractl keep` / `merionctl`** + `docs/merion/` (this product surface)
+- Design precursor: `sentra/docs/design/confidential-agent-vms.md`
 
 There is no separate Merion git repository.

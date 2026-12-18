@@ -1,7 +1,7 @@
-# Fabric AI Workloads (Beta on a single cluster)
+# Sentra AI Workloads (Beta on a single cluster)
 
 OpenAI-compatible inference on dedicated NVIDIA GPU VMs, operated through
-Fabric’s API, CLI, and console. Maglev load-balances backends with
+Sentra’s API, CLI, and console. Maglev load-balances backends with
 control-plane weight updates. Phases 0–6 cover inventory, routing, autoscaling,
 API keys, sites, and Agent Runtime. Preview 2 / Beta adds revisioned rollouts, model
 supply-chain jobs, gateway limits, a per-process Raft lease, live `nvidia-smi`
@@ -17,12 +17,12 @@ Step-by-step operator walkthrough (Janus lab GPU **or** real NVIDIA):
 - **In-repo tutorial:** [tutorials/15-ai-workloads.md](tutorials/15-ai-workloads.md)
 - **Website tutorial:** https://zyvor.dev/docs/sentra-manual/ai-workloads
 - **Blog intro:** https://zyvor.dev/blog/fabric-ai-workloads-tutorial
-- **Lab smoke:** `FABRIC_URL=https://127.0.0.1:9095 ./scripts/smoke-ai-janus-lab.sh`
+- **Lab smoke:** `SENTRA_URL=https://127.0.0.1:9095 ./scripts/smoke-ai-janus-lab.sh`
 
 ### Shortest path (CLI)
 
 ```bash
-export FABRIC_URL=https://127.0.0.1:9095 SENTRA_URL=$FABRIC_URL
+export SENTRA_URL=https://127.0.0.1:9095
 # Obtain SENTRA_TOKEN via POST /api/auth/login (admin password file)
 
 sentractl ai gpus
@@ -33,7 +33,7 @@ sentractl ai deploy demo-qwen --profile demo-24g --replicas 1
 # Leave preferred_site unset when only Janus GPUs exist (site=janus)
 sentractl ai endpoint expose demo-qwen --openai-compatible
 sentractl ai key create demo-key --endpoint demo-qwen-openai
-# Then: POST $FABRIC_URL/api/ai/openai/demo-qwen-openai/v1/chat/completions
+# Then: POST $SENTRA_URL/api/ai/openai/demo-qwen-openai/v1/chat/completions
 ```
 
 ### Console
@@ -57,12 +57,12 @@ Trace capture, the decision router and A/B reports are described in
 | Capability | Status |
 |---|---|
 | Service Fabric Maglev | GA |
-| Fabric AI Workloads (single cluster) | **Beta** |
+| Sentra AI Workloads (single cluster) | **Beta** |
 | Revisioned rollouts, model jobs, gateway limits, Raft lease | **Beta** |
 | Multi-node GPU scheduler | **Beta** |
 | Multi-site federation HA store, explain/policy cross-site | **Preview** |
 | In-tree `flux-vm` multi-vCPU | Experimental until `scripts/test-kvm-smp-boot.sh` is green on lab hardware |
-| Machina local LLM | Separate roadmap product — not Fabric |
+| Machina local LLM | Separate roadmap product — not Sentra |
 
 ## First release shape
 
@@ -73,7 +73,7 @@ Trace capture, the decision router and A/B reports are described in
   image must still contain the binary.
 - Model source: `hf://org/name` or a pre-staged host path. A model job passes the stored Hugging Face `revision` to the downloader and keeps bytes under `{state}/ai-models` by digest. Checksums for a directory are a sorted manifest (relative path, size, SHA-256), not the first file. When `signature` is set, the job checks an HMAC-SHA256 of that digest with `FLUXVM_AI_MODEL_SIGNING_KEY`.
 - Endpoint: Maglev VIP → guest `:8000` (`/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/rerank`, `/v1/batches`)
-- Readiness: Fabric HTTP `GET /health` before Maglev `Ready`
+- Readiness: Sentra HTTP `GET /health` before Maglev `Ready`
 - Manual + automatic replica scaling; drain on delete / maintenance
 - Bridged tap NICs (Maglev does not attach to bridge-less direct taps)
 
@@ -90,7 +90,7 @@ Trace capture, the decision router and A/B reports are described in
 | Quota `max_gpus` | Tenant GPU cap | `FabricQuota.spec.gpuQuota.maxGPUs` |
 
 [Zyvor Janus](https://github.com/hypersdk/zyvor-janus) simulates these shapes
-without physical GPUs. Use Janus for scheduling policy experiments; use Fabric
+without physical GPUs. Use Janus for scheduling policy experiments; use Sentra
 for the live dataplane.
 
 ## REST
@@ -164,11 +164,11 @@ sentractl ai node mig-delete node-0 janus:node-0:gpu-0--1g.10gb--0
 
 ## OpenAI gateway
 
-Point clients at Fabric (not the Maglev VIP directly) when you need API-key
+Point clients at Sentra (not the Maglev VIP directly) when you need API-key
 auth, an inference OIDC token, and request quotas:
 
 ```bash
-export OPENAI_BASE_URL=https://fabric.example:9095/api/ai/openai/qwen3-8b-openai
+export OPENAI_BASE_URL=https://sentra.example:9095/api/ai/openai/qwen3-8b-openai
 export OPENAI_API_KEY=fvai_…   # from sentractl ai key create
 # or: Authorization: Bearer <OIDC JWT with aud=fabric-inference>
 curl -sk "$OPENAI_BASE_URL/v1/chat/completions" \
@@ -236,7 +236,7 @@ chunks instead of one buffered completion.
 | 5 | `site_local` / `cost_optimized` / `energy_optimized` routing, preferred/allowed sites |
 | 6 | Agent Runtime `kind: fabric` credentials + `SENTRA_INFERENCE_BASE` shim |
 | Harden | OpenAI API-key gateway, `/ai/capacity` + `/ai/events`, console keys/autoscale, golden-image bake script |
-| GitOps | Terraform `sentrad_{model_artifact,inference_profile,inference_deployment,inference_endpoint,ai_site}` plus operator CRDs. The operator watches each installed AI kind and skips a missing CRD. Installed kinds post to the existing fabricd routes. |
+| GitOps | Terraform `sentrad_{model_artifact,inference_profile,inference_deployment,inference_endpoint,ai_site}` plus operator CRDs. The operator watches each installed AI kind and skips a missing CRD. Installed kinds post to the existing sentrad routes. |
 | Correctness | Exclusive GPU/VIP create, health replacement after three failures, Maglev-before-VIP delete, CIDR network/broadcast skipped, bounded reconcile retry. Still **Preview** |
 
 ## Terraform
@@ -287,7 +287,7 @@ kubectl apply -f operator/examples/ai-inference-deployment.yaml
 
 ## AI-aware Maglev routing (Phase 2+)
 
-Fabric periodically scrapes each ready replica’s vLLM Prometheus
+Sentra periodically scrapes each ready replica’s vLLM Prometheus
 `/metrics` and updates Maglev backend weights (1–32). The eBPF program
 never sees models or tokens — only weights.
 
@@ -318,7 +318,7 @@ Endpoint VIPs are allocated from a pool that uses Rivora AddressPool syntax
 (default `10.96.0.0/16`). `FLUXVM_AI_AVOID_BUGGY_IPS` defaults on and skips
 addresses whose last octet is 0 or 255. For a prefix of /30 or wider, the
 network and broadcast addresses are also skipped (`10.96.0.0/30` yields only
-`.1` and `.2`). Each address is inserted with `create_new`, so two fabricd
+`.1` and `.2`). Each address is inserted with `create_new`, so two sentrad
 processes cannot take the same VIP. The address is released when Maglev is
 absent, including a delete that returns 404. If Maglev is still present, or
 FluxVM cannot be reached, the endpoint stays `Deleting` and the VIP is kept. Prefixes larger than /16, and IPv6, stay on the
@@ -346,7 +346,7 @@ An inference request with `Upgrade: websocket` is authenticated on the same gate
 
 When `FLUXVM_AI_OTEL_ENDPOINT` is set, each gateway call exports one OTLP/HTTP span to `{endpoint}/v1/traces` with the endpoint name, HTTP status, and token count. The prompt and the API key are not attributes. Export failure is logged and does not fail the request. Unset leaves the existing tracing subscriber unchanged.
 
-The operator discovers each AI CRD before watching it. A missing kind is logged and skipped, and startup continues. Installed kinds post to the existing fabricd routes: profiles, endpoints, deployment rollouts, nodes, sites, and deployment autoscaling. `InferenceApiKeyPolicy` is stored with `PUT /api/ai/key-policies/{endpoint}` and caps `ttl_secs` on key create. A CRD that is not installed does nothing.
+The operator discovers each AI CRD before watching it. A missing kind is logged and skipped, and startup continues. Installed kinds post to the existing sentrad routes: profiles, endpoints, deployment rollouts, nodes, sites, and deployment autoscaling. `InferenceApiKeyPolicy` is stored with `PUT /api/ai/key-policies/{endpoint}` and caps `ttl_secs` on key create. A CRD that is not installed does nothing.
 
 ## Multi-node scheduler (Phase 10)
 
@@ -354,13 +354,13 @@ Register hosts with `POST /api/ai/nodes`. Each node reports site, failure domain
 
 Placement is filter then score: ready state, no taints, residency, free NVIDIA VRAM, then cache hit, preferred site, and failure-domain spread. The same inputs pick the same node. When no nodes are registered, replicas still land on the local FluxVM inventory. A chosen GPU that this FluxVM process does not have is not started here. A replica on an offline node is replaced only when another ready node exists, so the last healthy replica is kept when nothing else can take it.
 
-When `FLUXVM_AI_JANUS_URL` is set and FluxVM reports no NVIDIA GPU, Fabric reads `GET /api/cluster?config=single_gpu` and stores the device as `janus:node-0:gpu-0` with `source` carried in the model name `janus:…`. A Matrox or other non-NVIDIA display adapter does not count as an inference GPU. The replica address is the Janus host and port. No VFIO bind and no VM are created. The gateway proxies a ready replica at that address even when `FLUXVM_AI_DRY_RUN=1`. Set `FLUXVM_AI_JANUS_API_KEY` to the Janus shim bearer so that hop authenticates. That device is the Janus scheduler simulator, not a PCI NVIDIA GPU. The Janus node’s site is `janus`; leave `preferred_site` unset (or set it to `janus`) so placement can select that node — a preferred site of `lab` alone rejects it as “no free matching GPU” when the only free device is under the Janus site.
+When `FLUXVM_AI_JANUS_URL` is set and FluxVM reports no NVIDIA GPU, Sentra reads `GET /api/cluster?config=single_gpu` and stores the device as `janus:node-0:gpu-0` with `source` carried in the model name `janus:…`. A Matrox or other non-NVIDIA display adapter does not count as an inference GPU. The replica address is the Janus host and port. No VFIO bind and no VM are created. The gateway proxies a ready replica at that address even when `FLUXVM_AI_DRY_RUN=1`. Set `FLUXVM_AI_JANUS_API_KEY` to the Janus shim bearer so that hop authenticates. That device is the Janus scheduler simulator, not a PCI NVIDIA GPU. The Janus node’s site is `janus`; leave `preferred_site` unset (or set it to `janus`) so placement can select that node — a preferred site of `lab` alone rejects it as “no free matching GPU” when the only free device is under the Janus site.
 
-`POST /api/ai/nodes/{id}/mig` creates a slice record for a Janus parent when the body includes `parent_bdf` (for example `janus:node-0:gpu-0`) and the profile is in the H100 catalog (`1g.10gb`, `1g`, `2g.20gb`, `2g`, `3g.40gb`, `3g`, `7g.80gb`, `7g`) and the memory still fits. The same catalog applies to a PCI parent when `FLUXVM_AI_PCI_MIG=1`; Fabric then runs `nvidia-smi mig -cgi … -C` unless `FLUXVM_AI_PCI_MIG_RECORD_ONLY=1`. `DELETE /api/ai/nodes/{id}/mig/{bdf}` removes that slice when no replica holds it (and destroys PCI instances when PCI MIG is enabled). Placement uses the slice and leaves the parent unschedulable while slices exist. A heartbeat on Linux fills `temperature_c`, `power_watts`, and `ecc_errors` for a matching PCI BDF when `nvidia-smi` is on `PATH`. `0` still means unknown. A missing binary, a failed command, or a `janus:` id does not invent those readings and does not clear a value the node already reported. `FLUXVM_AI_MAX_GPU_TEMP_C` skips a GPU hotter than that value. `FLUXVM_AI_REJECT_ECC=1` skips a GPU whose ECC count is above zero.
+`POST /api/ai/nodes/{id}/mig` creates a slice record for a Janus parent when the body includes `parent_bdf` (for example `janus:node-0:gpu-0`) and the profile is in the H100 catalog (`1g.10gb`, `1g`, `2g.20gb`, `2g`, `3g.40gb`, `3g`, `7g.80gb`, `7g`) and the memory still fits. The same catalog applies to a PCI parent when `FLUXVM_AI_PCI_MIG=1`; Sentra then runs `nvidia-smi mig -cgi … -C` unless `FLUXVM_AI_PCI_MIG_RECORD_ONLY=1`. `DELETE /api/ai/nodes/{id}/mig/{bdf}` removes that slice when no replica holds it (and destroys PCI instances when PCI MIG is enabled). Placement uses the slice and leaves the parent unschedulable while slices exist. A heartbeat on Linux fills `temperature_c`, `power_watts`, and `ecc_errors` for a matching PCI BDF when `nvidia-smi` is on `PATH`. `0` still means unknown. A missing binary, a failed command, or a `janus:` id does not invent those readings and does not clear a value the node already reported. `FLUXVM_AI_MAX_GPU_TEMP_C` skips a GPU hotter than that value. `FLUXVM_AI_REJECT_ECC=1` skips a GPU whose ECC count is above zero.
 
 When a ready replica address is an IP hostport such as `127.0.0.1:30818`, Maglev stores the IP and that port. A hostname upstream is omitted from Maglev; the OpenAI gateway still proxies it. An endpoint whose replicas have no IP backends, or whose ready replicas are all Janus or `dry-run-*` devices, reserves a VIP and skips the Maglev upsert so the reconciler does not log a FluxVM error every tick.
 
-`POST /api/ai/admit` runs the tenant policy for a JSON body or an `AdmissionReview`. `POST /api/ai/admit/{token}` is the same check when `FLUXVM_AI_ADMIT_TOKEN` is set. The operator chart renders a validating webhook for `InferenceDeployment` only when `admissionWebhook.enabled=true`. An unreachable fabricd fails closed. On the lab k3s host, point `admissionWebhook.fabricdUrl` at the host HTTPS listen (for example `https://127.0.0.1:9095` from node-local apiserver paths, or the node address) and set `caBundle` to the base64 of fabricd’s TLS certificate so the apiserver trusts the hop.
+`POST /api/ai/admit` runs the tenant policy for a JSON body or an `AdmissionReview`. `POST /api/ai/admit/{token}` is the same check when `FLUXVM_AI_ADMIT_TOKEN` is set. The operator chart renders a validating webhook for `InferenceDeployment` only when `admissionWebhook.enabled=true`. An unreachable sentrad fails closed. On the lab k3s host, point `admissionWebhook.fabricdUrl` at the host HTTPS listen (for example `https://127.0.0.1:9095` from node-local apiserver paths, or the node address) and set `caBundle` to the base64 of sentrad’s TLS certificate so the apiserver trusts the hop.
 
 The inference gateway still accepts scoped API keys. It also accepts an OIDC JWT when the issuer matches an enabled provider and the audience is `fabric-inference`. `sub` becomes the tenant unless the token has a `tenant` claim. A control-plane JWT with any other audience is rejected. Maturity stays **Preview**.
 
@@ -400,7 +400,7 @@ sentractl ai deployment rollout qwen3-8b --strategy canary --canary-percent 10
 `ai_reconcile_controller` runs every 15 seconds and reconciles up to four
 deployments at once. Create, scale, the autoscaler, and that loop take a
 per-deployment lock, then a file lease (owner, fencing token, expiry) on the
-state directory. That lease is not an etcd lock: two fabricd processes on
+state directory. That lease is not an etcd lock: two sentrad processes on
 different hosts still need a shared transactional store. Each replica stores
 `replica_id` and `ordinal`. A new replica takes the first unused ordinal, not
 `replicas.len()`, so replacing one replica cannot collide with another.
@@ -416,8 +416,8 @@ GPU, delete the VM, and let scale-up replace it. Endpoint delete releases the
 VIP when Maglev is absent, including a DELETE that returns 404. FluxVM
 connection and timeout errors, and a lease held by another process, leave the
 deployment `Pending`. A missing profile or model is `Failed`. Startup is the
-first tick. The sweep removes reservations and Fabric-managed VMs whose
-deployment is gone, and Maglev services that Fabric recorded for an endpoint
+first tick. The sweep removes reservations and Sentra-managed VMs whose
+deployment is gone, and Maglev services that Sentra recorded for an endpoint
 that no longer exists. It does not delete unrelated FluxVM services. Maturity
 stays **Preview**.
 
@@ -426,7 +426,7 @@ stays **Preview**.
 The job starts `queued`. `POST /api/ai/batches/{id}/claim` moves it to
 `running` only when that deployment has a ready replica that is not draining.
 `POST /api/ai/batches/{id}/finish` with `{ "ok": true|false }` records success
-or failure. Fabric does not mark a job succeeded by itself.
+or failure. Sentra does not mark a job succeeded by itself.
 `POST /api/ai/batches/{id}/cancel` refuses a job that is already finished.
 
 ## Security (Phase 4)
@@ -451,7 +451,7 @@ includes backends outside `residency` / `allowed_sites`. A replica with no
 
 ## Agent Runtime convergence (Phase 6)
 
-Agents can call Fabric-managed inference without an external provider key:
+Agents can call Sentra-managed inference without an external provider key:
 
 ```json
 "fabric-qwen3-8b": {
@@ -488,26 +488,26 @@ Manual path:
 2. Install vLLM into a venv (or system path) and verify `vllm serve --help`.
 3. Install the FluxVM guest agent.
 4. Snapshot as `/var/lib/sentrad/images/vllm-cuda.qcow2`.
-5. Set `FLUXVM_AI_IMAGE` to that path on the fabricd host.
+5. Set `FLUXVM_AI_IMAGE` to that path on the sentrad host.
 
 Cloud-init only writes `/etc/systemd/system/vllm.service` pointing at the
 mounted model directory (`/models`) and starts it.
 
 ### Model materialization
 
-- Public Hugging Face: Fabric downloads on the host, verifies checksum, bind-mounts into the guest.
+- Public Hugging Face: Sentra downloads on the host, verifies checksum, bind-mounts into the guest.
 - Private: read `HF_TOKEN` from the **host** environment (same boundary as the Agent Runtime credential broker). Never bake the token into the image.
 - Offline / lab: set `FLUXVM_AI_MODEL_DIR=/path/to/weights` so create skips the download. That stub directory is not part of the managed cache.
 - `POST /api/ai/models/cache/evict` with `budget_bytes` (or `FLUXVM_AI_MODEL_CACHE_BYTES`) deletes the oldest unreferenced directories under `{state}/ai-models`. A model named by any deployment is kept. The artifact record remains so it can be materialized again.
 
 ### GPU-less smoke
 
-Set `FLUXVM_AI_DRY_RUN=1` on fabricd to exercise REST/CLI without bind/create.
+Set `FLUXVM_AI_DRY_RUN=1` on sentrad to exercise REST/CLI without bind/create.
 Deployments report `DryRun` with synthetic replicas. CI and lab smoke use this
 mode when Janus is unset. For a lab GPU stand-in, deploy Janus
 (`./scripts/deploy-remote.sh HOST USER` from the Janus repo), set
 `FLUXVM_AI_JANUS_URL=http://127.0.0.1:30818` and
-`FLUXVM_AI_JANUS_API_KEY` on fabricd, and leave dry-run on. Fabric places on
+`FLUXVM_AI_JANUS_API_KEY` on sentrad, and leave dry-run on. Sentra places on
 `janus:node-0:gpu-0` and proxies chat to that NodePort. Maturity stays **Preview**.
 
 ## FluxVM prerequisites
@@ -515,7 +515,7 @@ mode when Janus is unset. For a lab GPU stand-in, deploy Janus
 ```bash
 # On the GPU host
 curl -sS http://127.0.0.1:7788/v1/host/gpus/preflight | jq
-# Bind only when placing (Fabric reconciler does this):
+# Bind only when placing (Sentra reconciler does this):
 # POST /v1/host/gpus/bind  {"bdf":"0000:01:00.0","vram_gib":24}
 ```
 
@@ -543,7 +543,7 @@ admission webhook chart:
    `api::ai::gateway::tests::gateway_serves_openai_paths`.
 3. **Dry-run smoke** — builds `sentrad`, starts it with
    `FLUXVM_AI_DRY_RUN=1` and no Janus URL (synthetic bodies stay on), and runs
-   `scripts/smoke-ai-workloads-phases.sh`. On failure it uploads `fabricd.log`.
+   `scripts/smoke-ai-workloads-phases.sh`. On failure it uploads `sentrad.log`.
 4. **Operator chart** — `helm template` with the webhook disabled (default) and
    with `admissionWebhook.enabled=true` plus a token, so the ValidatingWebhook
    URL includes `/api/ai/admit/{token}`.

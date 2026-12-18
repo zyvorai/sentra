@@ -40,7 +40,7 @@ Regenerate: `node scripts/user-docs/generate-page-index.mjs`
 |------|-------|---------|-------|
 | Network | `/app/network` | Network — Infrastructure surface. | [Open](pages/infrastructure/network.md) |
 | Net Security | `/app/network-security` | Net Security — Infrastructure surface. | [Open](pages/infrastructure/network-security.md) |
-| Edge Dataplane | `/app/edge-dataplane` | Edge Dataplane — cluster Network Fabric / Service Sentra console. | [Open](pages/infrastructure/edge-dataplane.md) |
+| Edge Dataplane | `/app/edge-dataplane` | Edge Dataplane — cluster Network Fabric / Service Fabric console. | [Open](pages/infrastructure/edge-dataplane.md) |
 | Storage | `/app/storage` | Storage — Infrastructure surface. | [Open](pages/infrastructure/storage.md) |
 | Storage Pools | `/app/storage-pools` | Storage Pools — Infrastructure surface. | [Open](pages/infrastructure/storage-pools.md) |
 | Distributed Storage | `/app/distributed-storage` | Distributed Storage — Infrastructure surface. | [Open](pages/infrastructure/distributed-storage.md) |
@@ -67,7 +67,7 @@ Regenerate: `node scripts/user-docs/generate-page-index.mjs`
 | Autoscale | `/app/autoscale` | Autoscale — Operations surface. | [Open](pages/operations/autoscale.md) |
 | Snapshots | `/app/snapshots` | Snapshots — Operations surface. | [Open](pages/operations/snapshots.md) |
 | Backups | `/app/backups` | Backups — Operations surface. | [Open](pages/operations/backups.md) |
-| Container Groups | `/app/container-groups` | Container Groups — Secure Containers workloads via Fabric. | [Open](pages/operations/container-groups.md) |
+| Container Groups | `/app/container-groups` | Container Groups — Secure Containers workloads via Sentra. | [Open](pages/operations/container-groups.md) |
 | Agents | `/app/agents` | Agents — agent-runtime proxy list / deploy. | [Open](pages/operations/agents.md) |
 | Sessions | `/app/sessions` | Sessions — agent-runtime session control. | [Open](pages/operations/sessions.md) |
 | Quotas | `/app/quotas` | Quotas — Operations surface. | [Open](pages/operations/quotas.md) |
@@ -114,7 +114,7 @@ Regenerate: `node scripts/user-docs/generate-page-index.mjs`
 | VM Compare | `/app/vm-compare` | VM Compare — Tools surface. | [Open](pages/tools/vm-compare.md) |
 | VM Health Check | `/app/vm-healthcheck` | VM Health Check — Tools surface. | [Open](pages/tools/vm-healthcheck.md) |
 | Notification Center | `/app/notification-center` | Notification Center — Tools surface. | [Open](pages/tools/notification-center.md) |
-| API Playground | `/app/playground` | API Playground — try Fabric APIs interactively. | [Open](pages/tools/playground.md) |
+| API Playground | `/app/playground` | API Playground — try Sentra APIs interactively. | [Open](pages/tools/playground.md) |
 
 ## More — images, migrations & managers
 

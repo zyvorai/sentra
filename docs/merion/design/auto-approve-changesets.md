@@ -18,7 +18,7 @@ and is independent.
 - Cap: 30 auto-approvals per session per hour, then a person decides.
 - CLI: `merionctl changeset-policy list|show|set|rm`.
 - Console: an "Auto-approve" panel on the session page for admins (read, turn on, replace, turn off), through admin-only
-  fabricd routes `GET/PUT/DELETE /api/users/{user}/changeset-policies/{agent}`. Not shown to non-admins.
+  sentrad routes `GET/PUT/DELETE /api/users/{user}/changeset-policies/{agent}`. Not shown to non-admins.
 - **Timed grants.** Put `ttl_minutes` (1 to 1440) in the policy body and the runtime stores `expires_at` (now plus
   that). After it, the policy approves nothing and the refusal row says `the timed grant has expired, so a person
   decides`. The request cannot set `expires_at` itself, so a client clock cannot stretch a grant. The policy stays
@@ -151,7 +151,7 @@ something the owner would not want. The policy is a convenience for a class, not
 Proposal: a `changeset_policies` collection in the runtime store, keyed by `(user_id, agent)`, with an
 integer `version` bumped on every edit (journaled). Managed through:
 
-- `POST/GET/DELETE /v1/users/{id}/changeset-policies` (runtime), proxied by fabricd with the same ownership
+- `POST/GET/DELETE /v1/users/{id}/changeset-policies` (runtime), proxied by sentrad with the same ownership
   checks as sessions;
 - `merionctl policy changeset ...` and a section on the session page of the console.
 

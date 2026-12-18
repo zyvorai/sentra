@@ -41,7 +41,7 @@ This is the user-facing onboarding guide — how to access the product, your fir
   1. Open a console from the web dashboard (http://localhost:9095).
 - **Manage VMs declaratively (GitOps)**
   1. Describe one or more VMs (name, cpus, memory, disk, image, tags/labels) in a YAML file.
-  1. Reconcile them into the fabric: `sentractl apply -f config.yaml`.
+  1. Reconcile them into Sentra: `sentractl apply -f config.yaml`.
   1. Commit `config.yaml` to git as the source of truth; re-run `sentractl apply -f config.yaml` to converge after edits.
   1. For K8s shops, express the same VMs as `VirtualMachine` CRDs and let the Helm-installed operator reconcile them continuously.
 - **Wire up VM networking**
@@ -143,7 +143,7 @@ _A full SDN stack — policies, firewalling, load balancing, VPN mesh, and obser
   - **How:** tc-based guaranteed/max rate, burst, and priority via the QoS REST endpoints · Web Network Security → QoS QoS tab.
 - **DNS Policy & NAT Gateway** — Zone management, upstream servers, domain blocking, plus SNAT/DNAT/hairpin NAT gateways. — _Own DNS and egress routing for every tenant network._
   - **How:** DNS zones/upstreams/blocking + SNAT/DNAT/hairpin via the DNS and `/api/networkd/...` REST endpoints (`POST /api/networkd/port-forwards`, `POST /api/networkd/dhcp`) · Web Network Security → DNS / NAT tabs.
-- **Packet Mirror & Net Monitor** — Mirror sessions for traffic capture and per-VM bandwidth tracking with threshold alerts. — _Debug and meter network behavior without leaving the fabric._
+- **Packet Mirror & Net Monitor** — Mirror sessions for traffic capture and per-VM bandwidth tracking with threshold alerts. — _Debug and meter network behavior without leaving Sentra._
   - **How:** Mirror sessions via the mirror REST endpoints; per-VM bandwidth via `GET /api/network-metrics/:vm` with threshold alerts · Web Network Security → Mirror / Monitor tabs Net Security.
 
 ## 4. Security & Identity
@@ -154,7 +154,7 @@ _JWT auth, enterprise SSO, RBAC, multi-tenancy, and encryption on every endpoint
   - **How:** `POST /api/auth/login` returns a bearer JWT (`auth.token_expiration_hours`, default 24); roles admin/user/viewer are enforced per endpoint · Web login form · CLI/SDK send the token in `Authorization`.
 - **Enterprise SSO** — LDAP and OIDC/OAuth2 integration plus API keys for service-to-service auth. — _Plug into existing identity providers instead of a new user silo._
   - **How:** Configure LDAP/OIDC in `sentrad.toml` `[auth]`; issue API keys for service-to-service calls · Web Administration → users/roles.
-- **Multi-Tenancy** — Project isolation with member roles and per-project quotas. — _Give teams their own bounded slice of the fabric._
+- **Multi-Tenancy** — Project isolation with member roles and per-project quotas. — _Give teams their own bounded slice of Sentra._
   - **How:** Projects with member roles and per-project quotas via the tenant/project REST endpoints · Web Quotas + Administration pages.
 - **Encryption & Secrets** — Encryption at rest, per-VM disk encryption with key rotation, and an encrypted secrets store with access policies. — _Protect data and credentials without external KMS scaffolding._
   - **How:** Encrypted secrets store via `GET/POST/PUT/DELETE /api/secrets` (values always redacted in responses); per-VM disk encryption + key rotation · Web Administration → encryption keys.
@@ -203,7 +203,7 @@ _Low-level control over CPU topology, memory, accelerators, and firmware._
 
 ## 7. Monitoring, Automation & Operations
 
-_Metrics, scheduling, notifications, and self-checks that keep the fabric healthy._
+_Metrics, scheduling, notifications, and self-checks that keep Sentra healthy._
 
 - **Prometheus Metrics** — A /metrics endpoint exposing VM-count gauges (total/running/stopped and per state), API request counts and latency histograms (by method, route template and status class), and opt-in per-VM CPU/memory gauges, with a prebuilt Grafana dashboard. — _Drop into your existing observability stack instantly._
   - **How:** Scrape `GET /metrics` (no auth) into Prometheus; enable `[metrics] per_vm = true` for per-VM CPU/memory series (capped by `per_vm_max`, default 50); live per-VM disk/network detail via `GET /api/vms/:name/metrics` (not exported as Prometheus series) · Web Monitoring page · import the bundled Grafana dashboard.
@@ -238,7 +238,7 @@ _Four first-class ways to drive the same daemon — pick per task, not per produ
   - **How:** Web VM Console (xterm.js) / VNC (noVNC) buttons · WebSocket `ws:///api/vms/:name/console?token=` (also `/ws/vnc/:name`) · `websocat` from the CLI.
 - **Kubernetes Operator** — Manage VMs as VirtualMachine CRDs with continuous reconciliation via a Helm-installable operator. — _Define VMs alongside containers in the same GitOps flow._
   - **How:** Install the Helm-packaged operator, then declare `VirtualMachine` CRDs; the operator continuously reconciles them against the Sentra API.
-- **Terraform, SDK & Ansible** — A Terraform provider with full plan/apply, a typed Rust sentra-sdk, plus Python and Ansible SDKs. — _Provision the fabric from whatever IaC tooling your team already uses._
+- **Terraform, SDK & Ansible** — A Terraform provider with full plan/apply, a typed Rust sentra-sdk, plus Python and Ansible SDKs. — _Provision Sentra from whatever IaC tooling your team already uses._
   - **How:** Use the Terraform provider (`terraform plan` / `apply`), the typed Rust `sentra-sdk`, or the Python / Ansible SDKs — all target the same REST API.
 
 ## 9. Fleet, Cost & Governance

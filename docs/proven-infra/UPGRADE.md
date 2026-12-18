@@ -41,4 +41,4 @@ Dry-run (no root, temp dirs) is what CI and `scripts/test-upgrade-rollback.sh` e
 - **API**: `/health` and `/readyz` must stay on the same paths.
 - **CRDs**: operator chart bumps are not rolled back by this script — use `helm rollback sentra-operator`.
 - **Auth**: JWT secret restore invalidates tokens issued by N+1; that is intended.
-- **FluxVM**: if N+1 requires a newer FluxVM schema, roll FluxVM back first, then fabricd.
+- **FluxVM**: if N+1 requires a newer FluxVM schema, roll FluxVM back first, then sentrad.

@@ -1,6 +1,6 @@
 # Tutorial 10: Service Fabric Maglev VIP (v6)
 
-Create a Maglev VIP through Fabric’s Edge Dataplane APIs, backed by FluxVM
+Create a Maglev VIP through Sentra’s Edge Dataplane APIs, backed by FluxVM
 Service Fabric **v6** (BPF schema **4** / program generation **6**).
 
 **Level:** Intermediate  
@@ -15,7 +15,7 @@ Service Fabric **v6** (BPF schema **4** / program generation **6**).
 
 ## What you will learn
 
-1. Check Service Sentra host status via Fabric
+1. Check Service Fabric host status via Sentra
 2. Upsert a Maglev service (NAT / backends / health)
 3. Reconcile health, inspect ads and flows
 4. Apply a v6 identity policy and Envoy contract lookup
@@ -26,24 +26,24 @@ Service Fabric **v6** (BPF schema **4** / program generation **6**).
 ## Setup
 
 ```bash
-export FABRIC_HOST="https://127.0.0.1:9095"
-TOKEN=$(curl -sk "$FABRIC_HOST/api/auth/login" \
+export SENTRA_HOST="https://127.0.0.1:9095"
+TOKEN=$(curl -sk "$SENTRA_HOST/api/auth/login" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"YOUR_PASSWORD"}' | jq -r '.token')
 AUTH=(-H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json")
-export SENTRA_URL="$FABRIC_HOST" SENTRA_TOKEN="$TOKEN"
+export SENTRA_URL="$SENTRA_HOST" SENTRA_TOKEN="$TOKEN"
 
-curl -sk "$FABRIC_HOST/readyz" | jq '{ok, fluxvm_ok: .fluxvm.ok}'
+curl -sk "$SENTRA_HOST/readyz" | jq '{ok, fluxvm_ok: .fluxvm.ok}'
 ```
 
-Never hardcode lab IPs in docs or scripts you commit — use `$FABRIC_HOST`.
+Never hardcode lab IPs in docs or scripts you commit — use `$SENTRA_HOST`.
 
 ---
 
 ## Step 1: Host status
 
 ```bash
-curl -sk "$FABRIC_HOST/api/dataplane/services/status" "${AUTH[@]}" | jq '{
+curl -sk "$SENTRA_HOST/api/dataplane/services/status" "${AUTH[@]}" | jq '{
   schema_version, program_generation, interfaces
 }'
 ```
@@ -55,7 +55,7 @@ Pass bar: schema **4**. Generation **6** on a v6 FluxVM build.
 ## Step 2: Upsert Maglev service
 
 ```bash
-curl -sk -X POST "$FABRIC_HOST/api/dataplane/services" "${AUTH[@]}" \
+curl -sk -X POST "$SENTRA_HOST/api/dataplane/services" "${AUTH[@]}" \
   --data @docs/examples/service-fabric-v3/ha-draining-service.json | jq .
 
 sentractl dataplane service list
@@ -70,10 +70,10 @@ Backend fields use `"address"` (not `"ip"`). States: `ready` / `draining` /
 ## Step 3: Health, ads, flows
 
 ```bash
-curl -sk -X POST "$FABRIC_HOST/api/dataplane/services/health/reconcile" "${AUTH[@]}" | jq .
-curl -sk "$FABRIC_HOST/api/dataplane/services/health" "${AUTH[@]}" | jq .
-curl -sk "$FABRIC_HOST/api/dataplane/services/advertisements" "${AUTH[@]}" | jq .
-curl -sk "$FABRIC_HOST/api/dataplane/services/flows?limit=20" "${AUTH[@]}" | jq .
+curl -sk -X POST "$SENTRA_HOST/api/dataplane/services/health/reconcile" "${AUTH[@]}" | jq .
+curl -sk "$SENTRA_HOST/api/dataplane/services/health" "${AUTH[@]}" | jq .
+curl -sk "$SENTRA_HOST/api/dataplane/services/advertisements" "${AUTH[@]}" | jq .
+curl -sk "$SENTRA_HOST/api/dataplane/services/flows?limit=20" "${AUTH[@]}" | jq .
 ```
 
 North-south advertisements require FluxVM `north_south_interfaces` and matching
@@ -84,7 +84,7 @@ service `exposure`. NAT north-south needs `snat_address`.
 ## Step 4: Identity / L7 policy (v6)
 
 ```bash
-curl -sk -X POST "$FABRIC_HOST/api/dataplane/services/policies" "${AUTH[@]}" -d '{
+curl -sk -X POST "$SENTRA_HOST/api/dataplane/services/policies" "${AUTH[@]}" -d '{
   "service": "payments",
   "enabled": true,
   "default_action": "deny",
@@ -94,9 +94,9 @@ curl -sk -X POST "$FABRIC_HOST/api/dataplane/services/policies" "${AUTH[@]}" -d 
   "l7": null
 }' | jq .
 
-curl -sk "$FABRIC_HOST/api/dataplane/services/policies" "${AUTH[@]}" | jq .
-curl -sk "$FABRIC_HOST/api/dataplane/services/payments/policy" "${AUTH[@]}" | jq .
-curl -sk "$FABRIC_HOST/api/dataplane/services/payments/l7/envoy" "${AUTH[@]}" | jq .
+curl -sk "$SENTRA_HOST/api/dataplane/services/policies" "${AUTH[@]}" | jq .
+curl -sk "$SENTRA_HOST/api/dataplane/services/payments/policy" "${AUTH[@]}" | jq .
+curl -sk "$SENTRA_HOST/api/dataplane/services/payments/l7/envoy" "${AUTH[@]}" | jq .
 ```
 
 Policy JSON uses `service` / `default_action` / `allow_identities` (not
@@ -115,8 +115,8 @@ Policy JSON uses `service` / `default_action` / `allow_identities` (not
 ## Cleanup
 
 ```bash
-curl -sk -X DELETE "$FABRIC_HOST/api/dataplane/services/payments/policy" "${AUTH[@]}"
-curl -sk -X DELETE "$FABRIC_HOST/api/dataplane/services/payments" "${AUTH[@]}"
+curl -sk -X DELETE "$SENTRA_HOST/api/dataplane/services/payments/policy" "${AUTH[@]}"
+curl -sk -X DELETE "$SENTRA_HOST/api/dataplane/services/payments" "${AUTH[@]}"
 # or: sentractl dataplane service delete payments
 ```
 

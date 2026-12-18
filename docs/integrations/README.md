@@ -11,7 +11,7 @@ Third-party and companion products that connect to the Sentra control plane (`se
 | Ansible | Shipped | [../ansible/README.md](https://github.com/zyvorai/sentra/blob/main/ansible/README.md) |
 | Prometheus | Shipped | [../guides/operations/monitoring.md](../guides/operations/monitoring.md) |
 
-Fabric's native API is documented in [api.md](../api.md) and
+Sentra's native API is documented in [api.md](../api.md) and
 [backend/api-docs/openapi.yaml](https://github.com/zyvorai/sentra/blob/main/backend/api-docs/openapi.yaml). The
 OpenStack façade shares the same daemon listen port (`/identity`, `/compute`,
 …) — see [openstack-compat.md](../openstack-compat.md).

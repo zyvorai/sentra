@@ -139,7 +139,7 @@ before trusting a comparison.
 ## LLM-as-judge scoring
 
 Deterministic scorers only catch format problems. To grade quality, point a
-trace policy at another Fabric endpoint that serves a judge model:
+trace policy at another Sentra endpoint that serves a judge model:
 
 ```sh
 sentractl ai trace enable chat --token-ids --judge judge-endpoint \

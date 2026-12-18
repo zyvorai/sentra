@@ -1,7 +1,7 @@
-# Edge dataplane tutorials (Fabric → FluxVM schema v4)
+# Edge dataplane tutorials (Sentra → FluxVM schema v4)
 
 Hands-on guides for the **VM edge** plane: FluxVM Network Fabric TC/eBPF,
-proxied by Sentra. These are **not** Fabric SDN Net Security
+proxied by Sentra. These are **not** Sentra SDN Net Security
 (`/api/network-policies`).
 
 | Tutorial | Focus | Time |
@@ -9,7 +9,7 @@ proxied by Sentra. These are **not** Fabric SDN Net Security
 | [01 — Getting started](01-getting-started.md) | Enable edge, `/readyz`, health, status, schema=4 | ~15 min |
 | [02 — Per-VM policy](02-per-vm-policy.md) | Allowlists, deny CIDRs, ICMP, rate limits | ~20 min |
 | [03 — Security groups](03-security-groups.md) | Label identities + group CRUD | ~20 min |
-| [04 — CNP documents](04-cnp.md) | Apply CNP JSON via Fabric | ~20 min |
+| [04 — CNP documents](04-cnp.md) | Apply CNP JSON via Sentra | ~20 min |
 | [05 — Effective merge](05-effective-merge.md) | Declared vs group-merged policy | ~15 min |
 | [06 — Observe & identities](06-observe.md) | Snapshot + reserved/group IDs | ~15 min |
 | [07 — Health, ipcache, FQDN](07-production-ops.md) | `/readyz`, tenant filter, production ops | ~15 min |
@@ -28,10 +28,10 @@ Kernel / BPF source of truth: [FluxVM Network Fabric](https://github.com/zyvorai
 
 ## Shared prerequisites
 
-1. Fabric + FluxVM on a Linux/KVM host with eBPF enabled:
+1. Sentra + FluxVM on a Linux/KVM host with eBPF enabled:
 
 ```toml
-# /etc/fluxvm.toml (Fabric ships configs/fluxvm-dataplane.toml)
+# /etc/fluxvm.toml (Sentra ships configs/fluxvm-dataplane.toml)
 [sandbox.dataplane]
 mode = "ebpf"
 bpf_object = "/usr/lib/fluxvm/bpf/fluxvm_tc.bpf.o"
@@ -43,13 +43,13 @@ default_allow = false
 2. Shell env (HTTPS lab example):
 
 ```bash
-export FABRIC_HOST="https://127.0.0.1:9095"
-TOKEN=$(curl -sk "$FABRIC_HOST/api/auth/login" \
+export SENTRA_HOST="https://127.0.0.1:9095"
+TOKEN=$(curl -sk "$SENTRA_HOST/api/auth/login" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"YOUR_PASSWORD"}' | jq -r '.token')
 AUTH=(-H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json")
 # Optional CLI:
-export SENTRA_URL="$FABRIC_HOST"
+export SENTRA_URL="$SENTRA_HOST"
 export SENTRA_TOKEN="$TOKEN"
 ```
 
@@ -71,6 +71,6 @@ export SENTRA_TOKEN="$TOKEN"
 ## Automated check
 
 ```bash
-FABRIC_URL="$FABRIC_HOST" FABRIC_TOKEN="$TOKEN" \
+SENTRA_URL="$SENTRA_HOST" SENTRA_TOKEN="$TOKEN" \
   ./scripts/test-edge-dataplane-e2e.sh
 ```

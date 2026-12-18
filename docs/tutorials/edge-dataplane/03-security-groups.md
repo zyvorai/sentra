@@ -9,7 +9,7 @@ label match (`labels` on the VM policy).
 ## 1. Create a group
 
 ```bash
-curl -sk -X POST "$FABRIC_HOST/api/dataplane/groups" "${AUTH[@]}" -d '{
+curl -sk -X POST "$SENTRA_HOST/api/dataplane/groups" "${AUTH[@]}" -d '{
   "name": "web",
   "labels": ["app=web", "env=lab"],
   "priority": 10,
@@ -36,15 +36,15 @@ curl -sk -X POST "$FABRIC_HOST/api/dataplane/groups" "${AUTH[@]}" -d '{
 ## 2. List / get
 
 ```bash
-curl -sk "$FABRIC_HOST/api/dataplane/groups" "${AUTH[@]}" | jq '.items[] | {name, identity, labels}'
-curl -sk "$FABRIC_HOST/api/dataplane/groups/web" "${AUTH[@]}" | jq .
+curl -sk "$SENTRA_HOST/api/dataplane/groups" "${AUTH[@]}" | jq '.items[] | {name, identity, labels}'
+curl -sk "$SENTRA_HOST/api/dataplane/groups/web" "${AUTH[@]}" | jq .
 # sentractl dataplane group list -o json
 ```
 
 ## 3. Attach the VM via labels (or group name)
 
 ```bash
-curl -sk -X POST "$FABRIC_HOST/api/vms/$VM/dataplane/policy" "${AUTH[@]}" -d '{
+curl -sk -X POST "$SENTRA_HOST/api/vms/$VM/dataplane/policy" "${AUTH[@]}" -d '{
   "default_allow": false,
   "allow_cidrs": [],
   "deny_cidrs": [],

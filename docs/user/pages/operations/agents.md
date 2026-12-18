@@ -2,11 +2,11 @@
 
 ## Purpose
 
-Deploy and list agents via Fabric’s agent-runtime proxy (`/api/agents`); 503 unless `[agent_runtime]` is configured. An agent is either a JavaScript worker or a `claude`, `codex`, or `gemini` harness. Start sessions from a row.
+Deploy and list agents via Sentra’s agent-runtime proxy (`/api/agents`); 503 unless `[agent_runtime]` is configured. An agent is either a JavaScript worker or a `claude`, `codex`, or `gemini` harness. Start sessions from a row.
 
 ## When to use it
 
-- See which agents are deployed on this fabric
+- See which agents are deployed on this Sentra host
 - Start a new session against an agent (opens Sessions)
 
 ## How to get there

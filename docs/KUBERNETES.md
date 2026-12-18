@@ -1,10 +1,10 @@
-# Fabric on Kubernetes
+# Sentra on Kubernetes
 
-Run **Sentra** (control plane + FluxVM) as in-cluster workloads — the same packaging UX as Ragnarok (manifests, Helm, remote `ctr import`), adapted for Fabric’s privilege model.
+Run **Sentra** (control plane + FluxVM) as in-cluster workloads — the same packaging UX as Ragnarok (manifests, Helm, remote `ctr import`), adapted for Sentra’s privilege model.
 
-> Fabric is **not** a restricted Deployment app. It needs `hostNetwork`, KVM, and host networking privileges — the same reasons [docker-compose.yml](https://github.com/zyvorai/sentra/blob/main/docker-compose.yml) uses `network_mode: host` and `/dev/kvm`.
+> Sentra is **not** a restricted Deployment app. It needs `hostNetwork`, KVM, and host networking privileges — the same reasons [docker-compose.yml](https://github.com/zyvorai/sentra/blob/main/docker-compose.yml) uses `network_mode: host` and `/dev/kvm`.
 
-This guide covers **running fabricd + FluxVM on Kubernetes**. The separate [operator](https://github.com/zyvorai/sentra/tree/main/operator) installs a controller that reconciles `VirtualMachine` CRs against an **already-running** fabricd API.
+This guide covers **running sentrad + FluxVM on Kubernetes**. The separate [operator](https://github.com/zyvorai/sentra/tree/main/operator) installs a controller that reconciles `VirtualMachine` CRs against an **already-running** sentrad API.
 
 ---
 
@@ -82,7 +82,7 @@ Admin login for **new** Kubernetes deployments (from Secret):
 | Field | Default |
 |-------|---------|
 | Username | `admin` |
-| Password | **generated** (unless `FABRIC_ADMIN_PASSWORD` / `SENTRAD_ADMIN_PASSWORD` set, or `FABRIC_LAB_DEFAULTS=1` → `Admin@321`) |
+| Password | **generated** (unless `SENTRA_ADMIN_PASSWORD` / `SENTRAD_ADMIN_PASSWORD` set, or `SENTRA_LAB_DEFAULTS=1` → `Admin@321`) |
 
 Retrieve:
 
@@ -94,9 +94,9 @@ kubectl -n sentra get secret sentra-secrets \
 Override / rotate:
 
 ```bash
-FABRIC_LAB_DEFAULTS=1 ./scripts/k8s-set-admin-secret.sh --apply --restart
+SENTRA_LAB_DEFAULTS=1 ./scripts/k8s-set-admin-secret.sh --apply --restart
 # or:
-FABRIC_ADMIN_PASSWORD='Secret!' ./scripts/k8s-set-admin-secret.sh --apply --restart
+SENTRA_ADMIN_PASSWORD='Secret!' ./scripts/k8s-set-admin-secret.sh --apply --restart
 ```
 
 ### B. Local kubectl
@@ -149,18 +149,18 @@ Useful values (see [charts/sentra/values.yaml](https://github.com/zyvorai/sentra
 
 ## Credentials (Kubernetes Secret)
 
-Fabric on Kubernetes **does not** use systemd’s `/var/lib/sentrad/.admin_password` file
+Sentra on Kubernetes **does not** use systemd’s `/var/lib/sentrad/.admin_password` file
 by default (bare-metal systemd deploys still write that file).
 The DaemonSet reads credentials from Secret `sentra-secrets`:
 
 | Key | Default (new deploy) |
 |-----|----------------------|
 | `admin-username` | `admin` |
-| `admin-password` | random (or env / `FABRIC_LAB_DEFAULTS=1` → `Admin@321`) |
+| `admin-password` | random (or env / `SENTRA_LAB_DEFAULTS=1` → `Admin@321`) |
 | `jwt-secret` | random (Helm: generated once, kept on upgrade via lookup). Public placeholders and secrets shorter than 16 characters are rejected by chart and daemon, and an upgrade replaces such a value in the existing Secret (then restart the DaemonSet); `SENTRAD_ALLOW_INSECURE_JWT_SECRET=1` is dev-only |
 
 ```bash
-# Apply / replace secret (generates password unless env / FABRIC_LAB_DEFAULTS=1)
+# Apply / replace secret (generates password unless env / SENTRA_LAB_DEFAULTS=1)
 ./scripts/k8s-set-admin-secret.sh --apply --restart
 
 # Or from manifests (replace REPLACE_ME first — do not ship a known default)
@@ -185,12 +185,12 @@ kubectl -n sentra rollout restart daemonset/sentrad
 
 | Variable | Purpose |
 |----------|---------|
-| `FABRIC_ADMIN_PASSWORD` | Admin password for Secret (explicit; preferred for prod) |
+| `SENTRA_ADMIN_PASSWORD` | Admin password for Secret (explicit; preferred for prod) |
 | `SENTRAD_ADMIN_PASSWORD` | Same as above (alternate env name) |
-| `FABRIC_LAB_DEFAULTS=1` | Use convenient lab password `Admin@321` (never silent without this) |
-| `FABRIC_ADMIN_USERNAME` | Admin username for Secret (default **admin**) |
+| `SENTRA_LAB_DEFAULTS=1` | Use convenient lab password `Admin@321` (never silent without this) |
+| `SENTRA_ADMIN_USERNAME` | Admin username for Secret (default **admin**) |
 | `FORCE_SECRET=1` | Recreate `sentra-secrets` on deploy |
-| `FABRIC_SKIP_FLUXVM=1` | Skip FluxVM image sync/DaemonSet |
+| `SENTRA_SKIP_FLUXVM=1` | Skip FluxVM image sync/DaemonSet |
 | `FLUXVM_DIR` / `GUESTKIT_DIR` | Paths to siblings for image build |
 | `IMAGE_TAG` | Image tag (default `local`) |
 | `DEPLOY_HOST` / `DEPLOY_USER` | Defaults for host/user |
@@ -235,8 +235,8 @@ curl -sf http://127.0.0.1:7788/v1/vms
 
 | Install | Location | Role |
 |---------|----------|------|
-| **Platform** | `k8s/base/`, `charts/sentra` | Runs fabricd + FluxVM |
-| **Operator** | `operator/charts/sentra-operator` | CRD → Fabric REST API |
+| **Platform** | `k8s/base/`, `charts/sentra` | Runs sentrad + FluxVM |
+| **Operator** | `operator/charts/sentra-operator` | CRD → Sentra REST API |
 
 Operator env:
 
@@ -268,7 +268,7 @@ Do **not** enforce restricted PSS on `sentra`.
 | systemd bare metal | `./scripts/deploy remote USER@HOST` | Production hosts without K8s |
 | Docker / Podman | `make docker-up` · [DOCKER.md](DOCKER.md) | Local eval |
 | **Kubernetes** | `./scripts/deploy k8s …` · Helm | Lab k3s / in-cluster control plane |
-| Operator only | `operator/charts/…` | GitOps VMs against existing fabricd |
+| Operator only | `operator/charts/…` | GitOps VMs against existing sentrad |
 
 ---
 
@@ -300,10 +300,10 @@ Makefile targets: `k8s-deploy`, `k8s-undeploy`, `helm-lint`, `helm-template`.
 | Symptom | Check |
 |---------|--------|
 | `fluxvm` CrashLoop / ImagePullBackOff | Image imported? `/dev/kvm` present? Build with FluxVM+guestkit siblings |
-| `fabricd` can't reach FluxVM | Both must be `hostNetwork` on the **same** node; URL `http://127.0.0.1:7788` |
+| `sentrad` can't reach FluxVM | Both must be `hostNetwork` on the **same** node; URL `http://127.0.0.1:7788` |
 | Health 000 on NodePort | `kubectl -n sentra get svc,pods -o wide`; try host `:9095` |
 | PSS / admission errors | Namespace must be privileged |
-| Port clash with Ragnarok | Fabric uses **30095**; Ragnarok uses 30061/30062 |
+| Port clash with Ragnarok | Sentra uses **30095**; Ragnarok uses 30061/30062 |
 
 ---
 

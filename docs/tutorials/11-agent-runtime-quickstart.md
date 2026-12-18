@@ -40,7 +40,7 @@ real FluxVM template.
    that path has no network access, a real bug found building this tutorial)
 2. Register the template and the in-guest FluxVM agent so `/v1/sandboxes`
    can use it
-3. Deploy an agent with `fabric-agent deploy`
+3. Deploy an agent with `sentra-agent deploy`
 4. Drive a session through the Agent Runtime HTTP API: create, stream
    events, steer, inspect
 
@@ -152,8 +152,8 @@ export ZYVOR_AGENT_CREDENTIALS_FILE=/tmp/credentials.json
 export ANTHROPIC_API_KEY="sk-..."
 cd agent-runtime && cargo run --release &
 
-FABRIC_AGENT_URL=http://127.0.0.1:9096 \
-FABRIC_AGENT_TOKEN="$ZYVOR_AGENT_API_TOKEN" \
+SENTRA_AGENT_URL=http://127.0.0.1:9096 \
+SENTRA_AGENT_TOKEN="$ZYVOR_AGENT_API_TOKEN" \
 ../sdk/agent-runtime/src/cli.js deploy ../examples/agent-runtime/agent.ts \
   --name research-agent \
   --template node22-agent \
@@ -206,7 +206,7 @@ FluxVM daemon's own log for the guest boot state.
 | `apt-get install nodejs` fails with `Temporary failure resolving ...` during `build-image` | DNS isn't staged for the `commands` step — use the host-download + local `tar -xf` approach in Step 1 instead |
 | `connecting to vsock proxy socket ... No such file or directory` right after session create | Expected transiently on a cold start; `agent-runtime` retries this internally now. If it persists past `ZYVOR_AGENT_GUEST_START_TIMEOUT_SECS` (default 30s), the guest never finished booting — see the Known limitation |
 | `ZYVOR_AGENT_API_TOKEN is not set` on `agent-runtime` startup | Set it, or explicitly opt out with `ZYVOR_AGENT_ALLOW_NO_AUTH=1` (only for a loopback-only dev instance) |
-| `Could not resolve "@zyvor/sentra-agent"` from `fabric-agent deploy` | Fixed as of the version that shipped alongside this tutorial — update if you see this |
+| `Could not resolve "@zyvor/sentra-agent"` from `sentra-agent deploy` | Fixed as of the version that shipped alongside this tutorial — update if you see this |
 
 ---
 

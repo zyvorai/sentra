@@ -109,7 +109,7 @@ The backend is a Cargo workspace with 54 crates organized into functional areas.
 - **OpenStack compatibility** prefixes on the same listen port: `/identity`, `/compute`, `/image`, `/network`, `/volume` (experimental façade — see [openstack-compat.md](openstack-compat.md)).
 - **SCIM 2.0** at `/scim/v2` for enterprise provisioning (see [scim-identity.md](scim-identity.md)).
 
-All native Fabric endpoints use JSON payloads and follow RESTful conventions.
+All native Sentra endpoints use JSON payloads and follow RESTful conventions.
 
 ## Data Flow
 

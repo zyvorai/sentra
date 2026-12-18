@@ -1,4 +1,4 @@
-# Fabric connector for Merion packaged agents
+# Sentra connector for Merion packaged agents
 
 Shared helpers live here. Each pack (`infra-ops`, `migration-op`, `deploy-op`)
 imports `client.ts` and grants the `fabric-api` credential.
@@ -6,14 +6,14 @@ imports `client.ts` and grants the `fabric-api` credential.
 ## Credential recipe
 
 Merge [`credentials.fabric-api.json`](./credentials.fabric-api.json) into the
-host `ZYVOR_AGENT_CREDENTIALS_FILE`. Set `FABRIC_API_TOKEN` to a fabricd JWT
-(or admin token). Change `host` / `allowed_ports` to match fabricd.
+host `ZYVOR_AGENT_CREDENTIALS_FILE`. Set `FABRIC_API_TOKEN` to a sentrad JWT
+(or admin token). Change `host` / `allowed_ports` to match sentrad.
 
 - Path allowlist: `/api/…`, `/readyz`, `/health`
 - Mutating methods (`POST`/`PUT`/`DELETE`) set `requires_approval` so the
   broker opens a send approval before injecting the bearer.
 
-Credential injection requires **HTTPS** to fabricd.
+Credential injection requires **HTTPS** to sentrad.
 
 ## Policy recipe
 

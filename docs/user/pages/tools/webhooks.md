@@ -12,7 +12,7 @@ Created webhooks are **enabled by default**. Use **Test** before relying on them
 - To verify a webhook endpoint is reachable and correctly configured before relying on it
 - To audit which webhooks exist, what events they listen for, and whether they're enabled
 - Prefer this page when the job matches the purpose above
-- When an external automation needs a simple HTTP callback instead of polling Fabric APIs
+- When an external automation needs a simple HTTP callback instead of polling Sentra APIs
 
 ## How to get there
 

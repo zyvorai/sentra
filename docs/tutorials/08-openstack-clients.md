@@ -1,12 +1,12 @@
-# Tutorial 08: Drive Fabric with OpenStack Clients
+# Tutorial 08: Drive Sentra with OpenStack Clients
 
 Use the standard `openstack` CLI (and curl) against Sentra’s OpenStack
-compatibility façade. Fabric stays the control plane; OpenStack is only the
+compatibility façade. Sentra stays the control plane; OpenStack is only the
 wire dialect on the **same** daemon port as the Sentra API and web UI.
 
 **Level:** Beginner  
 **Time:** 25 minutes  
-**Prerequisites:** Fabric running (bare metal, Docker, or lab deploy), `curl`,
+**Prerequisites:** Sentra running (bare metal, Docker, or lab deploy), `curl`,
 `jq`. Optional: [python-openstackclient](https://docs.openstack.org/python-openstackclient/).
 
 > **Experimental.** Today’s façade uses an in-memory cloud for smoke tests —
@@ -19,11 +19,11 @@ wire dialect on the **same** daemon port as the Sentra API and web UI.
 
 ## What You Will Learn
 
-1. Point OpenStack clients at Fabric (`OS_AUTH_URL`, public URL)
+1. Point OpenStack clients at Sentra (`OS_AUTH_URL`, public URL)
 2. Issue a Keystone token and read the service catalog
 3. List flavors and create/stop/start/delete a Nova-style server
 4. Create Glance images, Neutron networks, and Cinder volumes
-5. Know which paths are Fabric-native vs OpenStack-compat vs SCIM
+5. Know which paths are Sentra-native vs OpenStack-compat vs SCIM
 
 ---
 
@@ -47,27 +47,27 @@ Default listen port is **9095** (HTTPS with a self-signed cert in lab deploys).
 
 ---
 
-## Step 0: Confirm Fabric is up
+## Step 0: Confirm Sentra is up
 
 Replace the host with yours (never commit real lab IPs).
 
 ```bash
-export FABRIC_HOST="https://127.0.0.1:9095"
+export SENTRA_HOST="https://127.0.0.1:9095"
 # Remote:
-# export FABRIC_HOST="https://<host>:9095"
+# export SENTRA_HOST="https://<host>:9095"
 
-curl -skf "$FABRIC_HOST/health" && echo OK
-curl -skf "$FABRIC_HOST/readyz" | jq '{ok, store, fluxvm_ok: .fluxvm.ok}'
+curl -skf "$SENTRA_HOST/health" && echo OK
+curl -skf "$SENTRA_HOST/readyz" | jq '{ok, store, fluxvm_ok: .fluxvm.ok}'
 ```
 
-If health fails, start or deploy Fabric first:
+If health fails, start or deploy Sentra first:
 
 ```bash
 # Local (Linux)
 cd backend && cargo run --bin sentrad
 
 # Remote lab
-FABRIC_LAB_DEFAULTS=1 ./scripts/deploy remote USER@HOST --quick
+SENTRA_LAB_DEFAULTS=1 ./scripts/deploy remote USER@HOST --quick
 ```
 
 ### Public URL (required for remote clients)
@@ -97,7 +97,7 @@ sudo systemctl restart sentrad
 ## Step 1: Configure the OpenStack CLI
 
 ```bash
-export OS_AUTH_URL="${FABRIC_HOST}/identity"
+export OS_AUTH_URL="${SENTRA_HOST}/identity"
 export OS_IDENTITY_API_VERSION=3
 export OS_USERNAME=admin
 export OS_PASSWORD=any          # façade accepts any password in v0
@@ -121,7 +121,7 @@ openstack token issue
 openstack catalog list
 ```
 
-You should see endpoints under `${FABRIC_HOST}/identity`, `/compute/v2.1`,
+You should see endpoints under `${SENTRA_HOST}/identity`, `/compute/v2.1`,
 `/image`, `/network`, `/volume/v3`.
 
 ---
@@ -132,7 +132,7 @@ Useful when debugging without python-openstackclient.
 
 ```bash
 curl -sk -D /tmp/os-hdrs -o /tmp/tok.json -X POST \
-  "$FABRIC_HOST/identity/v3/auth/tokens" \
+  "$SENTRA_HOST/identity/v3/auth/tokens" \
   -H 'Content-Type: application/json' \
   -d '{
     "auth": {
@@ -161,15 +161,15 @@ echo "Token: ${OS_TOKEN:0:16}..."
 jq '.token.catalog[].endpoints[0].url' /tmp/tok.json
 
 # Catalog requires a live token
-curl -sk "$FABRIC_HOST/identity/v3/auth/catalog" \
+curl -sk "$SENTRA_HOST/identity/v3/auth/catalog" \
   -H "X-Auth-Token: $OS_TOKEN" | jq .
 ```
 
 Also available:
 
 ```bash
-curl -sk "$FABRIC_HOST/identity/v3/projects" -H "X-Auth-Token: $OS_TOKEN" | jq .
-curl -sk "$FABRIC_HOST/identity/v3/users" -H "X-Auth-Token: $OS_TOKEN" | jq .
+curl -sk "$SENTRA_HOST/identity/v3/projects" -H "X-Auth-Token: $OS_TOKEN" | jq .
+curl -sk "$SENTRA_HOST/identity/v3/users" -H "X-Auth-Token: $OS_TOKEN" | jq .
 ```
 
 ---
@@ -181,14 +181,14 @@ curl -sk "$FABRIC_HOST/identity/v3/users" -H "X-Auth-Token: $OS_TOKEN" | jq .
 ```bash
 openstack flavor list
 # or
-curl -sk "$FABRIC_HOST/compute/v2.1/flavors/detail" \
+curl -sk "$SENTRA_HOST/compute/v2.1/flavors/detail" \
   -H "X-Auth-Token: $OS_TOKEN" | jq '.flavors[] | {name,vcpus,ram,disk}'
 ```
 
 Defaults: `m1.tiny` … `m1.xlarge`. Show one:
 
 ```bash
-curl -sk "$FABRIC_HOST/compute/v2.1/flavors/m1.tiny" \
+curl -sk "$SENTRA_HOST/compute/v2.1/flavors/m1.tiny" \
   -H "X-Auth-Token: $OS_TOKEN" | jq .
 ```
 
@@ -198,7 +198,7 @@ curl -sk "$FABRIC_HOST/compute/v2.1/flavors/m1.tiny" \
 openstack server create --flavor m1.tiny --image cirros demo
 
 # or curl
-curl -sk -X POST "$FABRIC_HOST/compute/v2.1/servers" \
+curl -sk -X POST "$SENTRA_HOST/compute/v2.1/servers" \
   -H "X-Auth-Token: $OS_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{
@@ -225,23 +225,23 @@ openstack server start "$SERVER_ID"
 openstack server reboot --soft "$SERVER_ID"
 
 # curl equivalents
-curl -sk -X POST "$FABRIC_HOST/compute/v2.1/servers/$SERVER_ID/action" \
+curl -sk -X POST "$SENTRA_HOST/compute/v2.1/servers/$SERVER_ID/action" \
   -H "X-Auth-Token: $OS_TOKEN" -H 'Content-Type: application/json' \
   -d '{"os-stop": null}'
 
-curl -sk -X POST "$FABRIC_HOST/compute/v2.1/servers/$SERVER_ID/action" \
+curl -sk -X POST "$SENTRA_HOST/compute/v2.1/servers/$SERVER_ID/action" \
   -H "X-Auth-Token: $OS_TOKEN" -H 'Content-Type: application/json' \
   -d '{"os-start": null}'
 
-curl -sk -X POST "$FABRIC_HOST/compute/v2.1/servers/$SERVER_ID/action" \
+curl -sk -X POST "$SENTRA_HOST/compute/v2.1/servers/$SERVER_ID/action" \
   -H "X-Auth-Token: $OS_TOKEN" -H 'Content-Type: application/json' \
   -d '{"reboot": {"type": "SOFT"}}'
 
-curl -sk -X POST "$FABRIC_HOST/compute/v2.1/servers/$SERVER_ID/action" \
+curl -sk -X POST "$SENTRA_HOST/compute/v2.1/servers/$SERVER_ID/action" \
   -H "X-Auth-Token: $OS_TOKEN" -H 'Content-Type: application/json' \
   -d '{"pause": null}'
 
-curl -sk -X POST "$FABRIC_HOST/compute/v2.1/servers/$SERVER_ID/action" \
+curl -sk -X POST "$SENTRA_HOST/compute/v2.1/servers/$SERVER_ID/action" \
   -H "X-Auth-Token: $OS_TOKEN" -H 'Content-Type: application/json' \
   -d '{"unpause": null}'
 ```
@@ -261,7 +261,7 @@ openstack server delete "$SERVER_ID"
 ```bash
 openstack image list
 
-curl -sk -X POST "$FABRIC_HOST/image/v2/images" \
+curl -sk -X POST "$SENTRA_HOST/image/v2/images" \
   -H "X-Auth-Token: $OS_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{
@@ -270,13 +270,13 @@ curl -sk -X POST "$FABRIC_HOST/image/v2/images" \
     "container_format": "bare"
   }' | jq .
 
-export IMAGE_ID=$(curl -sk "$FABRIC_HOST/image/v2/images" \
+export IMAGE_ID=$(curl -sk "$SENTRA_HOST/image/v2/images" \
   -H "X-Auth-Token: $OS_TOKEN" | jq -r '.images[] | select(.name=="my-image") | .id')
 
-curl -sk "$FABRIC_HOST/image/v2/images/$IMAGE_ID" \
+curl -sk "$SENTRA_HOST/image/v2/images/$IMAGE_ID" \
   -H "X-Auth-Token: $OS_TOKEN" | jq .
 
-curl -sk -X DELETE "$FABRIC_HOST/image/v2/images/$IMAGE_ID" \
+curl -sk -X DELETE "$SENTRA_HOST/image/v2/images/$IMAGE_ID" \
   -H "X-Auth-Token: $OS_TOKEN" -w "%{http_code}\n"
 ```
 
@@ -291,13 +291,13 @@ openstack network list
 openstack subnet list
 
 # Create a network + subnet + port
-NET=$(curl -sk -X POST "$FABRIC_HOST/network/v2.0/networks" \
+NET=$(curl -sk -X POST "$SENTRA_HOST/network/v2.0/networks" \
   -H "X-Auth-Token: $OS_TOKEN" -H 'Content-Type: application/json' \
   -d '{"network":{"name":"tutorial-net"}}')
 echo "$NET" | jq .
 export NET_ID=$(echo "$NET" | jq -r '.network.id')
 
-curl -sk -X POST "$FABRIC_HOST/network/v2.0/subnets" \
+curl -sk -X POST "$SENTRA_HOST/network/v2.0/subnets" \
   -H "X-Auth-Token: $OS_TOKEN" -H 'Content-Type: application/json' \
   -d "{
     \"subnet\": {
@@ -308,7 +308,7 @@ curl -sk -X POST "$FABRIC_HOST/network/v2.0/subnets" \
     }
   }" | jq .
 
-curl -sk -X POST "$FABRIC_HOST/network/v2.0/ports" \
+curl -sk -X POST "$SENTRA_HOST/network/v2.0/ports" \
   -H "X-Auth-Token: $OS_TOKEN" -H 'Content-Type: application/json' \
   -d "{
     \"port\": {
@@ -339,26 +339,26 @@ openstack volume list
 openstack volume create --size 1 data
 
 # curl
-curl -sk -X POST "$FABRIC_HOST/volume/v3/${OS_PROJECT_ID}/volumes" \
+curl -sk -X POST "$SENTRA_HOST/volume/v3/${OS_PROJECT_ID}/volumes" \
   -H "X-Auth-Token: $OS_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"volume":{"size":1,"name":"data"}}' | jq .
 
-export VOL_ID=$(curl -sk "$FABRIC_HOST/volume/v3/${OS_PROJECT_ID}/volumes" \
+export VOL_ID=$(curl -sk "$SENTRA_HOST/volume/v3/${OS_PROJECT_ID}/volumes" \
   -H "X-Auth-Token: $OS_TOKEN" | jq -r '.volumes[] | select(.name=="data") | .id')
 
 # Attach / detach to a Nova server id
-curl -sk -X POST "$FABRIC_HOST/volume/v3/${OS_PROJECT_ID}/volumes/$VOL_ID/action" \
+curl -sk -X POST "$SENTRA_HOST/volume/v3/${OS_PROJECT_ID}/volumes/$VOL_ID/action" \
   -H "X-Auth-Token: $OS_TOKEN" -H 'Content-Type: application/json' \
   -d "{\"os-attach\":{\"instance_uuid\":\"$SERVER_ID\"}}"
 
-curl -sk -X POST "$FABRIC_HOST/volume/v3/${OS_PROJECT_ID}/volumes/$VOL_ID/action" \
+curl -sk -X POST "$SENTRA_HOST/volume/v3/${OS_PROJECT_ID}/volumes/$VOL_ID/action" \
   -H "X-Auth-Token: $OS_TOKEN" -H 'Content-Type: application/json' \
   -d '{"os-detach":null}'
 ```
 
 > Paths like `/volume/v3/volumes` (no project id) are **not** valid OpenStack
-> Cinder routes on Fabric; the web UI may return HTML 200 (SPA fallback). Always
+> Cinder routes on Sentra; the web UI may return HTML 200 (SPA fallback). Always
 > include `{project_id}`.
 
 ---
@@ -385,7 +385,7 @@ resource "openstack_compute_instance_v2" "demo" {
 ```
 
 Expect gaps vs full OpenStack (keypairs, microversions, Glance upload). Prefer
-Fabric’s native Terraform provider for real VMs today:
+Sentra’s native Terraform provider for real VMs today:
 [terraform-provider](https://github.com/zyvorai/sentra/blob/main/terraform-provider/README.md).
 
 ### Ansible
@@ -411,15 +411,15 @@ Fabric’s native Terraform provider for real VMs today:
 
 | Goal | Use |
 |------|-----|
-| Real Fabric VMs / FluxVM | `/api/v1/vms`, web UI, `sentractl` |
+| Real Sentra VMs / FluxVM | `/api/v1/vms`, web UI, `sentractl` |
 | OpenStack CLI / OS Terraform | `/identity`, `/compute`, … (this tutorial) |
 | Entra ID / Okta user provisioning | `/scim/v2` — [scim-identity.md](../scim-identity.md) |
 
-Fabric login (JWT) is separate from OpenStack tokens:
+Sentra login (JWT) is separate from OpenStack tokens:
 
 ```bash
-# Fabric JWT (dashboard /api)
-curl -sk -X POST "$FABRIC_HOST/api/v1/auth/login" \
+# Sentra JWT (dashboard /api)
+curl -sk -X POST "$SENTRA_HOST/api/v1/auth/login" \
   -H 'Content-Type: application/json' \
   -d '{"username":"admin","password":"Admin@321"}' | jq -r .token
 ```
@@ -434,7 +434,7 @@ curl -sk -X POST "$FABRIC_HOST/api/v1/auth/login" \
 | TLS certificate errors | Lab: `OS_INSECURE=true` or `curl -sk` |
 | `openstack volume …` 404 / HTML | Use `/volume/v3/{project}/volumes` (include project id) |
 | Server create “works” but no KVM guest | Expected in v0 — façade is in-memory; use `/api/v1/vms` for real VMs |
-| Port wrong | Fabric default is **9095**, not 8080 |
+| Port wrong | Sentra default is **9095**, not 8080 |
 
 Verify the crate in CI or on the host:
 
@@ -446,7 +446,7 @@ cd backend && cargo test -p openstack-compat
 
 ## What You Accomplished
 
-- Configured `OS_*` env vars against Fabric  
+- Configured `OS_*` env vars against Sentra  
 - Issued a Keystone token and inspected the catalog  
 - Exercised Nova / Glance / Neutron / Cinder via CLI or curl  
 - Learned how public URL, TLS, and project-scoped Cinder paths work  

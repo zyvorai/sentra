@@ -1,6 +1,6 @@
 # Zyvor platform stack
 
-Where Fabric sits among the Zyvor products. Back to the [README](https://github.com/zyvorai/sentra/blob/main/README.md).
+Where Sentra sits among the Zyvor products. Back to the [README](https://github.com/zyvorai/sentra/blob/main/README.md).
 
 ## Zyvor platform stack
 

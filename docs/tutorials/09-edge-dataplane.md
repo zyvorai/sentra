@@ -1,10 +1,10 @@
 # Tutorial 09: VM Edge Dataplane (Network Fabric schema v4)
 
 End-to-end lab for FluxVM’s TC/eBPF **VM edge** plane as exposed by Zyvor
-Fabric. For bite-sized steps, use the series under
+Sentra. For bite-sized steps, use the series under
 [edge-dataplane/](edge-dataplane/README.md).
 
-> **Not Fabric SDN.** Host label→nftables policies live under
+> **Not Sentra SDN.** Host label→nftables policies live under
 > `/api/network-policies` and **Net Security**. This tutorial only uses
 > `/api/vms/{name}/dataplane/*` and `/api/dataplane/*`.
 
@@ -29,16 +29,16 @@ bridged (`network_tap`) VM
 ## Setup
 
 ```bash
-export FABRIC_HOST="https://127.0.0.1:9095"   # or your lab URL
-TOKEN=$(curl -sk "$FABRIC_HOST/api/auth/login" \
+export SENTRA_HOST="https://127.0.0.1:9095"   # or your lab URL
+TOKEN=$(curl -sk "$SENTRA_HOST/api/auth/login" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"YOUR_PASSWORD"}' | jq -r '.token')
 AUTH=(-H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json")
-export SENTRA_URL="$FABRIC_HOST" SENTRA_TOKEN="$TOKEN"
+export SENTRA_URL="$SENTRA_HOST" SENTRA_TOKEN="$TOKEN"
 
-curl -sk "$FABRIC_HOST/readyz" | jq '{ok, store, fluxvm_ok: .fluxvm.ok}'
+curl -sk "$SENTRA_HOST/readyz" | jq '{ok, store, fluxvm_ok: .fluxvm.ok}'
 
-VM=$(curl -sk "$FABRIC_HOST/api/vms" "${AUTH[@]}" | jq -r '
+VM=$(curl -sk "$SENTRA_HOST/api/vms" "${AUTH[@]}" | jq -r '
   (if type=="array" then . else (.items // .vms // []) end)
   | map(select(.state=="running" or .status=="Running"))
   | .[0].name // empty')
@@ -53,10 +53,10 @@ Enable edge on FluxVM if needed — see
 ## Step 1: Health and status
 
 ```bash
-curl -sk "$FABRIC_HOST/readyz" | jq '{ok, store, fluxvm_ok: .fluxvm.ok}'
-curl -sk "$FABRIC_HOST/api/capabilities" "${AUTH[@]}" | jq '.vm_dataplane'
-curl -sk "$FABRIC_HOST/api/dataplane/health" "${AUTH[@]}" | jq '{ok, mode, bpf_object_present, groups, policies}'
-curl -sk "$FABRIC_HOST/api/vms/$VM/dataplane/status" "${AUTH[@]}" | jq '{
+curl -sk "$SENTRA_HOST/readyz" | jq '{ok, store, fluxvm_ok: .fluxvm.ok}'
+curl -sk "$SENTRA_HOST/api/capabilities" "${AUTH[@]}" | jq '.vm_dataplane'
+curl -sk "$SENTRA_HOST/api/dataplane/health" "${AUTH[@]}" | jq '{ok, mode, bpf_object_present, groups, policies}'
+curl -sk "$SENTRA_HOST/api/vms/$VM/dataplane/status" "${AUTH[@]}" | jq '{
   attached, schema_version, schema_compatible, policy_synced, interface
 }'
 ```
@@ -68,7 +68,7 @@ Pass bar: `/readyz` `"ok": true`, then `attached=true` and the schema version Fl
 ## Step 2: Per-VM policy
 
 ```bash
-curl -sk -X POST "$FABRIC_HOST/api/vms/$VM/dataplane/policy" "${AUTH[@]}" -d '{
+curl -sk -X POST "$SENTRA_HOST/api/vms/$VM/dataplane/policy" "${AUTH[@]}" -d '{
   "default_allow": false,
   "allow_cidrs": ["0.0.0.0/0"],
   "deny_cidrs": ["10.66.0.0/16"],
@@ -90,7 +90,7 @@ curl -sk -X POST "$FABRIC_HOST/api/vms/$VM/dataplane/policy" "${AUTH[@]}" -d '{
 ## Step 3: Security group
 
 ```bash
-curl -sk -X POST "$FABRIC_HOST/api/dataplane/groups" "${AUTH[@]}" -d '{
+curl -sk -X POST "$SENTRA_HOST/api/dataplane/groups" "${AUTH[@]}" -d '{
   "name": "tutorial-web",
   "labels": ["app=web", "env=lab"],
   "priority": 10,
@@ -113,7 +113,7 @@ curl -sk -X POST "$FABRIC_HOST/api/dataplane/groups" "${AUTH[@]}" -d '{
   }
 }' | jq '{name, identity}'
 
-curl -sk -X POST "$FABRIC_HOST/api/vms/$VM/dataplane/policy" "${AUTH[@]}" -d '{
+curl -sk -X POST "$SENTRA_HOST/api/vms/$VM/dataplane/policy" "${AUTH[@]}" -d '{
   "default_allow": false,
   "allow_cidrs": [],
   "deny_cidrs": [],
@@ -135,7 +135,7 @@ curl -sk -X POST "$FABRIC_HOST/api/vms/$VM/dataplane/policy" "${AUTH[@]}" -d '{
 ## Step 4: Effective merge
 
 ```bash
-curl -sk "$FABRIC_HOST/api/vms/$VM/dataplane/effective" "${AUTH[@]}" | jq '{
+curl -sk "$SENTRA_HOST/api/vms/$VM/dataplane/effective" "${AUTH[@]}" | jq '{
   group_identities,
   membership: .membership.vm_groups,
   effective: {
@@ -152,7 +152,7 @@ curl -sk "$FABRIC_HOST/api/vms/$VM/dataplane/effective" "${AUTH[@]}" | jq '{
 ## Step 5: CNP apply
 
 ```bash
-curl -sk -X POST "$FABRIC_HOST/api/dataplane/cnp" "${AUTH[@]}" -d '{
+curl -sk -X POST "$SENTRA_HOST/api/dataplane/cnp" "${AUTH[@]}" -d '{
   "apiVersion": "cilium.io/v2",
   "kind": "CiliumNetworkPolicy",
   "metadata": { "name": "tutorial-web-egress" },
@@ -165,7 +165,7 @@ curl -sk -X POST "$FABRIC_HOST/api/dataplane/cnp" "${AUTH[@]}" -d '{
   }
 }' | jq '{name, identity}'
 
-curl -sk "$FABRIC_HOST/api/dataplane/cnp" "${AUTH[@]}" | jq '.items[].metadata.name'
+curl -sk "$SENTRA_HOST/api/dataplane/cnp" "${AUTH[@]}" | jq '.items[].metadata.name'
 ```
 
 ---
@@ -173,10 +173,10 @@ curl -sk "$FABRIC_HOST/api/dataplane/cnp" "${AUTH[@]}" | jq '.items[].metadata.n
 ## Step 6: Observe, identities, ipcache, refresh-dns
 
 ```bash
-curl -sk "$FABRIC_HOST/api/dataplane/identities" "${AUTH[@]}" | jq '.items|length'
-curl -sk "$FABRIC_HOST/api/dataplane/observe" "${AUTH[@]}" | jq 'keys'
-curl -sk "$FABRIC_HOST/api/dataplane/ipcache" "${AUTH[@]}" | jq '.items|length'
-curl -sk -X POST "$FABRIC_HOST/api/dataplane/refresh-dns" "${AUTH[@]}" | jq .
+curl -sk "$SENTRA_HOST/api/dataplane/identities" "${AUTH[@]}" | jq '.items|length'
+curl -sk "$SENTRA_HOST/api/dataplane/observe" "${AUTH[@]}" | jq 'keys'
+curl -sk "$SENTRA_HOST/api/dataplane/ipcache" "${AUTH[@]}" | jq '.items|length'
+curl -sk -X POST "$SENTRA_HOST/api/dataplane/refresh-dns" "${AUTH[@]}" | jq .
 ```
 
 ---
@@ -184,8 +184,8 @@ curl -sk -X POST "$FABRIC_HOST/api/dataplane/refresh-dns" "${AUTH[@]}" | jq .
 ## Step 7: Stats / flows
 
 ```bash
-curl -sk "$FABRIC_HOST/api/vms/$VM/dataplane/stats" "${AUTH[@]}" | jq .
-curl -sk "$FABRIC_HOST/api/vms/$VM/dataplane/flows?limit=20" "${AUTH[@]}" | jq '.items[:5]'
+curl -sk "$SENTRA_HOST/api/vms/$VM/dataplane/stats" "${AUTH[@]}" | jq .
+curl -sk "$SENTRA_HOST/api/vms/$VM/dataplane/flows?limit=20" "${AUTH[@]}" | jq '.items[:5]'
 ```
 
 ---
@@ -208,8 +208,8 @@ sentractl dataplane observe -o json
 ## Cleanup
 
 ```bash
-curl -sk -X DELETE "$FABRIC_HOST/api/dataplane/cnp/tutorial-web-egress" "${AUTH[@]}"
-curl -sk -X DELETE "$FABRIC_HOST/api/dataplane/groups/tutorial-web" "${AUTH[@]}"
+curl -sk -X DELETE "$SENTRA_HOST/api/dataplane/cnp/tutorial-web-egress" "${AUTH[@]}"
+curl -sk -X DELETE "$SENTRA_HOST/api/dataplane/groups/tutorial-web" "${AUTH[@]}"
 ```
 
 ---
@@ -217,7 +217,7 @@ curl -sk -X DELETE "$FABRIC_HOST/api/dataplane/groups/tutorial-web" "${AUTH[@]}"
 ## Automated verification
 
 ```bash
-FABRIC_URL="$FABRIC_HOST" FABRIC_TOKEN="$TOKEN" FABRIC_VM="$VM" \
+SENTRA_URL="$SENTRA_HOST" SENTRA_TOKEN="$TOKEN" SENTRA_VM="$VM" \
   ./scripts/test-edge-dataplane-e2e.sh
 ```
 
@@ -227,5 +227,5 @@ FABRIC_URL="$FABRIC_HOST" FABRIC_TOKEN="$TOKEN" FABRIC_VM="$VM" \
 
 - Deep dive series: [edge-dataplane/](edge-dataplane/README.md)
 - Operator guide: [fluxvm-dataplane.md](../guides/vm-drivers/fluxvm-dataplane.md)
-- [Tutorial 02](02-networking.md) — bridges / Fabric SDN (orthogonal)
+- [Tutorial 02](02-networking.md) — bridges / Sentra SDN (orthogonal)
 - [Tutorial 06](06-security-hardening.md) — host firewalls / RBAC

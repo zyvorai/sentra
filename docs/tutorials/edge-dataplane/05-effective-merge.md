@@ -14,7 +14,7 @@ Merge rules (FluxVM):
 ## 1. Fetch effective
 
 ```bash
-curl -sk "$FABRIC_HOST/api/vms/$VM/dataplane/effective" "${AUTH[@]}" | jq '{
+curl -sk "$SENTRA_HOST/api/vms/$VM/dataplane/effective" "${AUTH[@]}" | jq '{
   vm_identity,
   group_identities,
   membership: .membership,

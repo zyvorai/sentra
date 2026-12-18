@@ -2,7 +2,7 @@
 
 Manage virtual machines as native Kubernetes resources. The operator watches `VirtualMachine` custom resources and reconciles them against the Sentra API, handling creation, updates, deletion, and status reporting automatically.
 
-> **Running fabricd itself on Kubernetes?** That is the platform chart / `k8s/base` DaemonSets — see **[docs/KUBERNETES.md](../docs/KUBERNETES.md)**. This operator assumes fabricd is already reachable.
+> **Running sentrad itself on Kubernetes?** That is the platform chart / `k8s/base` DaemonSets — see **[docs/KUBERNETES.md](../docs/KUBERNETES.md)**. This operator assumes sentrad is already reachable.
 
 ## Features
 
@@ -12,7 +12,7 @@ Manage virtual machines as native Kubernetes resources. The operator watches `Vi
 - Status subresource reflects real-time VM state
 - Helm chart with RBAC and resource limits for production deployment
 - Leader election for high-availability operator deployments
-- Optional `InferenceDeployment` validating webhook (off by default) that calls fabricd `POST /api/ai/admit/{token}` — see [AI Workloads](../docs/ai-workloads.md)
+- Optional `InferenceDeployment` validating webhook (off by default) that calls sentrad `POST /api/ai/admit/{token}` — see [AI Workloads](../docs/ai-workloads.md)
 
 ## Quick Start
 
@@ -35,7 +35,7 @@ helm upgrade --install sentra-operator ./operator/charts/sentra-operator \
 #   --set admissionWebhook.fabricdUrl=https://NODE_IP:9095 \
 #   --set admissionWebhook.caBundle="$(base64 -w0 /etc/sentrad/tls/server.crt)"
 # Lab k3s can install CRDs + webhook with replicaCount=0 so only admission
-# runs against fabricd on the host (no operator pod required for that check).
+# runs against sentrad on the host (no operator pod required for that check).
 ```
 
 ### Create a VM

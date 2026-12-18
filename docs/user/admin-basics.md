@@ -7,7 +7,7 @@ Operator reference for ports, auth, remote deploy, TLS, and the FluxVM dependenc
 | Port | Service |
 |------|---------|
 | **9095** | `sentrad` — API + production web UI (same origin) |
-| **7788** | FluxVM (node-local VM engine; Fabric proxies it) |
+| **7788** | FluxVM (node-local VM engine; Sentra proxies it) |
 | **5173** | Vite UI (dev only) |
 
 Web routes: marketing `/`, `/product`, `/platform`, `/security`; sign-in `/sign-in`; console `/app/*`.
@@ -43,11 +43,11 @@ sudo cat /var/lib/sentrad/.admin_password
 ./sentrad-ctl password --lab-reset [PASSWORD]   # reseed (lab only)
 ```
 
-Set `SENTRAD_ADMIN_PASSWORD` (or `FABRIC_ADMIN_PASSWORD`) **before first start** if you want a known value from day one — once persisted, the file wins even if the env var is later unset.
+Set `SENTRAD_ADMIN_PASSWORD` (or `SENTRA_ADMIN_PASSWORD`) **before first start** if you want a known value from day one — once persisted, the file wins even if the env var is later unset.
 
 ## Deploy (local and remote)
 
-From a Fabric checkout:
+From a Sentra checkout:
 
 | Target | Command |
 |--------|---------|
@@ -56,7 +56,7 @@ From a Fabric checkout:
 | Remote, skip OS deps | `./scripts/deploy remote USER@HOST --quick` |
 | Kubernetes lab | `./scripts/deploy k8s USER@HOST` |
 
-Remote bare-metal install opens `0.0.0.0:9095` (HTTPS with a self-signed cert by default). Admin password is generated on deploy unless you set `FABRIC_ADMIN_PASSWORD` / `SENTRAD_ADMIN_PASSWORD`, or `FABRIC_LAB_DEFAULTS=1` for a convenient lab default. Force reseed: `FORCE_ADMIN_RESET=1 ./scripts/deploy remote USER@HOST --quick`.
+Remote bare-metal install opens `0.0.0.0:9095` (HTTPS with a self-signed cert by default). Admin password is generated on deploy unless you set `SENTRA_ADMIN_PASSWORD` / `SENTRAD_ADMIN_PASSWORD`, or `SENTRA_LAB_DEFAULTS=1` for a convenient lab default. Force reseed: `FORCE_ADMIN_RESET=1 ./scripts/deploy remote USER@HOST --quick`.
 
 Useful ctl commands after install: `status`, `logs`, `verify`, `doctor`, `restart`.
 
@@ -70,7 +70,7 @@ Enable the paths the ctl prints in `/etc/sentrad/sentrad.toml` (typically under 
 
 ## FluxVM dependency
 
-Fabric does **not** run QEMU itself. It orchestrates VMs through a local [FluxVM](https://github.com/zyvorai/fluxvm) instance on `127.0.0.1:7788` (lifecycle, disks, console/VNC, cgroups, per-VM netns, Network Fabric eBPF).
+Sentra does **not** run QEMU itself. It orchestrates VMs through a local [FluxVM](https://github.com/zyvorai/fluxvm) instance on `127.0.0.1:7788` (lifecycle, disks, console/VNC, cgroups, per-VM netns, Network Fabric eBPF).
 
 - Dashboard **VM driver** / readiness must show FluxVM reachable (`fluxvm.ok` on `/readyz`).
 - VM Dataplane (schema v4) and Edge Maglev Services (Service Fabric v6) require FluxVM dataplane features enabled — see [VM Dataplane](pages/infrastructure/dataplane.md) and [Edge Dataplane](pages/infrastructure/edge-dataplane.md).

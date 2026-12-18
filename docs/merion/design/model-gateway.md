@@ -5,9 +5,9 @@ case's `model` step, with failover, a circuit breaker, journal fields and `GET /
 [MODEL.md](../MODEL.md#fallback-chains-when-the-endpoint-is-down)). Tested against stub providers (17 model-call tests, 561 in the
 runtime); not run against a real provider.
 
-**Where it ended up, and why it differs from the plan below.** I recommended extending the fabricd gateway (decision 1, option A).
-I built it in the agent runtime instead, because the vault, first-use approvals and the `model.call` journal live there; fabricd's
-gateway cannot read Merion's vault, and its endpoints are bound to self-hosted deployments. Consequences: the fabricd gateway is
+**Where it ended up, and why it differs from the plan below.** I recommended extending the sentrad gateway (decision 1, option A).
+I built it in the agent runtime instead, because the vault, first-use approvals and the `model.call` journal live there; sentrad's
+gateway cannot read Merion's vault, and its endpoints are bound to self-hosted deployments. Consequences: the sentrad gateway is
 unchanged, spend budgets use the existing per-user daily allowance rather than a new per-key budget, and there is no cache.
 
 **Also built:** failover for the agent `model_socket` path, in the egress broker (see MODEL.md); counted in `/v1/model-usage`. **Also built:** an operator price table and per-agent daily budgets (calls and cost) over both paths.
@@ -38,7 +38,7 @@ routing, failover, caching, and per-key usage and quotas.
 - **Merion side.** `agent-runtime/src/model_call.rs` makes the host-side call for a use-case `model` step: vault check, a
   first-use approval keyed by use case, `base_url`, `model` and `credential`, a `model.call` audit row, a sanitised reply.
   The agent `model_socket` goes through the egress broker (`agent-runtime/src/egress.rs`) with the same vault rules.
-- **Fabric side.** `backend/sentrad/src/api/ai/gateway.rs` is already an OpenAI-compatible gateway
+- **Sentra side.** `backend/sentrad/src/api/ai/gateway.rs` is already an OpenAI-compatible gateway
   (`/api/ai/openai/{endpoint}/...`) for **self-hosted deployments**: `fvai_` keys (`keys.rs`), request and token limits per
   global, tenant, project, model and user (`limits.rs` and the `*_rpm`/`*_tpm` helpers), a per-endpoint circuit breaker
   (`circuit.rs`, five failures open it for 30 s), a retry onto another replica before a stream starts
@@ -53,7 +53,7 @@ So the router is not a new service. It is the existing gateway plus a few missin
 
 ### 1. Point Merion at the gateway (no new code in the cell)
 
-A pack's `model_socket.base_url` can already be any OpenAI-compatible URL. The operator adds the fabricd gateway URL as a
+A pack's `model_socket.base_url` can already be any OpenAI-compatible URL. The operator adds the sentrad gateway URL as a
 vault credential (`host`, `path_prefixes: ["/api/ai/openai/<endpoint>/"]`, key from `env`). The agent keeps using
 `ctx.model.chat()`. Merion's guarantees are unchanged: the agent never holds the key, the broker decides reachability on
 every call, the first use asks a person. **Step zero is to run this and write down what works**; I have not tried it.
@@ -118,7 +118,7 @@ Each step is independent and ships alone.
 
 ## Decisions for you
 
-1. **Where does it live?** A: extend the fabricd gateway (recommended: keys, limits and breaker already exist). B: a
+1. **Where does it live?** A: extend the sentrad gateway (recommended: keys, limits and breaker already exist). B: a
    separate small service next to the agent runtime (simpler to ship alone, duplicates keys and limits).
 2. **May a chain mix model families?** Recommend yes for agents (an operator opts in per chain), **no** for the use-case
    `model` step.

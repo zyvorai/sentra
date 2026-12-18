@@ -5,7 +5,7 @@ Status: **built (JSON endpoint), with differences from the plan below.** `GET /v
 flows against the FluxVM stub; not yet run against a real FluxVM host.
 
 **Differences from the plan:**
-- Step 0, corrected: FluxVM does have tagged snapshots and an in-place restore (`POST /v1/vms/{id}/snapshot` and `/restore`, used by the Fabric
+- Step 0, corrected: FluxVM does have tagged snapshots and an in-place restore (`POST /v1/vms/{id}/snapshot` and `/restore`, used by the Sentra
   client). My first answer was wrong because I only read the runtime's own client, which had no restore call. Now built, opt in per agent:
   `snapshot_before_apply` takes a snapshot just before an approved changeset is applied, and an **operator** can restore it with
   `POST /v1/sessions/{id}/changesets/{cs}/restore {"confirm": true}`. A restore returns the *whole cell* to that moment (files, memory, the

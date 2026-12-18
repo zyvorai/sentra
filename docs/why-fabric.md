@@ -1,16 +1,16 @@
 # Why Sentra
 
-What Fabric is, the problems it answers, and whether it fits you. Back to the [README](https://github.com/zyvorai/sentra/blob/main/README.md).
+What Sentra is, the problems it answers, and whether it fits you. Back to the [README](https://github.com/zyvorai/sentra/blob/main/README.md).
 
 ## What is Sentra?
 
 **Sentra** is a production-grade private cloud control plane for Linux. One ~15MB Rust daemon (`sentrad`) gives you VM lifecycle, software-defined networking, pluggable storage, security policy, and **OpenAI-compatible AI inference** — managed through four interfaces (**CLI, Web, Kubernetes operator, Terraform**) that all talk to the same API, so nothing drifts between them.
 
-It targets the gap between two extremes: **manual QEMU/KVM + shell scripts** (no security, no multi-user access, doesn't scale) and **heavyweight multi-server stacks** (hundreds to thousands of packages, dedicated ops teams, days to stand up). Fabric deploys in about 5 minutes, runs on any Linux server with KVM — no vCenter, no systemd hard-requirement — and still ships the things enterprise buyers actually ask for: RBAC, audit logging, HA clustering, live migration, GPU passthrough, Maglev load balancing, and a 780+-endpoint REST API for automation.
+It targets the gap between two extremes: **manual QEMU/KVM + shell scripts** (no security, no multi-user access, doesn't scale) and **heavyweight multi-server stacks** (hundreds to thousands of packages, dedicated ops teams, days to stand up). Sentra deploys in about 5 minutes, runs on any Linux server with KVM — no vCenter, no systemd hard-requirement — and still ships the things enterprise buyers actually ask for: RBAC, audit logging, HA clustering, live migration, GPU passthrough, Maglev load balancing, and a 780+-endpoint REST API for automation.
 
-Fabric doesn't implement VM execution itself — that's a deliberate design choice, not a gap. It's the orchestration, API, auth, and UX layer on top of two independent sibling projects: **[FluxVM](https://github.com/zyvorai/fluxvm)** (the VM engine) and **[GuestKit](https://github.com/zyvorai/guestkit)** (offline disk tooling). Each is independently useful and separately adoptable.
+Sentra doesn't implement VM execution itself — that's a deliberate design choice, not a gap. It's the orchestration, API, auth, and UX layer on top of two independent sibling projects: **[FluxVM](https://github.com/zyvorai/fluxvm)** (the VM engine) and **[GuestKit](https://github.com/zyvorai/guestkit)** (offline disk tooling). Each is independently useful and separately adoptable.
 
-> **Naming:** the product is **Sentra**; the daemon/unit/paths stay `sentrad`. Canonical repo: [zyvorai/fabric](https://github.com/zyvorai/sentra). See [docs/NAMING.md](NAMING.md) and [docs/POSITIONING.md](POSITIONING.md).
+> **Naming:** the product is **Sentra**; the daemon/unit/paths stay `sentrad`. Canonical repo: [zyvorai/sentra](https://github.com/zyvorai/sentra). See [docs/NAMING.md](NAMING.md) and [docs/POSITIONING.md](POSITIONING.md).
 
 **Feature guides:** **[User Feature Guide](sentra-user-feature-guide.md)** — 55 features across 9 areas (also [PDF](sentra-user-feature-guide.pdf)) · **[User manual](user/README.md)** — every console surface, page by page.
 
@@ -44,8 +44,8 @@ Sentra is a strong fit when:
 
 Look elsewhere when:
 
-- **You need large multi-host clusters with mature live migration today** — Fabric's native live-migration transport is still preview; the disk-copy path is GA.
-- **You're deep in an existing libvirt ecosystem** — Fabric talks to FluxVM's own REST API, not libvirt's XML domain definitions; migrating existing libvirt tooling means API adaptation, not a drop-in swap.
-- **You need first-class Windows guest support** — Fabric focuses on Linux guests via QEMU/KVM; mixed Windows/Linux fleets are not yet a good fit.
+- **You need large multi-host clusters with mature live migration today** — Sentra's native live-migration transport is still preview; the disk-copy path is GA.
+- **You're deep in an existing libvirt ecosystem** — Sentra talks to FluxVM's own REST API, not libvirt's XML domain definitions; migrating existing libvirt tooling means API adaptation, not a drop-in swap.
+- **You need first-class Windows guest support** — Sentra focuses on Linux guests via QEMU/KVM; mixed Windows/Linux fleets are not yet a good fit.
 
 Common questions: **[FAQ](quick-reference/faq.md)**.

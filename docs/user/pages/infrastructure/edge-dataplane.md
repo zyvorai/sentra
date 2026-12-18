@@ -7,7 +7,7 @@ CNP, identities, observe, Hubble-style packet flow, health, ipcache, FQDN refres
 and **Service Fabric v6 (BPF schema 4)** Maglev VIP services (affinity, drain/health,
 advertisements, conntrack GC, HA delta replication, EDT pacing, FluxScope flows, host-routing).
 
-This is the **VM edge / service** control plane proxied by Fabric
+This is the **VM edge / service** control plane proxied by Sentra
 (`/api/dataplane/*`). It does **not** replace [Net Security](network-security.md)
 (host SDN / `/api/network-policies`).
 
@@ -22,7 +22,7 @@ Per-VM Status / Policy / Effective / Stats / Flows stay on the VM detail
 - Upsert Maglev VIP services (east-west / north-south, NAT/DSR, drain/health,
   optional `max_egress_mbps` / `flow_sample_rate` / `host_routing`)
 - Check dataplane health after upgrades (`ok`, BPF object, bpffs)
-- Inspect Service Sentra host schema, backend health, VIP advertisements, flows
+- Inspect Service Fabric host schema, backend health, VIP advertisements, flows
 - Inspect reserved + group identities and observe endpoints
 - Re-resolve FQDN allowlists after DNS changes
 

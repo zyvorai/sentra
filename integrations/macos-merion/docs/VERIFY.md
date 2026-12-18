@@ -71,4 +71,4 @@ with me: I set up the waiting approval on the lab host with `scripts/merion-live
 **Pass:** the approval shows the action text, Touch ID approves it, the host accepts the signature, and the agent continues. Denying works the same way.
 
 ## When all six pass
-Move the item from "Built but not verified" to "Verified" in [README.md](../README.md) and in `docs/merion/MACOS-APP.md` (in the fabric repo), with the date and macOS version.
+Move the item from "Built but not verified" to "Verified" in [README.md](../README.md) and in `docs/merion/MACOS-APP.md` (in the sentra repo), with the date and macOS version.

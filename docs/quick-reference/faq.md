@@ -473,7 +473,7 @@ When OpenStack clients or remote catalogs need a reachable URL, also set
 [openstack-compat.md](../openstack-compat.md) and
 [Tutorial 08](../tutorials/08-openstack-clients.md)).
 
-### How do I point OpenStack / Terraform at Fabric?
+### How do I point OpenStack / Terraform at Sentra?
 
 Follow [Tutorial 08](../tutorials/08-openstack-clients.md). Short version: set
 `OS_AUTH_URL` to `https://HOST:9095/identity` (or your `public_url` +

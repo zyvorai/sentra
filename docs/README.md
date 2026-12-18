@@ -37,7 +37,7 @@ Private cloud control plane driving VM lifecycle over FluxVM's REST API — no l
 |------|---------|------|
 | **Ship stack (easiest)** | `./scripts/ship USER@HOST` | [Deploy guide](deploy.md#bare-metal-systemd--easiest-path) · [DEVOPS.md](DEVOPS.md) |
 | Bare metal remote | `./scripts/deploy remote USER@HOST` | [Deploy guide](deploy.md) |
-| **Prod readiness** | `FABRIC_TOKEN=… ./scripts/test-production-readiness.sh` | [production.md](deployment/production.md) · [DEVOPS.md](DEVOPS.md) |
+| **Prod readiness** | `SENTRA_TOKEN=… ./scripts/test-production-readiness.sh` | [production.md](deployment/production.md) · [DEVOPS.md](DEVOPS.md) |
 | Lab verify | `./scripts/test-lab-verify.sh` | [DEVOPS.md](DEVOPS.md) |
 | Lab deploy from GitHub | push to `main`, or run the Lab deploy workflow | [DEVOPS.md](DEVOPS.md) · [`.github/workflows/lab-deploy.yml`](https://github.com/zyvorai/sentra/blob/main/.github/workflows/lab-deploy.yml) |
 | Kubernetes lab | `./scripts/deploy k8s USER@HOST` | [KUBERNETES.md](KUBERNETES.md) |
@@ -64,7 +64,7 @@ Part of the [Zyvor platform stack](https://zyvor.dev):
 
 | Product | Role |
 |---------|------|
-| **FluxVM** | Disposable-VM engine — Fabric's VM backend |
+| **FluxVM** | Disposable-VM engine — Sentra's VM backend |
 | **GuestKit** | Offline VM disk assurance / customization |
 | **Axiom** | k8s-native private cloud control plane |
 | **Ragnarok** | AI-powered KubeVirt VM management |

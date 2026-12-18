@@ -2,13 +2,13 @@
 
 Sentra provides comprehensive virtual networking with bridge management, VLANs, port forwarding, and an enterprise-grade network security stack including firewalls, VPN mesh, NAT gateways, traffic shaping, and packet mirroring.
 
-**Two policy planes:** Fabric `/api/network-policies` is host SDN (label→nftables). Per-VM TC/eBPF edge policy lives on FluxVM and is exposed as `/api/vms/{name}/dataplane/*` — see [VM edge dataplane](guides/vm-drivers/fluxvm-dataplane.md). Do not conflate the two.
+**Two policy planes:** Sentra `/api/network-policies` is host SDN (label→nftables). Per-VM TC/eBPF edge policy lives on FluxVM and is exposed as `/api/vms/{name}/dataplane/*` — see [VM edge dataplane](guides/vm-drivers/fluxvm-dataplane.md). Do not conflate the two.
 
 ---
 
 ## VM edge dataplane (Network Fabric schema v4)
 
-When FluxVM runs with `sandbox.dataplane.mode = "ebpf"`, Fabric proxies the
+When FluxVM runs with `sandbox.dataplane.mode = "ebpf"`, Sentra proxies the
 per-VM TC/eBPF edge as first-class API, Web, and CLI (**schema v4**: groups,
 CNP, effective policy, health/ipcache/FQDN refresh).
 

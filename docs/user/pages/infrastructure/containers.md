@@ -24,7 +24,7 @@ Containers — a read-only Docker/Podman host view (not Container Groups / Secur
 3. Auto-refresh every 3 seconds; header refresh forces an immediate reload.
 4. Correlate hot containers with host pressure on [Live Metrics](../monitoring/live-metrics.md) / [System Health](system-health.md).
 
-Typical flow: scan for restarting/exited → note image and resource bars → remediate with your container runtime outside Fabric → confirm the card returns to running. VM workloads stay on [Virtual Machines](../core/vms.md).
+Typical flow: scan for restarting/exited → note image and resource bars → remediate with your container runtime outside Sentra → confirm the card returns to running. VM workloads stay on [Virtual Machines](../core/vms.md).
 
 Operator tip: high container CPU/memory can starve VMs on the same host — correlate with Live Metrics.
 

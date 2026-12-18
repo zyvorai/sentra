@@ -11,7 +11,7 @@ Operator surfaces shipped in Merion 0.1 / 0.2 soft scaffold:
 | `GET /v1/sessions/{id}/browser/view` | Sanitized open-tab titles/URLs |
 | `GET /v1/sessions/{id}/browser/screenshot` | One JPEG via host CDP bridge |
 | `WS /v1/sessions/{id}/browser/screencast` | Read-only frames (`?token=` or Bearer) |
-| fabricd `WS /ws/sessions/{id}/browser/screencast` | Same, JWT `?token=` for console |
+| sentrad `WS /ws/sessions/{id}/browser/screencast` | Same, JWT `?token=` for console |
 | `GET /keep/browser?session=` | HTML: tab listing + screencast button |
 
 **Egress proof:** `egress_connects` counts Merion audit `egress.connect` / `ebpf.*`.

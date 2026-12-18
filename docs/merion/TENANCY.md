@@ -64,9 +64,9 @@ and bills from. `session_seconds` is approximate: a running cell counts to its l
 `POST /v1/users/{id}/revoke-tokens` (operator) makes every token issued to that user up to now stop working, for
 example when a phone is lost. Tokens minted more than a second later work again. Other users are unaffected.
 
-## Through fabricd
+## Through sentrad
 
-fabricd already scopes agents and sessions by the login's `tenant` and `sub`. It now also filters `/api/approvals`
+sentrad already scopes agents and sessions by the login's `tenant` and `sub`. It now also filters `/api/approvals`
 (list and decide) and the audit journal by session ownership for non-admins; `/api/audit/agent-actions` needs a
 `session_id` you own. `POST /api/agent-tokens` turns a logged-in user's JWT into a runtime user token for **their own**
 id, for a client that talks to the runtime directly.
