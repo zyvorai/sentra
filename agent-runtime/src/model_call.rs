@@ -258,6 +258,10 @@ pub(crate) async fn call(
     spec: &ModelSpec,
     text: &str,
 ) -> Result<ModelOutcome, ApiError> {
+    // `input_pii` on the agent: before the cache key and before anything is sent, so what is cached, hashed and
+    // approved is what leaves, and a blocked call sends nothing.
+    let screened = screen_input(state, session, use_case, text).await?;
+    let text = screened.as_deref().unwrap_or(text);
     let cache_key = cache_key(state, session, use_case, spec, text);
     if let Some(hit) = cache_lookup(state, &cache_key, use_case, spec).await {
         audit_cache_hit(state, session, use_case, &hit).await;
@@ -310,6 +314,55 @@ pub(crate) async fn call(
         }
     }
     Err(last.unwrap_or_else(|| ApiError::bad_gateway("no model endpoint was available")))
+}
+
+/// The agent's `guardrails.input_pii` applied to the text a use case sends to a model. `Some` is the redacted text to
+/// send instead; `None` means send it as is. Journals kinds and counts only; a `block` refuses with 403.
+async fn screen_input(
+    state: &AppState,
+    session: &SessionRecord,
+    use_case: &str,
+    text: &str,
+) -> Result<Option<String>, ApiError> {
+    use crate::guardrails::{self as g, InputPiiMode, InputVerdict};
+    let mode = match state
+        .store
+        .get_agent_version(&session.agent, &session.agent_version)
+        .await
+    {
+        Ok(a) => a
+            .manifest
+            .guardrails
+            .map_or(InputPiiMode::Off, |r| r.input_pii),
+        Err(_) => InputPiiMode::Off,
+    };
+    let (verdict, clean) = g::check_input_text(mode, text);
+    let (phase, action, counts) = match verdict {
+        InputVerdict::Clean => return Ok(None),
+        InputVerdict::Flagged(c) => (AuditPhase::Performed, "guardrail.flag", c),
+        InputVerdict::Redacted(c) => (AuditPhase::Performed, "guardrail.redact", c),
+        InputVerdict::Blocked(c) => (AuditPhase::Denied, "guardrail.block", c),
+    };
+    let mut detail = g::input_detail(&counts, "use_case");
+    detail["use_case"] = json!(use_case);
+    if let Err(error) = state
+        .store
+        .audit
+        .append(
+            Some(session.id),
+            phase,
+            action,
+            Some(use_case.to_string()),
+            detail,
+        )
+        .await
+    {
+        tracing::error!(%error, "failed to write guardrail audit entry");
+    }
+    if action == "guardrail.block" {
+        return Err(ApiError::forbidden(g::input_block_message(&counts)));
+    }
+    Ok(clean)
 }
 
 const CACHE_MAX_ENTRIES: usize = 256;
@@ -1491,6 +1544,79 @@ mod tests {
         let key = grant_key("uc", &spec(port));
         assert!(state.store.revoke_model_grant(&key).await.unwrap());
         assert!(!state.store.has_model_grant(&key).await);
+    }
+
+    /// Points the session at a freshly deployed version of its agent whose guardrails carry `input_pii`.
+    async fn with_input_pii(
+        state: &Arc<AppState>,
+        session: &SessionRecord,
+        mode: &str,
+    ) -> SessionRecord {
+        let manifest =
+            serde_json::from_value(json!({"template": "t", "guardrails": {"input_pii": mode}}))
+                .unwrap();
+        let deployed = state
+            .store
+            .deploy_agent(crate::model::DeployAgentRequest {
+                name: session.agent.clone(),
+                bundle_base64: "ZXhwb3J0IGRlZmF1bHQgMQ==".into(),
+                manifest,
+            })
+            .await
+            .unwrap();
+        state
+            .store
+            .update_session(session.id, |s| s.agent_version = deployed.version.clone())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn input_pii_redacts_or_blocks_the_use_case_text_and_journals_only_counts() {
+        let (port, seen) = stub(200, "ok").await;
+        let (state, session) = state_for(port).await;
+        let session = with_input_pii(&state, &session, "redact").await;
+        let op = operator(state.clone(), ApprovalStatus::Approved);
+        call(
+            &state,
+            &session,
+            "uc",
+            &spec(port),
+            "mail ana@example.com now",
+        )
+        .await
+        .unwrap();
+        op.await.unwrap();
+        let sent = seen.lock().unwrap()[0].1.clone();
+        assert!(sent.contains("[redacted:email]") && !sent.contains("ana@example.com"));
+        let rows = state.store.audit.list(Some(session.id), 100).await.unwrap();
+        let row = rows
+            .iter()
+            .find(|r| r.action == "guardrail.redact")
+            .unwrap();
+        assert_eq!(row.detail["counts"], json!({"email": 1}));
+        assert!(!serde_json::to_string(&rows)
+            .unwrap()
+            .contains("ana@example.com"));
+
+        let (port, seen) = stub(200, "ok").await;
+        let (state, session) = state_for(port).await;
+        let session = with_input_pii(&state, &session, "block").await;
+        let err = call(
+            &state,
+            &session,
+            "uc",
+            &spec(port),
+            "mail ana@example.com now",
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.status(), StatusCode::FORBIDDEN);
+        assert!(!err.message().contains("ana@"), "{}", err.message());
+        assert!(seen.lock().unwrap().is_empty());
+        assert!(state.store.list_approvals().await.is_empty());
+        let rows = state.store.audit.list(Some(session.id), 100).await.unwrap();
+        assert!(rows.iter().any(|r| r.action == "guardrail.block"));
     }
 
     #[tokio::test]

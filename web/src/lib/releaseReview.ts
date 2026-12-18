@@ -42,7 +42,7 @@ export function manifestChanges(live:AgentRecord, candidate:AgentRecord) {
   field('Data','Volume name',a.home_volume?.name,b.home_volume?.name)
   for (const key of ['max_writes','max_repeats','max_tool_calls'] as const)
     field('Controls',key,a.sequence?.[key],b.sequence?.[key])
-  for (const key of ['injection','pii'] as const)
+  for (const key of ['injection','pii','input_pii'] as const)
     field('Controls',key,a.guardrails?.[key],b.guardrails?.[key])
   field('Execution','Cell backend',a.cell_backend,b.cell_backend)
   field('Capacity','vCPUs',a.resources?.vcpus,b.resources?.vcpus)

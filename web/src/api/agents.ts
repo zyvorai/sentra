@@ -38,7 +38,11 @@ export interface AgentManifest {
   /** Circuit breaker on brokered requests per session. */
   sequence?: { max_writes?: number; max_tool_calls?: number; max_repeats?: number }
   /** Checks on what responses carry back to the agent. */
-  guardrails?: { injection?: 'off' | 'flag' | 'block'; pii?: 'off' | 'flag' | 'redact' }
+  guardrails?: {
+    injection?: 'off' | 'flag' | 'block'
+    pii?: 'off' | 'flag' | 'redact'
+    input_pii?: 'off' | 'flag' | 'redact' | 'block'
+  }
   idle_hibernate_seconds?: number
   warm_pool_size?: number
   /** Per-user home disk — sessions must pass user_id (multi-tenant Merion). */

@@ -234,7 +234,7 @@ pub const CONTROLS: &[Control] = &[
             ("eu-ai-act", "Art. 15"),
         ],
         assess: |m| match &m.guardrails {
-            Some(g) if !g.is_off() => (Status::Enforced, "on".into()),
+            Some(g) if !g.responses_off() => (Status::Enforced, "on".into()),
             _ => (Status::Off, "off".into()),
         },
     },

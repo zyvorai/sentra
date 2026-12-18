@@ -7872,6 +7872,32 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn deploy_refuses_an_unknown_input_pii_mode_with_400() {
+        let state = crate::goals::tests::test_state().await;
+        let body = |mode: &str| {
+            json!({
+                "name": "pii", "bundle_base64": "ZXhwb3J0IGRlZmF1bHQgMQ==",
+                "manifest": {"template": "t", "guardrails": {"input_pii": mode}},
+            })
+            .to_string()
+        };
+        let bad = deploy_agent(
+            State(state.clone()),
+            HeaderMap::new(),
+            Bytes::from(body("scrub")),
+        )
+        .await;
+        assert_eq!(bad.unwrap_err().status(), StatusCode::BAD_REQUEST);
+        let ok = deploy_agent(State(state), HeaderMap::new(), Bytes::from(body("redact"))).await;
+        let (status, Json(rec)) = ok.unwrap();
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(
+            rec.manifest.guardrails.unwrap().input_pii,
+            crate::guardrails::InputPiiMode::Redact
+        );
+    }
+
+    #[tokio::test]
     async fn a2a_is_off_until_a_url_is_set_and_then_serves_a_card_and_refuses_bad_calls() {
         let mut state = crate::goals::tests::test_state().await;
         let session = session_with_manifest(&state, json!({"owner": "platform"})).await;
