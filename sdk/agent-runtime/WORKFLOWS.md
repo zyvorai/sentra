@@ -428,3 +428,55 @@ lineage, changed session identity, failed audit verification and command
 errors return 1. Otherwise the command returns 0. This is a read-only
 estimate for the supplied checkpoints. It cannot discover omitted branches
 or stop additional spending.
+
+## Check the budget before preparing a retry
+
+Use `fund-retry` to combine the retry preview with audited spending. Put
+the checkpoint you want to retry first, followed by its ancestors and any
+other related branches you want counted. Include all intermediate parents.
+For a first retry, the original checkpoint alone is sufficient.
+
+```sh
+fabric-agent workflow fund-retry plan.json funding.json original.json
+fabric-agent workflow fund-retry plan.json funding.json original.json --out next.json
+```
+
+Example funding settings follow. Use rates from your provider. For a guarded
+run, add the original `policy` alongside `spend`. Optional `steps` selects
+specific failures using the same rules as the retry command.
+
+```json
+{
+  "spend": {
+    "limitMicros": 5000000,
+    "reserveMicros": 250000,
+    "agents": { "writer": 500000 },
+    "priceFile": {
+      "currency": "USD",
+      "prices": {
+        "example-model": { "input_per_mtok": 1, "output_per_mtok": 2 }
+      }
+    }
+  }
+}
+```
+
+Amounts ending in Micros are positive integers in millionths of the named
+currency. The settings above allow USD 5 total, with USD 0.25 per newly
+queued task and USD 0.50 for each writer task. The projection includes
+newly unblocked descendants. Completed outputs incur no new reserve.
+Each prior session's estimated cost rounds up to a whole micro-unit.
+
+The SDK equivalent is `fundWorkflowRetry(client, plan, { checkpoint, history,
+policy, spend, steps, destination })`. Omit the destination for a preview.
+An exact fit passes. Negative remaining funds indicate a shortfall.
+Incomplete audit coverage, failed model calls, sessions without a performed
+call or cache hit, unsettled branches, no eligible work or insufficient
+reserves block preparation. The CLI returns 2 when blocked and 1 on errors.
+
+With a destination, the SDK checks all supplied checkpoint snapshots again
+under locks before publishing a private file. It leaves execution to an
+explicit resume. The check is optional and applies to this preparation only.
+It cannot account for omitted branches, concurrent independent approvals,
+or future usage above the estimates. It neither reserves provider funds nor
+enforces a spending ceiling during execution.

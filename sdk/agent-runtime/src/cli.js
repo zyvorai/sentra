@@ -22,6 +22,7 @@ fabric-agent workflow preflight <plan.json>
 fabric-agent workflow run|resume <plan.json> <checkpoint.json> [--policy <policy.json>]
 fabric-agent workflow reconcile <plan.json> <checkpoint.json> [--policy <policy.json>] [--apply]
 fabric-agent workflow retry <plan.json> <checkpoint.json> [--step ID] [--out FILE] [--policy FILE]
+fabric-agent workflow fund-retry <plan.json> <settings.json> <source.json> [history.json ...] [--out FILE]
 fabric-agent workflow usage <plan.json> <settings.json> <checkpoint.json>...
 fabric-agent workflow history <checkpoint.json>... [--limits <limits.json>]
 fabric-agent workflow status <checkpoint.json>

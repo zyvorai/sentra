@@ -581,3 +581,29 @@ export declare function workflowUsage(client: Fabric, plan: Workflow, options: {
   budget?: number;
   signal?: AbortSignal;
 }): Promise<WorkflowUsageReport>;
+
+export interface WorkflowRetryFunding extends WorkflowRetryReport {
+  status: "preview" | "blocked" | "prepared";
+  currency: string;
+  limitMicros: number;
+  reservedMicros: number;
+  spentMicros: number | null;
+  projectedMicros: number | null;
+  remainingMicros: number | null;
+  agents: Array<{ agent: string; sessions: number; reservedMicros: number }>;
+  reasons: Array<"no_work" | "unsettled" | "incomplete_audit" | "cost_overflow" | "insufficient_reserve">;
+}
+export declare function fundWorkflowRetry(client: Fabric, plan: Workflow, options: {
+  checkpoint: string;
+  history?: string[];
+  destination?: string;
+  policy?: WorkflowAnalysisOptions;
+  steps?: string[];
+  signal?: AbortSignal;
+  spend: {
+    limitMicros: number;
+    reserveMicros: number;
+    agents?: Record<string, number>;
+    priceFile: { currency: string; prices: Record<string, { input_per_mtok: number; output_per_mtok: number }> };
+  };
+}): Promise<WorkflowRetryFunding>;

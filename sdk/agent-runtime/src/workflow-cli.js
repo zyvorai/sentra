@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { readFile } from "node:fs/promises";
 import { Fabric } from "./index.js";
-import { workflowUsage, workflowHistory, retryWorkflow, WorkflowPolicyError, reconcileWorkflow, analyzeWorkflow, preflightWorkflow, runWorkflow, validateWorkflow, workflowStatus } from "./workflow.js";
+import { fundWorkflowRetry, workflowUsage, workflowHistory, retryWorkflow, WorkflowPolicyError, reconcileWorkflow, analyzeWorkflow, preflightWorkflow, runWorkflow, validateWorkflow, workflowStatus } from "./workflow.js";
 
 function retryOptions(args) {
   const options = {};
@@ -36,6 +36,7 @@ export async function workflowCommand(args) {
     print(workflowStatus(file));
     return 0;
   }
+  const funding = command === "fund-retry" && args.length >= 4;
   const usage = command === "usage" && args.length >= 4;
   const retry = command === "retry" && args.length >= 3 ? retryOptions(args) : null;
   const reconcile = command === "reconcile";
@@ -46,7 +47,7 @@ export async function workflowCommand(args) {
   const analyze = command === "analyze" && [2, 3].includes(args.length);
   const validate = command === "validate";
   const preflight = command === "preflight";
-  if (!usage && !retry && !analyze && !((validate || preflight) && args.length === 2) &&
+  if (!funding && !usage && !retry && !analyze && !((validate || preflight) && args.length === 2) &&
       !((execute || reconcile) && (count === 3 || guarded))) {
     throw new Error("expected retry PLAN CHECKPOINT [--step ID] [--out FILE] [--policy FILE], analyze PLAN [POLICY], validate|preflight PLAN, status CHECKPOINT or run|resume|reconcile PLAN CHECKPOINT [--policy FILE] (reconcile accepts --apply last)");
   }
@@ -79,6 +80,27 @@ export async function workflowCommand(args) {
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   try {
+    if (funding) {
+      const paths = args.slice(3);
+      let destination;
+      if (paths.length >= 3 && paths.at(-2) === "--out") {
+        destination = paths.pop();
+        paths.pop();
+      }
+      if (paths.some(path => path.startsWith("--"))) throw new Error("unexpected funding option");
+      const data = await readFile(checkpoint, "utf8");
+      let settings;
+      try { settings = JSON.parse(data); } catch { throw new Error("invalid funding settings JSON"); }
+      if (!settings || typeof settings !== "object" || Array.isArray(settings) ||
+          Object.keys(settings).some(key => !["policy", "spend", "steps"].includes(key))) {
+        throw new Error("invalid funding settings");
+      }
+      const report = await fundWorkflowRetry(client, source, {
+        ...settings, checkpoint: paths[0], history: paths.slice(1), destination, signal: controller.signal,
+      });
+      print(report);
+      return report.status === "blocked" ? 2 : 0;
+    }
     if (usage) {
       const data = await readFile(checkpoint, "utf8");
       let settings;
@@ -124,7 +146,7 @@ export async function workflowCommand(args) {
       return 2;
     }
     if (controller.signal.aborted) {
-      if (usage || preflight || reconcile) return 130;
+      if (funding || usage || preflight || reconcile) return 130;
       console.error("Detached. Remote sessions may continue. Use workflow resume to reconnect.");
       return 130;
     }
