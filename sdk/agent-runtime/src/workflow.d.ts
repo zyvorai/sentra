@@ -53,7 +53,27 @@ export declare function validateWorkflow(plan: Workflow): {
   agentLimits: Record<string, number>;
   layers: string[][];
 };
-export declare function workflowStatus(checkpoint: string): { runId: string; policyHash?: string; jobs: WorkflowJob[] };
+export declare function workflowStatus(checkpoint: string): { runId: string; parentRunId?: string; policyHash?: string; jobs: WorkflowJob[] };
+export interface WorkflowRetryReport {
+  parentRunId: string;
+  runId?: string;
+  /** Upper bound for newly queued sessions. */
+  sessions: number;
+  rows: Array<{
+    id: string;
+    agent: string;
+    status: WorkflowJob["status"];
+    action: "retry" | "reuse" | "unblock" | "retain" | "blocked";
+    causes: string[];
+  }>;
+}
+export declare function retryWorkflow(client: Fabric, source: Workflow, options: {
+  checkpoint: string;
+  /** Omit to preview without creating a checkpoint. */
+  destination?: string;
+  steps?: string[];
+  policy?: WorkflowAnalysisOptions;
+}): WorkflowRetryReport;
 export interface WorkflowReconciliation {
   runId: string;
   ready: boolean;

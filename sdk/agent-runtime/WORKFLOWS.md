@@ -283,3 +283,46 @@ them. Matching checks the original request key, input, start policy, explicit
 owner and lifetime, parentage and pinned version prefix when configured.
 Inventory cannot verify the full deployment digest or prove that an absent
 session never existed. A preview can become stale while another runner works.
+
+## Retry failed branches in a separate run
+
+Use `retry` after every step has reached a terminal state. For a lost
+response or an interrupted run, first reconcile or resume the original
+checkpoint. Keep the same plan, policy, endpoint and credentials.
+
+Suppose a review has two independent checks. Tests failed, documentation
+passed and the final summary was skipped. Preview the affected steps,
+create a new private checkpoint, then resume it when ready.
+
+```sh
+fabric-agent workflow retry plan.json original.json --step tests
+fabric-agent workflow retry plan.json original.json --step tests --out retry.json
+fabric-agent workflow resume plan.json retry.json
+```
+
+For guarded runs add `--policy policy.json` to all three commands. Omit
+`--step` to retry all failed and expired steps. Repeat `--step ID` to
+select an explicit set instead. Cancelled steps require explicit selection.
+Review possible side effects before resuming. Each selected task receives
+a **new request ID** and may repeat external actions or incur charges.
+
+| Action | Effect in the new checkpoint |
+| --- | --- |
+| `retry` | Queue a selected failure, expiration or cancellation. |
+| `reuse` | Carry forward a completed session ID and saved result. |
+| `unblock` | Queue a previously skipped step whose upstream failures are all selected. |
+| `retain` | Keep an unselected terminal failure or cancellation. |
+| `blocked` | Keep a skipped step and list the unresolved root causes. |
+
+The preview returns 2 when there is no selected work. The session count
+is an upper bound because another failure can skip descendants. A partial
+retry can still finish with exit code 2 while retained failures remain.
+Use the latest finished checkpoint as the source for a subsequent retry.
+
+The SDK exports `retryWorkflow(client, plan, { checkpoint, policy, steps, destination })`.
+Omit `destination` to preview. Both operations are local. Creating a retry
+locks both paths and requires a fresh destination on a filesystem supporting
+hard links. It preserves the original file and records its run ID as
+`parentRunId`. Reports omit task payloads. The new checkpoint contains
+plaintext reused results and needs the same protection as the original.
+Reused results are historical. Unpinned new work can run on a later deployment.
