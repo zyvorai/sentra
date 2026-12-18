@@ -545,3 +545,23 @@ export const listRedTeamRuns = (agent?: string) =>
 export type FeedbackVote = RunFeedback & { agent: string }
 export const listFeedback = (signal?: AbortSignal) =>
   apiGet<{ items: FeedbackVote[] }>(agentPath('feedback'), signal)
+
+export type ControlStatus = 'enforced' | 'partial' | 'off' | 'not_applicable'
+export interface ControlMapRef { framework: string; ref: string; title: string | null }
+export interface ControlsReport {
+  format: string
+  disclaimer: string
+  frameworks: { id: string; name: string; source: string }[]
+  controls: { id: string; title: string; summary: string; maps: ControlMapRef[] }[]
+  runtime: { id: string; title: string; maps: ControlMapRef[]; status: ControlStatus; detail: string }[]
+  agents: {
+    name: string
+    version: string
+    owner: string | null
+    controls: Record<string, { status: ControlStatus; detail: string }>
+    tally: Partial<Record<ControlStatus, number>>
+  }[]
+}
+
+/** Admin: each deployed agent's controls and the published risks they map to (Sentra's own reading, not a certification). */
+export const getControlsMap = () => apiGet<ControlsReport>(agentPath('controls'))

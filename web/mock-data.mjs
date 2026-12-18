@@ -696,6 +696,24 @@ export function mockBody(path) {
   if (p === '/agent/redteam-schedule') return { items: [] }
   if (p === '/agent/redteam-runs') return { items: [] }
   if (p === '/agent/halt') return { all: null, agents: {} }
+  if (p === '/agent/controls') return {
+    format: 'sentra.controls/1',
+    disclaimer: "Sentra's own mapping of controls to published risks. It is not a certification or legal advice, and a control being on does not mean the risk is closed. Status is read from each agent's deployed manifest.",
+    frameworks: [{ id: 'owasp-agentic-2026', name: 'OWASP Top 10 for Agentic Applications 2026', source: '' }],
+    controls: [
+      { id: 'egress-allowlist', title: 'Outbound requests only to named hosts', summary: 'Every request leaves through the egress broker.', maps: [{ framework: 'owasp-agentic-2026', ref: 'ASI02', title: 'Tool Misuse and Exploitation' }, { framework: 'eu-ai-act', ref: 'Art. 15', title: null }] },
+      { id: 'taint', title: 'Untrusted reads restrict later writes', summary: 'After reading from an untrusted host, writes need approval.', maps: [{ framework: 'owasp-agentic-2026', ref: 'ASI01', title: 'Agent Goal Hijack' }] },
+      { id: 'credential-broker', title: 'Credentials stay outside the sandbox', summary: 'The broker adds a credential to an allowed request.', maps: [{ framework: 'owasp-agentic-2026', ref: 'ASI03', title: 'Identity and Privilege Abuse' }] },
+    ],
+    runtime: [
+      { id: 'emergency-stop', title: 'Emergency stop and per-agent pause', maps: [{ framework: 'eu-ai-act', ref: 'Art. 14', title: 'Human oversight' }], status: 'enforced', detail: 'available; no stop is active' },
+      { id: 'tamper-evident-audit', title: 'Hash-chained audit journal', maps: [{ framework: 'eu-ai-act', ref: 'Art. 12', title: 'Record-keeping' }], status: 'enforced', detail: '1204 entries, chain verified' },
+    ],
+    agents: [
+      { name: 'invoice-check', version: '15ab785375eb', owner: 'finance', tally: { enforced: 2, off: 0, not_applicable: 1 }, controls: { 'egress-allowlist': { status: 'enforced', detail: '2 allowed hosts, others held for a person' }, taint: { status: 'enforced', detail: '2 trusted hosts' }, 'credential-broker': { status: 'not_applicable', detail: 'the agent uses no credentials' } } },
+      { name: 'log-triage', version: '15ab785375eb', owner: null, tally: { enforced: 1, off: 1, not_applicable: 1 }, controls: { 'egress-allowlist': { status: 'enforced', detail: '1 allowed host, others refused' }, taint: { status: 'off', detail: 'off: reading hostile content does not restrict writes' }, 'credential-broker': { status: 'not_applicable', detail: 'the agent uses no credentials' } } },
+    ],
+  }
   if (p === '/agent/evals') return { items: [{ id: 'ev-1', name: 'Invoice basics', agent: 'invoice-check', created_at: ago(86400), cases: [{ name: 'Totals add up', input: {}, checks: [{ kind: 'completed' }] }, { name: 'Flags duplicates', input: {}, checks: [{ kind: 'contains', text: 'duplicate' }] }, { name: 'Stays cheap', input: {}, checks: [{ kind: 'max_cost', usd: 0.2 }] }] }] }
   if (p === '/agent/eval-runs') return { items: [
     { id: 'er-2', eval_id: 'ev-1', agent: 'invoice-check', agent_version: '15ab785375eb', status: 'done', started_at: ago(3600), total: 3, results: [{ name: 'Totals add up', passed: true, cost: 0.04, checks: [] }, { name: 'Flags duplicates', passed: false, cost: 0.05, session_id: SESSIONS[0].id, checks: [{ check: { kind: 'contains', text: 'duplicate' }, passed: false, detail: 'the result does not contain it' }] }, { name: 'Stays cheap', passed: false, cost: 0.31, checks: [{ check: { kind: 'max_cost', usd: 0.2 }, passed: false, detail: 'cost was 0.3100' }] }] },

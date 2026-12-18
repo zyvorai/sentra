@@ -297,6 +297,8 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         }
         // The signed evidence pack covers every user's activity: admin only.
         (["evidence"], "GET") => Some(rule("/v1/evidence".into(), Access::Admin)),
+        // Controls map: every deployed agent's controls and the risks they map to. Admin only, like the pack it is part of.
+        (["controls"], "GET") => Some(rule("/v1/controls".into(), Access::Admin)),
         // Kill switch: stopping or resuming agents is admin only; anyone signed in can read the state.
         (["halt"], "GET") => Some(rule("/v1/halt".into(), Access::Read)),
         (["halt"], "POST" | "DELETE") => Some(rule("/v1/halt".into(), Access::Admin)),
@@ -629,6 +631,7 @@ mod tests {
         );
         assert_eq!(get("feedback").unwrap().access, Access::Admin);
         assert_eq!(get("evidence").unwrap().access, Access::Admin);
+        assert_eq!(get("controls").unwrap().access, Access::Admin);
         let shadow = classify(&Method::POST, "agents/code-fixer/shadow").unwrap();
         assert_eq!(shadow.access, Access::Admin);
         assert_eq!(shadow.upstream, "/v1/agents/code-fixer/shadow");

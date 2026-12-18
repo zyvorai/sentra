@@ -325,7 +325,7 @@ pub(crate) async fn signed_pack(
     let prices = crate::model_gateway::Prices::load(state.config.model_prices_file.as_deref())
         .ok()
         .flatten();
-    let bundle = build(&Inputs {
+    let mut bundle = build(&Inputs {
         from,
         to,
         generated_at: now,
@@ -336,6 +336,13 @@ pub(crate) async fn signed_pack(
         agents: &agents,
         prices: prices.as_ref(),
     });
+    // The controls map is part of the pack, so it is signed with it: what each agent had switched on when the pack was made.
+    if let (Some(map), Ok(controls)) = (
+        bundle.as_object_mut(),
+        crate::controls::build_report(state).await,
+    ) {
+        map.insert("controls".into(), controls);
+    }
     let _ = state
         .store
         .audit

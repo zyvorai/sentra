@@ -4,6 +4,10 @@
 
 ### Added
 
+- **Controls map.** `GET /v1/controls` (admin) lists 14 per-agent controls (egress allowlist, per-host rules, approvals, secret scan, taint, response guardrails, run caps, credential broker, sandbox confinement, pinned skills, agent identity, `may_call`, named owner, memory consent) and the emergency stop and audit chain, each mapped to published risks: OWASP Top 10 for Agentic Applications 2026 (ASI01 to ASI10), EU AI Act articles 9, 12, 14 and 15, and the NIST AI RMF functions. Each deployed agent gets a status per control (on, partly on, off, not used), read only from its deployed manifest. The same report is added to the signed evidence pack, so it is signed with it. The report says plainly that it is Sentra's own mapping, not a certification or legal advice. The console shows it on the Governance page, with a per-agent list. ISO/IEC 42001 is not mapped yet.
+
+### Added
+
 - **A run started with "Run again" now links back to the run it came from.** `POST /v1/sessions` takes an optional `rerun_of` (a session id). The runtime accepts it only for a run that exists, has finished and belongs to the same agent (400 for an unknown run or another agent's, 409 for one still running), stores it on the new session, shows it in the session view and records it in `session.created`. The gateway checks it is a UUID and that a non-admin owns the run it names. The run page shows "Started again from run …" with a link. It is not a fork: the new run still starts cold and does not inherit memory or files.
 
 ### Fixed

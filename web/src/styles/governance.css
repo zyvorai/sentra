@@ -18,3 +18,18 @@
 .gov summary { cursor: pointer; }
 .gov progress { width: 100%; accent-color: var(--zf-link); height: .5rem; }
 @media (max-width: 800px) { .gov-grid { grid-template-columns: minmax(0,1fr); } }
+
+.gov-controls { display: grid; gap: .75rem; padding: 0; list-style: none; }
+.gov-controls li { border-top: 1px solid var(--zf-hairline); padding-top: .75rem; }
+.gov-chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .25rem; }
+.gov-chip { border: 1px solid var(--zf-hairline); border-radius: 999px; padding: .05rem .55rem; font-size: .75rem; color: var(--zf-secondary); }
+.gov-note { font-size: .8rem; color: var(--zf-secondary); font-weight: 400; }
+.gov-status { font-size: .78rem; font-weight: 600; }
+.gov-status-enforced { color: var(--zf-success-text, var(--zf-ink)); }
+.gov-status-partial { color: var(--zf-warning-text, var(--zf-ink)); }
+.gov-status-off { color: var(--zf-danger-text); }
+.gov-table-wrap { overflow-x: auto; }
+.gov-table { width: 100%; border-collapse: collapse; }
+.gov-table th, .gov-table td { text-align: left; vertical-align: top; padding: .6rem .5rem; border-top: 1px solid var(--zf-hairline); }
+.gov-agent { margin-top: .5rem; }
+.gov-agent ul { padding-left: 1.1rem; list-style: disc; }
