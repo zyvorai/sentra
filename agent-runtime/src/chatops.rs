@@ -249,6 +249,45 @@ async fn post_with(
     Err(last.unwrap_or_else(|| anyhow::anyhow!("no attempt made")))
 }
 
+/// A plain line to every configured chat (Slack, Teams, Telegram), for things that are not approvals. `None` when no chat is set up,
+/// otherwise a future that posts it; a failure is logged, never fatal. WhatsApp is left out: its messages need a template.
+pub fn notice_text(
+    state: &AppState,
+    text: String,
+) -> Option<impl std::future::Future<Output = ()>> {
+    let (slack, teams, telegram) = (slack_webhook(), teams_webhook(), telegram_target());
+    if slack.is_none() && teams.is_none() && telegram.is_none() {
+        return None;
+    }
+    let http = state.egress_http.clone();
+    Some(async move {
+        let text = plain(&text, 400);
+        let mut sends: Vec<(&str, String, Value)> = Vec::new();
+        if let Some(url) = slack {
+            sends.push(("slack", url, json!({"text": text})));
+        }
+        if let Some(url) = teams {
+            let card = json!({"type": "AdaptiveCard", "version": "1.4",
+                "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                "body": [{"type": "TextBlock", "wrap": true, "text": text}]});
+            sends.push((
+                "teams",
+                url,
+                json!({"type": "message", "attachments": [{
+                "contentType": "application/vnd.microsoft.card.adaptive", "content": card}]}),
+            ));
+        }
+        if let Some((url, chat)) = telegram {
+            sends.push(("telegram", url, json!({"chat_id": chat, "text": text})));
+        }
+        for (channel, url, body) in sends {
+            if let Err(error) = post_with(&http, &url, &body, None).await {
+                tracing::warn!(%error, channel, "chat notice failed");
+            }
+        }
+    })
+}
+
 /// Post a new approval to every configured chat, in the background. Best effort: a failure is journaled.
 pub fn approval_requested(state: &AppState, record: &ApprovalRecord) {
     let (slack, teams) = (slack_webhook(), teams_webhook());

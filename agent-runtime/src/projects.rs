@@ -78,8 +78,25 @@ pub struct Project {
     /// Calls charged in the current window.
     pub used_tool_calls: u64,
     pub window_start: DateTime<Utc>,
+    /// The highest budget alert already sent in this window: 0, 80 or 100 (percent of the budget used).
+    #[serde(default)]
+    pub alerted: u8,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+/// The budget share at which an alert goes out the first time it is passed in a window.
+pub const ALERT_LEVELS: [u8; 2] = [80, 100];
+
+/// A project's budget just passed an alert level. The caller sends the alert; it is never sent twice in one window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Crossed {
+    pub project: String,
+    pub project_id: Uuid,
+    pub owner: String,
+    pub level: u8,
+    pub used: u64,
+    pub limit: u64,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -87,6 +104,8 @@ pub struct Refused {
     pub project: String,
     pub limit: u64,
     pub used: u64,
+    /// Set the first time the limit refuses a call in this window, so the 100% alert still goes out when the last call never fit exactly.
+    pub crossed: Option<Box<Crossed>>,
 }
 
 impl Project {
@@ -98,8 +117,29 @@ impl Project {
             && now.date_naive() != self.window_start.date_naive()
         {
             self.used_tool_calls = 0;
+            self.alerted = 0;
             self.window_start = now;
         }
+    }
+
+    /// The alert level now reached, if it is higher than the last one sent. Marks it sent.
+    fn crossing(&mut self) -> Option<Crossed> {
+        let limit = self.budget.as_ref()?.max_tool_calls;
+        let share =
+            (u128::from(self.used_tool_calls) * 100 / u128::from(limit.max(1))).min(100) as u8;
+        let level = ALERT_LEVELS.iter().copied().filter(|l| share >= *l).max()?;
+        if level <= self.alerted {
+            return None;
+        }
+        self.alerted = level;
+        Some(Crossed {
+            project: self.name.clone(),
+            project_id: self.id,
+            owner: self.owner.clone(),
+            level,
+            used: self.used_tool_calls,
+            limit,
+        })
     }
 
     pub fn view(&self, now: DateTime<Utc>) -> Value {
@@ -248,6 +288,7 @@ impl ProjectStore {
             budget: spec.budget,
             used_tool_calls: 0,
             window_start: now,
+            alerted: 0,
             created_at: now,
             updated_at: now,
         };
@@ -280,6 +321,7 @@ impl ProjectStore {
         p.updated_at = now;
         if budget_changed {
             p.used_tool_calls = 0;
+            p.alerted = 0;
             p.window_start = now;
         }
         let out = p.clone();
@@ -299,31 +341,54 @@ impl ProjectStore {
     }
 
     /// Charge `n` calls to the agent's project. An agent with no project, or a project with no budget, is never refused.
-    pub async fn charge(&self, agent: &str, n: u64, now: DateTime<Utc>) -> Result<(), Refused> {
+    /// `Ok(Some(..))` means this charge took the budget past an alert level (80% or 100%) for the first time in the window.
+    pub async fn charge(
+        &self,
+        agent: &str,
+        n: u64,
+        now: DateTime<Utc>,
+    ) -> Result<Option<Crossed>, Refused> {
         let mut items = self.items.lock().await;
         let Some(p) = items
             .iter_mut()
             .find(|p| p.agents.iter().any(|a| a == agent))
         else {
-            return Ok(());
+            return Ok(None);
         };
         p.roll(now);
         let Some(limit) = p.budget.as_ref().map(|b| b.max_tool_calls) else {
-            return Ok(());
+            return Ok(None);
         };
         if p.used_tool_calls.saturating_add(n) > limit {
-            return Err(Refused {
+            let crossed = (p.alerted < 100).then(|| {
+                p.alerted = 100;
+                Box::new(Crossed {
+                    project: p.name.clone(),
+                    project_id: p.id,
+                    owner: p.owner.clone(),
+                    level: 100,
+                    used: p.used_tool_calls,
+                    limit,
+                })
+            });
+            let refused = Refused {
                 project: p.name.clone(),
                 limit,
                 used: p.used_tool_calls,
-            });
+                crossed,
+            };
+            if refused.crossed.is_some() {
+                let _ = self.save(&items).await;
+            }
+            return Err(refused);
         }
         p.used_tool_calls += n;
+        let crossed = p.crossing();
         if let Err(error) = self.save(&items).await {
             // The charge stands in memory; failing to write must not let calls through unmetered, nor stop the agent.
             tracing::error!(%error, "project usage was not saved");
         }
-        Ok(())
+        Ok(crossed)
     }
 
     pub async fn refund(&self, agent: &str, n: u64) {
@@ -565,7 +630,9 @@ mod tests {
             Refused {
                 project: "Support".into(),
                 limit: 3,
-                used: 3
+                used: 3,
+                // the third call already took the budget to 100%, so that alert went out then
+                crossed: None,
             }
         );
         s.charge("outsider", 1_000, now).await.unwrap();
@@ -576,6 +643,91 @@ mod tests {
         s.refund("triage", 3).await;
         assert!(s.charge("triage", 4, now).await.is_err());
         assert_eq!(s.project_of("triage").await.unwrap().used_tool_calls, 0);
+    }
+
+    #[tokio::test]
+    async fn the_budget_alerts_once_at_80_and_once_at_100() {
+        let (s, _d) = store().await;
+        let now = Utc::now();
+        s.create(spec(json!({"budget": {"max_tool_calls": 10}})), now)
+            .await
+            .unwrap();
+        let levels = |c: Option<Crossed>| c.map(|c| (c.level, c.used, c.limit));
+        for _ in 0..7 {
+            assert_eq!(levels(s.charge("triage", 1, now).await.unwrap()), None);
+        }
+        assert_eq!(
+            levels(s.charge("triage", 1, now).await.unwrap()),
+            Some((80, 8, 10))
+        );
+        assert_eq!(
+            levels(s.charge("triage", 1, now).await.unwrap()),
+            None,
+            "80 is sent once"
+        );
+        assert_eq!(
+            levels(s.charge("triage", 1, now).await.unwrap()),
+            Some((100, 10, 10))
+        );
+        let refused = s.charge("triage", 1, now).await.unwrap_err();
+        assert_eq!(refused.crossed, None, "100 is sent once");
+    }
+
+    #[tokio::test]
+    async fn one_big_charge_alerts_at_the_highest_level_and_a_refusal_alerts_if_100_was_never_hit()
+    {
+        let (s, _d) = store().await;
+        let now = Utc::now();
+        s.create(spec(json!({"budget": {"max_tool_calls": 10}})), now)
+            .await
+            .unwrap();
+        let c = s.charge("triage", 9, now).await.unwrap().unwrap();
+        assert_eq!(
+            (c.level, c.project.as_str(), c.owner.as_str()),
+            (80, "Support", "ana")
+        );
+        // 9 used of 10: asking for 2 does not fit, and 100 was not reached by a charge, so the refusal carries the alert.
+        let refused = s.charge("triage", 2, now).await.unwrap_err();
+        assert_eq!(refused.crossed.as_ref().map(|c| c.level), Some(100));
+        assert!(s
+            .charge("triage", 2, now)
+            .await
+            .unwrap_err()
+            .crossed
+            .is_none());
+    }
+
+    #[tokio::test]
+    async fn the_alerts_come_back_after_a_daily_reset_and_a_changed_budget() {
+        let (s, _d) = store().await;
+        let now = Utc::now();
+        s.create(
+            spec(json!({"budget": {"max_tool_calls": 5, "resets": "daily"}})),
+            now,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            s.charge("triage", 5, now).await.unwrap().map(|c| c.level),
+            Some(100)
+        );
+        let tomorrow = now + chrono::Duration::days(1);
+        assert_eq!(
+            s.charge("triage", 5, tomorrow)
+                .await
+                .unwrap()
+                .map(|c| c.level),
+            Some(100)
+        );
+        let p = s.list().await.remove(0);
+        s.replace(
+            p.id,
+            spec(json!({"budget": {"max_tool_calls": 100}})),
+            tomorrow,
+        )
+        .await
+        .unwrap();
+        assert_eq!(s.project_of("triage").await.unwrap().alerted, 0);
     }
 
     #[tokio::test]

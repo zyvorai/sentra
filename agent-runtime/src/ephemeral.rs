@@ -209,19 +209,26 @@ pub(crate) async fn spawn(
     }
     // Pay for the child from the parent's project first, so spawning children cannot get round a shared budget.
     let parent_agent = parent.agent.clone();
-    if let Err(r) = state
+    match state
         .store
         .projects
         .charge(&parent_agent, req.max_tool_calls as u64, chrono::Utc::now())
         .await
     {
-        return Err(ApiError::too_many(format!(
-            "project '{}' has {} of its {} requests left, not the {} asked for",
-            r.project,
-            r.limit.saturating_sub(r.used),
-            r.limit,
-            req.max_tool_calls
-        )));
+        Ok(Some(crossed)) => crate::notify::budget_crossed(&state, crossed),
+        Ok(None) => {}
+        Err(r) => {
+            if let Some(crossed) = r.crossed.clone() {
+                crate::notify::budget_crossed(&state, *crossed);
+            }
+            return Err(ApiError::too_many(format!(
+                "project '{}' has {} of its {} requests left, not the {} asked for",
+                r.project,
+                r.limit.saturating_sub(r.used),
+                r.limit,
+                req.max_tool_calls
+            )));
+        }
     }
     // Carve the calls out of the parent's own budget, atomically, before anything is created.
     let parent_cap = match state

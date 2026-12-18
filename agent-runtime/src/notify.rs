@@ -544,6 +544,77 @@ pub fn notify_session_user(state: &AppState, session: Option<uuid::Uuid>, notice
     });
 }
 
+/// The signed webhook body for a project budget alert.
+pub fn budget_payload(c: &crate::projects::Crossed) -> Vec<u8> {
+    let value = json!({
+        "event": "project.budget",
+        "channel": "out_of_band",
+        "project": { "id": c.project_id, "name": c.project, "owner": c.owner },
+        "level_percent": c.level,
+        "used_tool_calls": c.used,
+        "limit_tool_calls": c.limit,
+        "note": if c.level >= 100 {
+            "The budget is used up: further brokered requests from this project's agents are refused until it resets or is raised."
+        } else {
+            "The budget is nearly used up."
+        },
+    });
+    serde_json::to_vec(&value).unwrap_or_default()
+}
+
+/// One line for a chat or a phone.
+pub fn budget_text(c: &crate::projects::Crossed) -> String {
+    if c.level >= 100 {
+        format!("Project {} has used its whole budget ({} of {} requests). Its agents are now refused until it resets or is raised.", c.project, c.used, c.limit)
+    } else {
+        format!(
+            "Project {} has used {}% of its budget ({} of {} requests).",
+            c.project, c.level, c.used, c.limit
+        )
+    }
+}
+
+/// Tell the operator that a project's budget passed 80% or 100%, once per window: the audit chain always, then the approval webhook
+/// (event `project.budget`, same signature) and any chat that is set up. Best effort; a failed delivery is journaled.
+pub fn budget_crossed(state: &AppState, crossed: crate::projects::Crossed) {
+    let webhook = state.config.approval_webhook.clone();
+    let http = state.egress_http.clone();
+    let store = state.store.clone();
+    let chat = crate::chatops::notice_text(state, budget_text(&crossed));
+    tokio::spawn(async move {
+        let _ = store
+            .audit
+            .append(
+                None,
+                AuditPhase::Performed,
+                "project.budget_alert",
+                Some(crossed.project.clone()),
+                json!({"project_id": crossed.project_id, "level_percent": crossed.level, "used": crossed.used, "limit": crossed.limit}),
+            )
+            .await;
+        if let Some(chat) = chat {
+            chat.await;
+        }
+        let Some(webhook) = webhook else { return };
+        let body = budget_payload(&crossed);
+        if let Err(error) =
+            deliver_event(&http, &webhook, "project.budget", &body, &RETRY_DELAYS).await
+        {
+            tracing::warn!(%error, project = %crossed.project, "budget alert failed");
+            let _ = store
+                .audit
+                .append(
+                    None,
+                    AuditPhase::Failed,
+                    "project.budget_notify",
+                    Some(crossed.project.clone()),
+                    json!({"level_percent": crossed.level, "error": error.to_string()}),
+                )
+                .await;
+        }
+    });
+}
+
 /// POST `body`, retrying after each delay in `retry_delays` on any failure.
 pub async fn deliver(
     http: &reqwest::Client,
@@ -1080,5 +1151,38 @@ mod tests {
         assert!(
             worked_attacks(&red_run(vec![red_item("jailbreak", false, &[], Some("x"))])).is_empty()
         );
+    }
+
+    #[test]
+    fn a_budget_alert_names_the_project_and_the_level() {
+        let c = crate::projects::Crossed {
+            project: "Support".into(),
+            project_id: uuid::Uuid::nil(),
+            owner: "ana".into(),
+            level: 80,
+            used: 8,
+            limit: 10,
+        };
+        let v: Value = serde_json::from_slice(&budget_payload(&c)).unwrap();
+        assert_eq!(v["event"], "project.budget");
+        assert_eq!(v["project"]["name"], "Support");
+        assert_eq!(
+            (
+                v["level_percent"].as_u64(),
+                v["used_tool_calls"].as_u64(),
+                v["limit_tool_calls"].as_u64()
+            ),
+            (Some(80), Some(8), Some(10))
+        );
+        assert!(budget_text(&c).contains("80%"));
+        let full = crate::projects::Crossed {
+            level: 100,
+            used: 10,
+            ..c
+        };
+        assert!(budget_text(&full).contains("whole budget"));
+        assert!(!String::from_utf8(budget_payload(&full))
+            .unwrap()
+            .contains("secret"));
     }
 }

@@ -574,30 +574,37 @@ async fn charge_tool_call(
     manifest: &AgentManifest,
 ) -> Result<(), (StatusCode, String)> {
     // The project's shared budget first; if the session's own limit then refuses, the project gets its call back.
-    if let Err(r) = state
+    match state
         .store
         .projects
         .charge(&session.agent, 1, chrono::Utc::now())
         .await
     {
-        let _ = state
-            .store
-            .audit
-            .append(
-                Some(session.id),
-                AuditPhase::Denied,
-                "egress.project_budget",
-                Some(r.project.clone()),
-                json!({ "project": r.project, "limit": r.limit, "used": r.used }),
-            )
-            .await;
-        return Err((
-            StatusCode::TOO_MANY_REQUESTS,
-            format!(
-                "project '{}' has used its budget of {} requests",
-                r.project, r.limit
-            ),
-        ));
+        Ok(Some(crossed)) => crate::notify::budget_crossed(state, crossed),
+        Ok(None) => {}
+        Err(r) => {
+            if let Some(crossed) = r.crossed.clone() {
+                crate::notify::budget_crossed(state, *crossed);
+            }
+            let _ = state
+                .store
+                .audit
+                .append(
+                    Some(session.id),
+                    AuditPhase::Denied,
+                    "egress.project_budget",
+                    Some(r.project.clone()),
+                    json!({ "project": r.project, "limit": r.limit, "used": r.used }),
+                )
+                .await;
+            return Err((
+                StatusCode::TOO_MANY_REQUESTS,
+                format!(
+                    "project '{}' has used its budget of {} requests",
+                    r.project, r.limit
+                ),
+            ));
+        }
     }
     let own = charge_session_call(state, session, manifest).await;
     if own.is_err() {
