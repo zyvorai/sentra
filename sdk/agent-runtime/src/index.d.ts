@@ -48,11 +48,14 @@ export type AgentDefinition<TInput = unknown, TResult = unknown> =
 
 export declare function defineAgent<TInput = unknown, TResult = unknown>(definition: AgentDefinition<TInput, TResult>): AgentDefinition<TInput, TResult>;
 
-export interface FabricOptions {
+export interface SentraOptions {
   baseUrl?: string;
   token?: string;
   fetch?: typeof globalThis.fetch;
 }
+
+/** @deprecated Use `SentraOptions`. */
+export type FabricOptions = SentraOptions;
 
 export interface CreateSessionRequest<TInput = unknown> {
   agent: string;
@@ -263,8 +266,8 @@ export declare function evaluateRun(run: EvalRun, options?: {
   maxRegressions?: number;
 }): EvalReview;
 
-export declare class Fabric {
-  constructor(options?: FabricOptions);
+export declare class Sentra {
+  constructor(options?: SentraOptions);
   agent(name: string): { run(input?: unknown, options?: { ttl_seconds?: number; request_id?: string; user_id?: string; start_policy?: "prefer-warm" | "require-warm" | "cold-only" }): Promise<Session> };
   sessions: {
     create(request: CreateSessionRequest): Promise<Session>;
@@ -345,6 +348,11 @@ export declare class Fabric {
     revokeUserTokens(userId: string): Promise<{ user_id: string; not_before: string }>;
   };
 }
+
+/** @deprecated Use `Sentra`. */
+export declare const Fabric: typeof Sentra;
+/** @deprecated Use `Sentra`. */
+export type Fabric = Sentra;
 
 export * from "./routing.js";
 

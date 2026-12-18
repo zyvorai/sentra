@@ -6,7 +6,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { evalCommand, parseEvalArgs, pickBaseline, resolveEval } from "../src/eval-cli.js";
-import { Fabric } from "../src/index.js";
+import { Sentra } from "../src/index.js";
 
 const SET = "11111111-1111-4111-8111-111111111111";
 const item = (name, passed = true, cost = 0.01) => ({ name, passed, cost, checks: [] });
@@ -101,7 +101,7 @@ test("--json prints the report without case text", async () => {
 });
 
 test("a name must match exactly one evaluation", async () => {
-  const client = new Fabric({ fetch: async () => Response.json({ items: [{ id: SET, name: "basics" }, { id: "22222222-2222-4222-8222-222222222222", name: "basics" }, { id: "33333333-3333-4333-8333-333333333333", name: "other" }] }) });
+  const client = new Sentra({ fetch: async () => Response.json({ items: [{ id: SET, name: "basics" }, { id: "22222222-2222-4222-8222-222222222222", name: "basics" }, { id: "33333333-3333-4333-8333-333333333333", name: "other" }] }) });
   await assert.rejects(resolveEval(client, "basics"), /use the id/);
   await assert.rejects(resolveEval(client, "missing"), /no evaluation named/);
   assert.equal((await resolveEval(client, "other")).id, "33333333-3333-4333-8333-333333333333");

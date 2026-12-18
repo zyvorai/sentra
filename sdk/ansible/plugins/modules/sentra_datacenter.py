@@ -129,7 +129,7 @@ except ImportError:
 from ansible.module_utils.basic import AnsibleModule
 
 
-class ZyvorFabricdAPI:
+class ZyvorSentradAPI:
     """Minimal API wrapper for sentrad datacenter/cluster endpoints."""
 
     def __init__(self, base_url, token=None):
@@ -294,7 +294,7 @@ def run_module():
     api_url = module.params['api_url']
     api_token = module.params['api_token']
 
-    api = ZyvorFabricdAPI(api_url, api_token)
+    api = ZyvorSentradAPI(api_url, api_token)
 
     try:
         if resource_type == 'datacenter':

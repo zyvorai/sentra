@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
-import type { CreateSessionRequest, Fabric } from "./index.js";
+import type { CreateSessionRequest, Sentra } from "./index.js";
 
 export interface WorkflowStep extends Omit<CreateSessionRequest, "request_id"> {
   id: string;
@@ -34,7 +34,7 @@ export interface WorkflowReadiness {
   }>;
   blocked: Array<{ step: string; causes: string[] }>;
 }
-export declare function preflightWorkflow(client: Fabric, source: Workflow, options?: {
+export declare function preflightWorkflow(client: Sentra, source: Workflow, options?: {
   signal?: AbortSignal;
 }): Promise<WorkflowReadiness>;
 
@@ -67,7 +67,7 @@ export interface WorkflowRetryReport {
     causes: string[];
   }>;
 }
-export declare function retryWorkflow(client: Fabric, source: Workflow, options: {
+export declare function retryWorkflow(client: Sentra, source: Workflow, options: {
   checkpoint: string;
   /** Omit to preview without creating a checkpoint. */
   destination?: string;
@@ -86,14 +86,14 @@ export interface WorkflowReconciliation {
     sessionId?: string;
   }>;
 }
-export declare function reconcileWorkflow(client: Fabric, plan: Workflow, options: {
+export declare function reconcileWorkflow(client: Sentra, plan: Workflow, options: {
   checkpoint: string;
   policy?: WorkflowAnalysisOptions;
   signal?: AbortSignal;
   /** Save verified session IDs together. Defaults to read-only. */
   apply?: boolean;
 }): Promise<WorkflowReconciliation>;
-export declare function runWorkflow(client: Fabric, plan: Workflow, options: {
+export declare function runWorkflow(client: Sentra, plan: Workflow, options: {
   checkpoint: string;
   policy?: WorkflowAnalysisOptions;
   resume?: boolean;
@@ -105,12 +105,12 @@ export declare function briefStatus(checkpoint: string): {
   sessions: Array<{ agent: string; status: "starting" | "running" | "completed"; sessionId?: string; history: import("./team.js").BriefAttempt[] }>;
 };
 export declare function runCheckpointedBrief(
-  client: Fabric, options: import("./team.js").BriefOptions,
+  client: Sentra, options: import("./team.js").BriefOptions,
   recovery: { checkpoint: string; resume?: boolean; signal?: AbortSignal; retryWorkers?: string[] },
 ): Promise<import("./team.js").BriefResult>;
 
 export declare function inspectBriefWorkers(
-  client: Fabric, options: Omit<import("./team.js").BriefOptions, "approve">,
+  client: Sentra, options: Omit<import("./team.js").BriefOptions, "approve">,
   recovery: { checkpoint: string; signal?: AbortSignal },
 ): Promise<import("./team.js").BriefWorkerInspection[]>;
 
@@ -149,7 +149,7 @@ export interface BriefUsageReport {
   budget?: { limit: number; state: "reached" | "unknown" | "below"; remaining: number | null };
 }
 export declare function briefUsage(
-  client: Fabric, options: Omit<import("./team.js").BriefOptions, "approve">,
+  client: Sentra, options: Omit<import("./team.js").BriefOptions, "approve">,
   settings: {
     checkpoint: string;
     priceFile?: { currency?: string; prices?: Record<string, { input_per_mtok: number; output_per_mtok: number }> };
@@ -218,7 +218,7 @@ export declare class MissionReadinessError extends Error {
   constructor(report: MissionReadiness);
   readonly report: MissionReadiness;
 }
-export declare function preflightMission(client: Fabric, source: Mission, options?: { signal?: AbortSignal }): Promise<MissionReadiness>;
+export declare function preflightMission(client: Sentra, source: Mission, options?: { signal?: AbortSignal }): Promise<MissionReadiness>;
 export type Mission = {
   readiness?: {
     verifiedStart?: boolean;
@@ -302,7 +302,7 @@ export interface MissionAnalysis {
 }
 export declare function analyzeMission(config: Mission, candidate?: MissionTask[]): MissionAnalysis;
 export declare function previewMission(config: Mission, candidate?: MissionTask[]): MissionPlan;
-export declare function runMission(client: Fabric, config: Mission, options: {
+export declare function runMission(client: Sentra, config: Mission, options: {
   checkpoint: string;
   resume?: boolean;
   approveHandoff?: (request: MissionHandoffRequest) => boolean | Promise<boolean>;
@@ -377,7 +377,7 @@ export interface MissionUsageReport extends Pick<BriefUsageReport,
     issues: Array<BriefUsageReport["sessions"][number]["issues"][number] | "legacy_input_unverified">;
   }>;
 }
-export declare function missionUsage(client: Fabric, config: Mission, settings: {
+export declare function missionUsage(client: Sentra, config: Mission, settings: {
   checkpoint: string;
   priceFile?: { currency?: string; prices?: Record<string, { input_per_mtok: number; output_per_mtok: number }> };
   budget?: number;
@@ -401,7 +401,7 @@ export interface MissionFundingProposal extends Omit<MissionFundingRecord, "appr
   shortfallMicros: number;
 }
 export declare function reviewMissionFunding(
-  client: Fabric, current: Mission, proposed: Mission, options: {
+  client: Sentra, current: Mission, proposed: Mission, options: {
     checkpoint: string;
     signal?: AbortSignal;
     /** Omit for a read-only preview. Only literal true commits the increase. */
@@ -574,7 +574,7 @@ export interface WorkflowUsageReport {
     issues: BriefUsageReport["sessions"][number]["issues"];
   }>;
 }
-export declare function workflowUsage(client: Fabric, plan: Workflow, options: {
+export declare function workflowUsage(client: Sentra, plan: Workflow, options: {
   checkpoints: string[];
   policy?: WorkflowAnalysisOptions;
   priceFile?: { currency?: string; prices?: Record<string, { input_per_mtok: number; output_per_mtok: number }> };
@@ -605,7 +605,7 @@ export interface WorkflowRetryFunding extends WorkflowRetryReport {
   agents: Array<{ agent: string; sessions: number; reservedMicros: number }>;
   reasons: Array<"agent_limit" | "review_changed" | "no_work" | "unsettled" | "incomplete_audit" | "cost_overflow" | "insufficient_reserve">;
 }
-export declare function fundWorkflowRetry(client: Fabric, plan: Workflow, options: {
+export declare function fundWorkflowRetry(client: Sentra, plan: Workflow, options: {
   checkpoint: string;
   history?: string[];
   expectedReviewHash?: string;
@@ -648,7 +648,7 @@ export interface WorkflowSettlement {
       "queued" | "pending_replay" | "incomplete_audit" | "cost_overflow">;
   }>;
 }
-export declare function settleWorkflowRetry(client: Fabric, plan: Workflow, options: {
+export declare function settleWorkflowRetry(client: Sentra, plan: Workflow, options: {
   checkpoint: string;
   policy?: WorkflowAnalysisOptions;
   priceFile: { currency: string; prices: Record<string, { input_per_mtok: number; output_per_mtok: number }> };

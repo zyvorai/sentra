@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Fabric } from "@zyvor/sentra-agent";
+import { Sentra } from "@zyvor/sentra-agent";
 import { briefUsage, runCheckpointedBrief } from "@zyvor/sentra-agent/workflow";
 
 const config = {
@@ -182,10 +182,10 @@ test("invalid prices, abort and invalid budgets stop before any audit reads", as
   assert.deepEqual(reads, []);
 });
 
-test("Fabric transport uses scoped session GETs and recent audit only", async t => {
+test("Sentra transport uses scoped session GETs and recent audit only", async t => {
   const { checkpoint, sessions, client } = await fixture(t);
   let calls = 0;
-  const api = new Fabric({ baseUrl: client.baseUrl, token: "mock", fetch: async (url, init) => {
+  const api = new Sentra({ baseUrl: client.baseUrl, token: "mock", fetch: async (url, init) => {
     calls++;
     assert.equal(init.method, "GET");
     assert.equal(init.headers.authorization, "Bearer mock");

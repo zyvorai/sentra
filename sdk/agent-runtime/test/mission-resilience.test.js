@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { Fabric } from "@zyvor/sentra-agent";
+import { Sentra } from "@zyvor/sentra-agent";
 import { join } from "node:path";
 import {
   analyzeMission, previewMission, missionSnapshot, renderMissionDashboard, runMission,
@@ -153,11 +153,11 @@ test("operator cancellation during confirmation prevents another dispatch", asyn
   assert.equal(calls.length, 1);
 });
 
-test("Fabric confirms an SSE failure before replacing a session and reviewing the new answer", async t => {
+test("Sentra confirms an SSE failure before replacing a session and reviewing the new answer", async t => {
   const { checkpoint } = fixture(t);
   const calls = [];
   let current, starts = 0;
-  const api = new Fabric({ fetch: async (url, init) => {
+  const api = new Sentra({ fetch: async (url, init) => {
     if (init.method === "POST") {
       current = { ...JSON.parse(init.body), id: randomUUID(), status: "running" };
       calls.push(current.agent);

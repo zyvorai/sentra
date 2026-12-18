@@ -339,7 +339,7 @@ test("funding CLI preview uses only scoped GETs and apply requires a terminal", 
   writeFileSync(higher, JSON.stringify({ ...config, spend: { ...spend, limitMicros: 16000 } }));
   const cli = fileURLToPath(new URL("../examples/mission-funding.mjs", import.meta.url));
   const invoke = command => promisify(execFile)(process.execPath, [cli, command, current, higher, checkpoint],
-    { env: { ...process.env, FABRIC_AGENT_URL: client.baseUrl, FABRIC_AGENT_TOKEN: "mock" } });
+    { env: { ...process.env, SENTRA_AGENT_URL: client.baseUrl, SENTRA_AGENT_TOKEN: "mock" } });
   const { stdout } = await invoke("preview");
   assert.equal(JSON.parse(stdout).minimumMicros, 11000);
   await assert.rejects(invoke("apply"), /Interactive approval required/);

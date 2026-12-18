@@ -2,4 +2,7 @@
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 """sentractl - Python SDK for sentrad"""
 __version__ = "0.1.0"
-from .client import ZyvorFabricClient
+from .client import ZyvorSentraClient
+
+# Deprecated alias: the old name keeps working.
+ZyvorFabricClient = ZyvorSentraClient

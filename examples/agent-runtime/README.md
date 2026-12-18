@@ -1,6 +1,6 @@
 # Agent Runtime example
 
-`agent.ts` shows a model-provider request using `ctx.fetch(..., { credential: "anthropic" })`. The Anthropic key is injected by the host-side Fabric egress broker and never exists in the sandbox.
+`agent.ts` shows a model-provider request using `ctx.fetch(..., { credential: "anthropic" })`. The Anthropic key is injected by the host-side Sentra egress broker and never exists in the sandbox.
 
 `client.ts` starts a durable session and consumes the resumable event stream.
 
@@ -28,7 +28,7 @@ npm install
   --template node22-agent
 ```
 
-To deploy either example from the web console instead of the CLI, build a bundle first with `fabric-agent build` and upload it via **Agents → Deploy agent** — see [Tutorial 13](../../docs/tutorials/13-deploy-agent-from-console.md).
+To deploy either example from the web console instead of the CLI, build a bundle first with `sentra-agent build` and upload it via **Agents → Deploy agent** — see [Tutorial 13](../../docs/tutorials/13-deploy-agent-from-console.md).
 
 ## Warm-pool example
 

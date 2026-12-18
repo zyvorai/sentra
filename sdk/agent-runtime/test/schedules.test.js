@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Fabric, previewCron, reviewSchedules } from "../src/index.js";
+import { Sentra, previewCron, reviewSchedules } from "../src/index.js";
 
 const after = "2026-01-01T00:00:00Z";
 const id = "11111111-2222-3333-4444-555555555555";
@@ -36,7 +36,7 @@ test("the search horizon resets at each match", () => {
 
 test("management sends one authenticated request per operation", async () => {
   const calls = [];
-  const client = new Fabric({ token: "test", fetch: async (url, init) => {
+  const client = new Sentra({ token: "test", fetch: async (url, init) => {
     assert.equal(init.headers.authorization, "Bearer test");
     calls.push([init.method, new URL(url).pathname, init.body && JSON.parse(init.body)]);
     if (init.method === "DELETE") return new Response(null, { status: 204 });
@@ -53,7 +53,7 @@ test("management sends one authenticated request per operation", async () => {
 
 test("bad cron, limits, options and paths never reach the runtime", async () => {
   let sends = 0;
-  const client = new Fabric({ fetch: async () => { sends++; } });
+  const client = new Sentra({ fetch: async () => { sends++; } });
   for (const cron of ["@hourly", "0 0 31 2 *", "*/0 * * * *", "0 0 * * 8", "9-2 * * * *",
     "0 0 0 * *", "*/4294967296 * * * *", "1,".repeat(33) + "1 * * * *"]) {
     await assert.rejects(client.schedules.create({ ...definition, cron }));

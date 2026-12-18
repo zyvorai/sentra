@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline/promises";
-import { Fabric } from "@zyvor/sentra-agent";
+import { Sentra } from "@zyvor/sentra-agent";
 import { MissionReadinessError, preflightMission, MissionBudgetError, analyzeMission, previewMission, runMission, workflowStatus } from "@zyvor/sentra-agent/workflow";
 
 const [command, file, checkpoint, ...extra] = process.argv.slice(2);
@@ -14,7 +14,7 @@ async function main() {
   const config = JSON.parse(await readFile(file, "utf8"));
   if (command === "analyze" && !checkpoint) return console.log(display(analyzeMission(config)));
   if (command === "preview" && !checkpoint) return console.log(display(previewMission(config)));
-  const api = new Fabric({ baseUrl: process.env.FABRIC_AGENT_URL, token: process.env.FABRIC_AGENT_TOKEN });
+  const api = new Sentra({ baseUrl: process.env.SENTRA_AGENT_URL, token: process.env.SENTRA_AGENT_TOKEN });
   if (command === "preflight" && !checkpoint) {
     const report = await preflightMission(api, config);
     console.log(display(report));

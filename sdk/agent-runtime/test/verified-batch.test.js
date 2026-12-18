@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Fabric, reviewBatch } from "../src/index.js";
+import { Sentra, reviewBatch } from "../src/index.js";
 
 const digest = "a".repeat(64);
 const task = (request_id, agent = "reader", expected_digest_sha256 = digest) =>
@@ -11,7 +11,7 @@ const record = ({ expected_digest_sha256, ...row }) =>
 
 test("validate coverage and one full digest per agent before inventory", async () => {
   let calls = 0;
-  const { sessions } = new Fabric({ fetch: async () => { calls++; } });
+  const { sessions } = new Sentra({ fetch: async () => { calls++; } });
   const plain = { agent: "reader", request_id: "plain" };
   await assert.rejects(sessions.planBatch([plain], { requireVerified: true }), /expected_digest/);
   for (const row of [plain, task("b", "reader", digest.slice(0, 63) + "b"),
@@ -24,7 +24,7 @@ test("validate coverage and one full digest per agent before inventory", async (
 test("resume matching inventory and send only verified envelopes for missing agents", async () => {
   const rows = [task("first"), task("next"), task("last", "writer", "b".repeat(64))];
   const writes = [];
-  const { sessions } = new Fabric({ fetch: async (url, init) => {
+  const { sessions } = new Sentra({ fetch: async (url, init) => {
     if (init.method === "GET") return Response.json({ items: [record(rows[0])] });
     const body = JSON.parse(init.body);
     writes.push([new URL(url).pathname, init.redirect, body]);
@@ -38,7 +38,7 @@ test("resume matching inventory and send only verified envelopes for missing age
 });
 
 test("stale inventory blocks writes even when continuing on errors", async () => {
-  const { sessions } = new Fabric({ fetch: async () =>
+  const { sessions } = new Sentra({ fetch: async () =>
     Response.json({ items: [{ ...record(task("a")), agent_version: "old" }] }) });
   const result = await sessions.submitBatch([task("a"), task("b")], { stopOnError: false });
   assert.deepEqual(result.map(r => r.state), ["conflict", "skipped"]);
@@ -47,7 +47,7 @@ test("stale inventory blocks writes even when continuing on errors", async () =>
 test("review isolates drift, unsupported hosts, throttling and uncertain receipts", async () => {
   const codes = [412, 404, 405, 429, 200];
   let writes = 0;
-  const { sessions } = new Fabric({ fetch: async (url, init) => {
+  const { sessions } = new Sentra({ fetch: async (url, init) => {
     if (init.method === "GET") return Response.json({ items: [] });
     return Response.json({ agent: "reader", agent_version: "wrong" }, { status: codes[writes++] });
   } });

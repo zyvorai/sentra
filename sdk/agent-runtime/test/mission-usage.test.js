@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { Fabric } from "@zyvor/sentra-agent";
+import { Sentra } from "@zyvor/sentra-agent";
 import { missionUsage, runMission } from "@zyvor/sentra-agent/workflow";
 
 const priceFile = JSON.parse(readFileSync(new URL("../examples/mission-prices.json", import.meta.url)));
@@ -132,10 +132,10 @@ test("rejects untrusted audit rows, cancellation and invalid price cards", async
   await assert.rejects(report(), /ambiguous/);
 });
 
-test("Fabric restricts requests to session and audit reads", async t => {
+test("Sentra restricts requests to session and audit reads", async t => {
   const { client, checkpoint, sessions } = await fixture(t);
   let count = 0;
-  const api = new Fabric({ baseUrl: client.baseUrl, fetch: async (url, init) => {
+  const api = new Sentra({ baseUrl: client.baseUrl, fetch: async (url, init) => {
     count++;
     assert.equal(init.method, "GET");
     const { pathname, searchParams } = new URL(url);
@@ -169,7 +169,7 @@ test("CLI reports an empty checkpoint as partial, rejects invalid budgets and si
   const cli = fileURLToPath(new URL("../examples/mission-usage.mjs", import.meta.url));
   const prices = fileURLToPath(new URL("../examples/mission-prices.json", import.meta.url));
   const run = budget => spawnSync(process.execPath, [cli, path, checkpoint, prices, budget],
-    { encoding: "utf8", env: { ...process.env, FABRIC_AGENT_URL: client.baseUrl } });
+    { encoding: "utf8", env: { ...process.env, SENTRA_AGENT_URL: client.baseUrl } });
   const partial = run("1");
   assert.equal(partial.status, 4, partial.stderr);
   assert.equal(JSON.parse(partial.stdout).budget.state, "unknown");

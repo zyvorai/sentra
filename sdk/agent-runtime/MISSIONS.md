@@ -28,7 +28,7 @@ for role in planner worker reviewer; do
 done
 ```
 
-Set FABRIC_AGENT_URL and FABRIC_AGENT_TOKEN for the deployed runtime. Choose
+Set SENTRA_AGENT_URL and SENTRA_AGENT_TOKEN for the deployed runtime. Choose
 a separate private checkpoint path per mission. To use model planning, run
 the following example in an interactive terminal.
 
@@ -454,7 +454,7 @@ separate runtime permissions for tools, shared storage and external access.
 
 ## Check deployments before starting a mission
 
-After deploying the packs, set FABRIC_AGENT_URL and FABRIC_AGENT_TOKEN
+After deploying the packs, set SENTRA_AGENT_URL and SENTRA_AGENT_TOKEN
 for an operator with access to the agent records. Run either command
 from sdk/agent-runtime to inspect deployments without starting sessions.
 

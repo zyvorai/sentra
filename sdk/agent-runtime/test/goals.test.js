@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { Fabric, goalProgress } from "../src/index.js";
+import { Sentra, goalProgress } from "../src/index.js";
 
 const id = randomUUID(), sid = randomUUID();
 const path = "/v1/goals/" + id;
@@ -13,7 +13,7 @@ const waiting = { ...goal, planning_session_id: sid, proposed_plan: { ...proposa
 
 function fixture(...responses) {
   const calls = [];
-  const client = new Fabric({ token: "mock", fetch: async (url, init) => {
+  const client = new Sentra({ token: "mock", fetch: async (url, init) => {
     assert.equal(init.headers.authorization, "Bearer mock");
     calls.push([init.method, url.slice(client.baseUrl.length), init.body && JSON.parse(init.body)]);
     return Response.json(responses.shift() ?? goal);

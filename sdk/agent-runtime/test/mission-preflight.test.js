@@ -199,7 +199,7 @@ test("CLI preflight reads only agent metadata and returns code four for blocked 
   writeFileSync(checkpoint, JSON.stringify(config));
   const cli = fileURLToPath(new URL("../examples/mission.mjs", import.meta.url));
   const invoke = () => promisify(execFile)(process.execPath, [cli, "preflight", checkpoint], {
-    env: { ...process.env, FABRIC_AGENT_URL: "http://127.0.0.1:" + server.address().port, FABRIC_AGENT_TOKEN: "mock" },
+    env: { ...process.env, SENTRA_AGENT_URL: "http://127.0.0.1:" + server.address().port, SENTRA_AGENT_TOKEN: "mock" },
   });
   assert.equal(JSON.parse((await invoke()).stdout).ready, true);
   missing = true;

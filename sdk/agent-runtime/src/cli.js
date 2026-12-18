@@ -9,30 +9,30 @@ import { buildBundle } from "./bundle.js";
 import { runPackCommand } from "./pack-cli.js";
 
 function usage(exitCode = 0) {
-  console.log(`fabric-agent deploy <agent.ts> --name <name> --template <fluxvm-template> [options]
-fabric-agent github prepare <config.json> <new-directory>
-fabric-agent github resume|review <directory>
-fabric-agent github publish <directory> --approve <digest>
-fabric-agent eval run <eval id|name> [--min-pass-rate 0.9] [--max-cost usd] [--baseline latest]   gate a release on a saved evaluation
-fabric-agent route explain <policy.json> <request.json>
-fabric-agent route simulate <policy.json> <trace.json>
-fabric-agent workflow validate <plan.json>
-fabric-agent workflow diff <baseline.json> <candidate.json> [options.json]
-fabric-agent workflow analyze <plan.json> [policy.json]
-fabric-agent workflow preflight <plan.json>
-fabric-agent workflow run|resume <plan.json> <checkpoint.json> [--policy <policy.json>]
-fabric-agent workflow reconcile <plan.json> <checkpoint.json> [--policy <policy.json>] [--apply]
-fabric-agent workflow retry <plan.json> <checkpoint.json> [--step ID] [--out FILE] [--policy FILE]
-fabric-agent workflow settle <plan.json> <settings.json> <funded-checkpoint.json>
-fabric-agent workflow fund-retry <plan.json> <settings.json> <source.json> [history.json ...] [--expect HASH] [--out FILE]
-fabric-agent workflow usage <plan.json> <settings.json> <checkpoint.json>...
-fabric-agent workflow history <checkpoint.json>... [--limits <limits.json>]
-fabric-agent workflow status <checkpoint.json>
-fabric-agent init <agent.ts> [echo|interactive|model]
-fabric-agent build <agent.ts> [--out <file>]
-fabric-agent pack deploy <dir> [--run] [--test] [--dry-run]   deploy a pack.json use case or agent
-fabric-agent pack bundle <dir> [--out <file>]                 write a signed <name>.merionpack.json for the console
-fabric-agent pack keys                                        print the signer public key for MERION_POLICY_SEED
+  console.log(`sentra-agent deploy <agent.ts> --name <name> --template <fluxvm-template> [options]
+sentra-agent github prepare <config.json> <new-directory>
+sentra-agent github resume|review <directory>
+sentra-agent github publish <directory> --approve <digest>
+sentra-agent eval run <eval id|name> [--min-pass-rate 0.9] [--max-cost usd] [--baseline latest]   gate a release on a saved evaluation
+sentra-agent route explain <policy.json> <request.json>
+sentra-agent route simulate <policy.json> <trace.json>
+sentra-agent workflow validate <plan.json>
+sentra-agent workflow diff <baseline.json> <candidate.json> [options.json]
+sentra-agent workflow analyze <plan.json> [policy.json]
+sentra-agent workflow preflight <plan.json>
+sentra-agent workflow run|resume <plan.json> <checkpoint.json> [--policy <policy.json>]
+sentra-agent workflow reconcile <plan.json> <checkpoint.json> [--policy <policy.json>] [--apply]
+sentra-agent workflow retry <plan.json> <checkpoint.json> [--step ID] [--out FILE] [--policy FILE]
+sentra-agent workflow settle <plan.json> <settings.json> <funded-checkpoint.json>
+sentra-agent workflow fund-retry <plan.json> <settings.json> <source.json> [history.json ...] [--expect HASH] [--out FILE]
+sentra-agent workflow usage <plan.json> <settings.json> <checkpoint.json>...
+sentra-agent workflow history <checkpoint.json>... [--limits <limits.json>]
+sentra-agent workflow status <checkpoint.json>
+sentra-agent init <agent.ts> [echo|interactive|model]
+sentra-agent build <agent.ts> [--out <file>]
+sentra-agent pack deploy <dir> [--run] [--test] [--dry-run]   deploy a pack.json use case or agent
+sentra-agent pack bundle <dir> [--out <file>]                 write a signed <name>.merionpack.json for the console
+sentra-agent pack keys                                        print the signer public key for MERION_POLICY_SEED
 
 Options (deploy):
   --allow-host <host>       repeatable egress allow host
@@ -66,15 +66,19 @@ Options (deploy):
   --rule <spec>             repeatable egress rule host[:METHODS[:PATHS[:MAXBYTES]]]
   --skill <name[@version]>  repeatable skill to mount
   --skill-scope <scope>     which scoped skills this agent may mount
-  --url <url>               Fabric Agent Runtime URL
-  --token <token>           Fabric Agent Runtime bearer token
+  --url <url>               Sentra Agent Runtime URL
+  --token <token>           Sentra Agent Runtime bearer token
+
+Environment: SENTRA_AGENT_URL, SENTRA_AGENT_TOKEN (the older FABRIC_AGENT_URL and
+FABRIC_AGENT_TOKEN still work).
+The old command name "fabric-agent" is a deprecated alias of "sentra-agent".
 
 Options (build):
   --out <file>              output path for the bundled .mjs file (default: <entry>.bundle.mjs)
 
 "build" runs the same esbuild bundling step as "deploy" but writes the
 bundle to disk instead of deploying it, so it can be uploaded through the
-Fabric web console's Deploy agent dialog without running agent-runtime
+Sentra web console's Deploy agent dialog without running agent-runtime
 locally.`);
   process.exit(exitCode);
 }
@@ -111,7 +115,7 @@ if (command === "init") {
   return result.text;`,
   };
   if (!file || !/\.(ts|js|mjs)$/.test(file) || args.length > 3 || !Object.hasOwn(starters, template)) {
-    console.error("Usage: fabric-agent init <agent.ts|agent.js|agent.mjs> [echo|interactive|model]");
+    console.error("Usage: sentra-agent init <agent.ts|agent.js|agent.mjs> [echo|interactive|model]");
     process.exit(1);
   }
   const source = `import { defineAgent } from "@zyvor/sentra-agent";
@@ -152,8 +156,8 @@ if (command === "deploy") {
     process.exit(1);
   }
   const bundle = runtime === "node" ? (await buildBundle(entry)).bundle : await readFile(entry);
-  const baseUrl = (flags.url || process.env.FABRIC_AGENT_URL || "http://127.0.0.1:9096").replace(/\/$/, "");
-  const token = flags.token || process.env.FABRIC_AGENT_TOKEN;
+  const baseUrl = (flags.url || (process.env.SENTRA_AGENT_URL || process.env.FABRIC_AGENT_URL) || "http://127.0.0.1:9096").replace(/\/$/, "");
+  const token = flags.token || (process.env.SENTRA_AGENT_TOKEN || process.env.FABRIC_AGENT_TOKEN);
   const response = await fetch(`${baseUrl}/v1/agents`, {
     method: "POST",
     headers: {

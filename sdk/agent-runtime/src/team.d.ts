@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
-import type { CreateSessionRequest, Fabric } from "./index.js";
+import type { CreateSessionRequest, Sentra } from "./index.js";
 
 export interface TeamStep extends CreateSessionRequest {
   id: string;
@@ -13,7 +13,7 @@ export type TeamResult =
   | { id: string; status: "skipped"; blockedBy: string[] };
 
 export declare function runTeam(
-  client: Fabric,
+  client: Sentra,
   steps: TeamStep[],
   options?: { concurrency?: number },
 ): Promise<TeamResult[]>;
@@ -72,4 +72,4 @@ export declare class BriefError extends Error {
   constructor(sessions: BriefSession[], cause: unknown);
   sessions: BriefSession[];
 }
-export declare function runBrief(client: Fabric, options: BriefOptions): Promise<BriefResult>;
+export declare function runBrief(client: Sentra, options: BriefOptions): Promise<BriefResult>;

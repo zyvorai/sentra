@@ -20,9 +20,9 @@ print(goal_progress(reviewed))
 ```
 
 ```js
-import { Fabric, goalProgress } from "@zyvor/sentra-agent";
+import { Sentra, goalProgress } from "@zyvor/sentra-agent";
 
-const goals = new Fabric().goals;
+const goals = new Sentra().goals;
 const goal = await goals.create({
   agent: "reader", title: "Summarize the weekly inbox", max_attempts: 3,
 });

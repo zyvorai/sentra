@@ -1,15 +1,15 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-import { Fabric } from "@zyvor/sentra-agent";
+import { Sentra } from "@zyvor/sentra-agent";
 
-const fabric = new Fabric({
-  baseUrl: process.env.FABRIC_AGENT_URL,
-  token: process.env.FABRIC_AGENT_TOKEN,
+const sentra = new Sentra({
+  baseUrl: process.env.SENTRA_AGENT_URL,
+  token: process.env.SENTRA_AGENT_TOKEN,
 });
 
 const targets = ["qemu", "firecracker", "cloud-hypervisor"];
-const sessions = await fabric.sessions.createMany(
+const sessions = await sentra.sessions.createMany(
   targets.map((target) => ({
     agent: "research-agent",
     input: { prompt: `Review ${target}` },

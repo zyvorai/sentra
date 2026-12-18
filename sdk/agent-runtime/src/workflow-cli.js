@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { readFile } from "node:fs/promises";
-import { Fabric } from "./index.js";
+import { Sentra } from "./index.js";
 import { compareWorkflows, settleWorkflowRetry, fundWorkflowRetry, workflowUsage, workflowHistory, retryWorkflow, WorkflowPolicyError, reconcileWorkflow, analyzeWorkflow, preflightWorkflow, runWorkflow, validateWorkflow, workflowStatus } from "./workflow.js";
 
 function retryOptions(args) {
@@ -82,9 +82,9 @@ export async function workflowCommand(args) {
   }
   const controller = new AbortController();
   const stop = () => controller.abort();
-  const client = new Fabric({
-    baseUrl: process.env.FABRIC_AGENT_URL,
-    token: process.env.FABRIC_AGENT_TOKEN,
+  const client = new Sentra({
+    baseUrl: (process.env.SENTRA_AGENT_URL || process.env.FABRIC_AGENT_URL),
+    token: (process.env.SENTRA_AGENT_TOKEN || process.env.FABRIC_AGENT_TOKEN),
     fetch: (url, init) => fetch(url, {
       ...init, signal: init.signal ?? controller.signal, redirect: "error",
     }),

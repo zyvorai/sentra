@@ -136,13 +136,13 @@ test("corrupt checkpoint references fail before contacting the runtime", async t
   assert.deepEqual(reads, []);
 });
 
-test("packaged Fabric client reconnects to the saved SSE session after a transport failure", async t => {
-  const { Fabric } = await import("@zyvor/sentra-agent");
+test("packaged Sentra client reconnects to the saved SSE session after a transport failure", async t => {
+  const { Sentra } = await import("@zyvor/sentra-agent");
   const { checkpoint } = setup(t);
   const id = randomUUID();
   const calls = [];
   let record;
-  const client = new Fabric({ token: "mock", fetch: async (url, init) => {
+  const client = new Sentra({ token: "mock", fetch: async (url, init) => {
     assert.equal(init.headers.authorization, "Bearer mock");
     calls.push([init.method || "GET", new URL(url).pathname]);
     if (init.method === "POST") {

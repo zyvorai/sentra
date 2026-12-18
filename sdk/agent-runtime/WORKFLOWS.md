@@ -11,15 +11,15 @@ Start with [team-workflow.json](examples/team-workflow.json). Set the revision
 and agent names to deployments you control. Review plans like code. A plan
 can launch agents and share their results using your runtime permissions.
 
-From the installed SDK, set FABRIC_AGENT_URL and FABRIC_AGENT_TOKEN in the
+From the installed SDK, set SENTRA_AGENT_URL and SENTRA_AGENT_TOKEN in the
 environment. The default endpoint is http://127.0.0.1:9096. Use HTTPS for a
 remote runtime. Keep the token out of plan files. From a checkout, substitute
-`node src/cli.js` for `fabric-agent` in the commands below.
+`node src/cli.js` for `sentra-agent` in the commands below.
 
 ```sh
-fabric-agent workflow validate examples/team-workflow.json
+sentra-agent workflow validate examples/team-workflow.json
 mkdir -m 700 review-run
-fabric-agent workflow run examples/team-workflow.json review-run/state.json
+sentra-agent workflow run examples/team-workflow.json review-run/state.json
 ```
 
 Validation is offline. It prints dependency layers and limits and checks the
@@ -31,7 +31,7 @@ all three steps to succeed, but receives only the two reviews.
 From another terminal, inspect progress without printing result data.
 
 ```sh
-fabric-agent workflow status review-run/state.json
+sentra-agent workflow status review-run/state.json
 ```
 
 The status view is the last local observation. Session IDs let you inspect
@@ -41,7 +41,7 @@ outcome to block downstream work.
 
 ## Check deployments and pin a run
 
-Run `fabric-agent workflow preflight plan.json` before launching an expensive graph.
+Run `sentra-agent workflow preflight plan.json` before launching an expensive graph.
 It reads each distinct deployment once, with up to four concurrent reads. It creates
 no sessions or checkpoints. Exit code 0 means these checks passed, 2 means a
 deployment or step needs attention, and 1 indicates a command or plan error.
@@ -114,7 +114,7 @@ Cancel remote sessions separately if needed. Reconnect with the same plan,
 endpoint, principal and checkpoint.
 
 ```sh
-fabric-agent workflow resume examples/team-workflow.json review-run/state.json
+sentra-agent workflow resume examples/team-workflow.json review-run/state.json
 ```
 
 | Last saved state | What resume does |
@@ -154,7 +154,7 @@ The SDK exposes completed values, while workflowStatus omits them.
 
 ## Estimate runtime and review result sharing offline
 
-Run `fabric-agent workflow analyze plan.json` to inspect a fresh run without
+Run `sentra-agent workflow analyze plan.json` to inspect a fresh run without
 credentials, network access or a checkpoint. Add a JSON policy file as the
 last argument to check a proposed change in CI. For a plan where step
 `read` runs on `reader` and step `summarize` collects its result on `writer`,
@@ -171,7 +171,7 @@ a policy could look like this.
 ```
 
 ```sh
-fabric-agent workflow analyze plan.json policy.json > analysis.json
+sentra-agent workflow analyze plan.json policy.json > analysis.json
 ```
 
 The command returns 0 on success, 2 for policy violations and 1 for invalid
@@ -205,8 +205,8 @@ Use the same policy at launch to check the exact plan that will execute.
 Pass the policy explicitly on both commands. Keep it in a trusted location.
 
 ```sh
-fabric-agent workflow run plan.json state.json --policy policy.json
-fabric-agent workflow resume plan.json state.json --policy policy.json
+sentra-agent workflow run plan.json state.json --policy policy.json
+sentra-agent workflow resume plan.json state.json --policy policy.json
 ```
 
 The SDK accepts `runWorkflow(client, plan, { checkpoint, policy })`. Add
@@ -249,9 +249,9 @@ and use the original plan, endpoint, credentials and policy. Omit the policy
 flag for an unguarded run.
 
 ```sh
-fabric-agent workflow reconcile plan.json state.json --policy policy.json
-fabric-agent workflow reconcile plan.json state.json --policy policy.json --apply
-fabric-agent workflow resume plan.json state.json --policy policy.json
+sentra-agent workflow reconcile plan.json state.json --policy policy.json
+sentra-agent workflow reconcile plan.json state.json --policy policy.json --apply
+sentra-agent workflow resume plan.json state.json --policy policy.json
 ```
 
 The first command previews matches. The second takes the runner lock, reads
@@ -295,9 +295,9 @@ passed and the final summary was skipped. Preview the affected steps,
 create a new private checkpoint, then resume it when ready.
 
 ```sh
-fabric-agent workflow retry plan.json original.json --step tests
-fabric-agent workflow retry plan.json original.json --step tests --out retry.json
-fabric-agent workflow resume plan.json retry.json
+sentra-agent workflow retry plan.json original.json --step tests
+sentra-agent workflow retry plan.json original.json --step tests --out retry.json
+sentra-agent workflow resume plan.json retry.json
 ```
 
 For guarded runs add `--policy policy.json` to all three commands. Omit
@@ -334,8 +334,8 @@ Include every intermediate parent. Order does not matter. The command reads
 local files only and accepts no runtime credentials.
 
 ```sh
-fabric-agent workflow history original.json retry-a.json retry-b.json
-fabric-agent workflow history original.json retry-a.json retry-b.json --limits limits.json
+sentra-agent workflow history original.json retry-a.json retry-b.json
+sentra-agent workflow history original.json retry-a.json retry-b.json --limits limits.json
 ```
 
 The SDK equivalent is `workflowHistory(paths, limits)` from
@@ -387,7 +387,7 @@ parents. Set the runtime credentials as for resume. The command reads session
 metadata and audit windows without starting sessions or streaming results.
 
 ```sh
-fabric-agent workflow usage plan.json settings.json original.json retry.json
+sentra-agent workflow usage plan.json settings.json original.json retry.json
 ```
 
 Example settings with illustrative rates per million tokens follow. Use your
@@ -437,8 +437,8 @@ other related branches you want counted. Include all intermediate parents.
 For a first retry, the original checkpoint alone is sufficient.
 
 ```sh
-fabric-agent workflow fund-retry plan.json funding.json original.json
-fabric-agent workflow fund-retry plan.json funding.json original.json --out next.json
+sentra-agent workflow fund-retry plan.json funding.json original.json
+sentra-agent workflow fund-retry plan.json funding.json original.json --out next.json
 ```
 
 Example funding settings follow. Use rates from your provider. For a guarded
@@ -496,11 +496,11 @@ To make sure a reviewed preview still applies, retain the `reviewHash`
 from a passing preview and supply it when preparing the checkpoint.
 
 ```sh
-fabric-agent workflow fund-retry plan.json funding.json original.json > preview.json
+sentra-agent workflow fund-retry plan.json funding.json original.json > preview.json
 # After reviewing the preview, keep that file unchanged.
-fabric-agent workflow fund-retry plan.json funding.json original.json \
+sentra-agent workflow fund-retry plan.json funding.json original.json \
   --expect "$(jq -er '.reviewHash' preview.json)" --out next.json
-fabric-agent workflow status next.json
+sentra-agent workflow status next.json
 ```
 
 The SDK equivalent is `expectedReviewHash`. Both paths repeat the audit
@@ -521,7 +521,7 @@ its checkpoint. Supply the same plan, endpoint and credentials used for
 execution. Only the funded child checkpoint is needed.
 
 ```sh
-fabric-agent workflow settle plan.json settlement.json next.json
+sentra-agent workflow settle plan.json settlement.json next.json
 ```
 
 In `settlement.json`, put the original `spend.priceFile` under the top-level
@@ -573,7 +573,7 @@ The first plan is the baseline. Supply a third file to set optional CI limits
 and duration estimates.
 
 ```sh
-fabric-agent workflow diff released.json proposed.json review.json
+sentra-agent workflow diff released.json proposed.json review.json
 ```
 
 For example, reject a new cross-agent result path, loss of deployment pins,

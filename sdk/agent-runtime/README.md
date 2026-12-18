@@ -21,7 +21,9 @@ Use [resumable workflows](WORKFLOWS.md) for priority scheduling, per-agent limit
 
 ## Start an agent locally
 
-Run `fabric-agent init demo.ts` and then `fabric-agent build demo.ts`. The default echo starter returns the input. Use `fabric-agent init chat.ts interactive` to wait up to a minute for a steering message, or `fabric-agent init ask.ts model` for a text prompt that requires a configured model_socket at runtime. The CLI accepts .ts, .js and .mjs files in existing directories, refuses overwrites and makes no deployment requests.
+The command was called `fabric-agent` before; that name still works as a deprecated alias, and the old `FABRIC_AGENT_URL`/`FABRIC_AGENT_TOKEN` variables are read when the `SENTRA_*` ones are unset. The `Fabric` class is still exported as an alias of `Sentra`.
+
+Run `sentra-agent init demo.ts` and then `sentra-agent build demo.ts`. The default echo starter returns the input. Use `sentra-agent init chat.ts interactive` to wait up to a minute for a steering message, or `sentra-agent init ask.ts model` for a text prompt that requires a configured model_socket at runtime. The CLI accepts .ts, .js and .mjs files in existing directories, refuses overwrites and makes no deployment requests.
 
 
 ```ts
@@ -47,9 +49,9 @@ restricted to its own sessions and needs the `approve` scope to decide an approv
 An agent's sandbox token cannot call these operator routes.
 
 ```ts
-import { Fabric } from "@zyvor/sentra-agent";
+import { Sentra } from "@zyvor/sentra-agent";
 
-const keep = new Fabric({ baseUrl: "https://keep.example", token: process.env.MERION_API_TOKEN });
+const keep = new Sentra({ baseUrl: "https://keep.example", token: process.env.MERION_API_TOKEN });
 const session = await keep.agent("research").run({ question: "Investigate this issue" },
   { user_id: "alice", request_id: "ticket-1042" });
 
@@ -129,7 +131,7 @@ const result = verifyEvidence(bundle); // local checksum and shape only
 ## Idempotent fan-out
 
 ```ts
-const sessions = await fabric.sessions.createMany([
+const sessions = await sentra.sessions.createMany([
   { agent: "research", input: { target: "a" }, request_id: "scan:a" },
   { agent: "research", input: { target: "b" }, request_id: "scan:b" }
 ], { concurrency: 2 });
@@ -139,32 +141,32 @@ const sessions = await fabric.sessions.createMany([
 
 ## Warm pools
 
-Deploy with `fabric-agent deploy agent.ts --name research --template node22-agent --warm-pool 4`, then inspect or force reconciliation through the SDK:
+Deploy with `sentra-agent deploy agent.ts --name research --template node22-agent --warm-pool 4`, then inspect or force reconciliation through the SDK:
 
 ```ts
-const pool = await fabric.agents.warmPool("research");
+const pool = await sentra.agents.warmPool("research");
 console.log(pool.ready, pool.desired);
-await fabric.agents.reconcileWarmPool("research");
+await sentra.agents.reconcileWarmPool("research");
 
-const session = await fabric.agent("research").run(
+const session = await sentra.agent("research").run(
   { prompt: "hello" },
   { start_policy: "prefer-warm" },
 );
 console.log(session.start_mode, session.startup_ms, session.sandbox_released);
 ```
 
-Standby VMs are single-use. Fabric never returns a sandbox to the pool after user agent code has executed in it. Use `start_policy: "require-warm"` when a caller prefers backpressure over a cold start, or `"cold-only"` to bypass the pool.
+Standby VMs are single-use. Sentra never returns a sandbox to the pool after user agent code has executed in it. Use `start_policy: "require-warm"` when a caller prefers backpressure over a cold start, or `"cold-only"` to bypass the pool.
 
 ## Packs: one-command deploy
 
-`fabric-agent pack` deploys a directory with a `pack.json` (see [docs/merion/PACKS.md](../../docs/merion/PACKS.md)):
+`sentra-agent pack` deploys a directory with a `pack.json` (see [docs/merion/PACKS.md](../../docs/merion/PACKS.md)):
 
 ```bash
 export MERION_POLICY_SEED=$(openssl rand -hex 32)       # your signing key (Merion mode)
-fabric-agent pack keys                                # public key to register on the runtime
-fabric-agent pack deploy ./my-pack --run              # build, sign, deploy, apply policy, start a session
-fabric-agent pack deploy ./my-usecase --test          # declarative use case: save, run on its sample, need 0 CONNECT
-fabric-agent pack bundle ./my-pack                    # <name>.merionpack.json for the console's Deploy a pack
+sentra-agent pack keys                                # public key to register on the runtime
+sentra-agent pack deploy ./my-pack --run              # build, sign, deploy, apply policy, start a session
+sentra-agent pack deploy ./my-usecase --test          # declarative use case: save, run on its sample, need 0 CONNECT
+sentra-agent pack bundle ./my-pack                    # <name>.merionpack.json for the console's Deploy a pack
 ```
 
 Signing uses Node's built-in Ed25519, byte-compatible with `merion_sign_policy`, so no Rust toolchain
@@ -176,9 +178,9 @@ Each case starts a real session and can incur model costs. Create a set once,
 then reuse its ID across deployments. The run records the live agent version.
 
 ```ts
-import { Fabric } from "@zyvor/sentra-agent";
+import { Sentra } from "@zyvor/sentra-agent";
 
-const client = new Fabric({ token: process.env.FABRIC_AGENT_TOKEN });
+const client = new Sentra({ token: process.env.SENTRA_AGENT_TOKEN });
 const set = await client.evals.create({
   name: "echo smoke",
   agent: "echo-agent",
@@ -201,11 +203,11 @@ run can still contain failed cases. Check each result's `passed` flag.
 ## Follow a session and resume after a checkpoint
 
 ```ts
-import { Fabric } from "@zyvor/sentra-agent";
+import { Sentra } from "@zyvor/sentra-agent";
 
-const client = new Fabric({
-  baseUrl: process.env.FABRIC_AGENT_URL,
-  token: process.env.FABRIC_AGENT_TOKEN,
+const client = new Sentra({
+  baseUrl: process.env.SENTRA_AGENT_URL,
+  token: process.env.SENTRA_AGENT_TOKEN,
 });
 const session = await client.sessions.get(process.env.SESSION_ID!);
 let cursor = 0; // Restore the last processed sequence for this session.
@@ -271,11 +273,11 @@ The [batch recovery guide](../SESSION_BATCHES.md) covers input validation, outco
 Starting an evaluation launches real sessions. Wait for the run returned by the start request, even when other runs are present.
 
 ```ts
-import { Fabric, evaluateRun } from "@zyvor/sentra-agent";
+import { Sentra, evaluateRun } from "@zyvor/sentra-agent";
 
-const runtime = new Fabric({
-  baseUrl: process.env.FABRIC_AGENT_URL,
-  token: process.env.FABRIC_AGENT_TOKEN,
+const runtime = new Sentra({
+  baseUrl: process.env.SENTRA_AGENT_URL,
+  token: process.env.SENTRA_AGENT_TOKEN,
 });
 const started = await runtime.evals.run(process.env.EVAL_ID!);
 const finished = await runtime.evals.wait(started, {
@@ -293,11 +295,11 @@ See the [evaluation guide](../EVALUATIONS.md) for baseline comparisons and repor
 
 ### Gate a release from CI
 
-`fabric-agent eval run <id or name>` starts the saved evaluation against the agent's live version, waits for it and checks the result with the same policy as `evaluateRun`. It exits 0 when the gate passes, 2 when it fails and 1 on an error, so a pipeline can stop a release:
+`sentra-agent eval run <id or name>` starts the saved evaluation against the agent's live version, waits for it and checks the result with the same policy as `evaluateRun`. It exits 0 when the gate passes, 2 when it fails and 1 on an error, so a pipeline can stop a release:
 
 ```sh
-FABRIC_AGENT_URL=https://sentra.example.com FABRIC_AGENT_TOKEN=... \
-  fabric-agent eval run basics --min-pass-rate 0.9 --max-cost 0.50 --baseline latest --max-regressions 0
+SENTRA_AGENT_URL=https://sentra.example.com SENTRA_AGENT_TOKEN=... \
+  sentra-agent eval run basics --min-pass-rate 0.9 --max-cost 0.50 --baseline latest --max-regressions 0
 ```
 
 `--baseline latest` also compares with the most recent earlier finished run, and `--json` prints the full report (case names and counts, no prompts or output). Inside GitHub Actions the result is also written to the job summary. It starts real sessions, so it costs what the evaluation costs.

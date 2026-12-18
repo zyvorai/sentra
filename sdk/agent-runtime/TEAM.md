@@ -1,10 +1,10 @@
 # Run a team from an SDK client
 
 ```js
-import { Fabric } from "@zyvor/sentra-agent";
+import { Sentra } from "@zyvor/sentra-agent";
 import { runTeam } from "@zyvor/sentra-agent/team";
 
-const client = new Fabric({ token: process.env.FABRIC_AGENT_TOKEN });
+const client = new Sentra({ token: process.env.SENTRA_AGENT_TOKEN });
 const results = await runTeam(client, [
   { id: "review", agent: "reviewer", input: { revision: "abc123" } },
   { id: "tests", agent: "tester", input: { revision: "abc123" } },
@@ -63,8 +63,8 @@ placeholders. Follow the [pack deployment guide](../../docs/merion/PACKS.md).
 Use trusted deployments and a runtime authorized to receive the documents.
 The model providers can receive the data listed above for their respective roles.
 
-With the deployments available and FABRIC_AGENT_URL and FABRIC_AGENT_TOKEN
-configured, run the example in an interactive terminal. Set FABRIC_USER_ID
+With the deployments available and SENTRA_AGENT_URL and SENTRA_AGENT_TOKEN
+configured, run the example in an interactive terminal. Set SENTRA_USER_ID
 if the deployments require a user identity.
 
 ```sh

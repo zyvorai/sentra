@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Fabric, previewRegression, reviewFeedback } from "../src/index.js";
+import { Sentra, previewRegression, reviewFeedback } from "../src/index.js";
 
 const id = "12345678-1234-1234-1234-123456789abc";
 const run = { id, agent: "billing", agent_version: "v2", status: "completed", input: "private" };
@@ -15,7 +15,7 @@ const path = "/v1/sessions/" + id;
 
 test("feedback endpoints preserve filters, identity and new versus existing evals", async () => {
   const calls = [];
-  const client = new Fabric({ token: "mock", fetch: async (url, init) => {
+  const client = new Sentra({ token: "mock", fetch: async (url, init) => {
     assert.equal(init.headers.authorization, "Bearer mock");
     calls.push([init.method, url.slice(client.baseUrl.length), init.body && JSON.parse(init.body)]);
     return Response.json(init.method === "GET" ? { items: [vote] } : { id });
@@ -41,7 +41,7 @@ test("feedback endpoints preserve filters, identity and new versus existing eval
 
 test("reject invalid paths, misspelled options, sizes and ambiguous destinations before sending", async () => {
   let sent = 0;
-  const api = new Fabric({ fetch: async () => { sent++; } }).feedback;
+  const api = new Sentra({ fetch: async () => { sent++; } }).feedback;
   await assert.rejects(api.forSession("../sessions"));
   await assert.rejects(api.list({ rating: "bad" }));
   await assert.rejects(api.rate(id, "bad"));
@@ -78,7 +78,7 @@ test("preview uses last session rating and omits run input", () => {
 });
 
 test("feedback counts Unicode characters but contains checks count bytes", async () => {
-  const api = new Fabric({ fetch: async () => Response.json(vote) }).feedback;
+  const api = new Sentra({ fetch: async () => Response.json(vote) }).feedback;
   const correction = "😀".repeat(501);
   await api.rate(id, "down", { correction, note: "😀".repeat(1000) });
   assert.throws(() => previewRegression(run, [{ ...other, correction }]), /UTF-8/);
@@ -98,7 +98,7 @@ test("check target constraints, cost rounding, minimum and missing data", () => 
 
 test("conflicts propagate without retrying a save", async () => {
   let attempts = 0;
-  const api = new Fabric({ fetch: async () => {
+  const api = new Sentra({ fetch: async () => {
     attempts++;
     return Response.json({ error: "duplicate" }, { status: 409 });
   } }).feedback;
