@@ -20,11 +20,12 @@ import {
   listNodes,
   listProfiles,
 } from '../api/ai'
+import InferenceSizing from './InferenceSizing'
 import { PageHeader, EmptyState, Card } from '../components/ui'
 import PageLoadBanner from '../components/PageLoadBanner'
 import { usePageLoader } from '../hooks/usePageLoader'
 
-type Tab = 'models' | 'deployments' | 'endpoints' | 'keys' | 'gpus' | 'nodes'
+type Tab = 'models' | 'deployments' | 'endpoints' | 'keys' | 'gpus' | 'nodes' | 'sizing'
 
 export default function AiWorkloads() {
   const [tab, setTab] = useState<Tab>('deployments')
@@ -35,11 +36,13 @@ export default function AiWorkloads() {
   const [keys, setKeys] = useState<InferenceApiKey[]>([])
   const [gpus, setGpus] = useState<SentraGpuView[]>([])
   const [nodes, setNodes] = useState<InferenceNode[]>([])
+  const [captured, setCaptured] = useState(0)
   const [capacity, setCapacity] = useState<Record<string, unknown> | null>(null)
   const { loading, loadError, run } = usePageLoader('Failed to load AI workloads')
 
   const load = useCallback(() => {
     return run(async () => {
+      const started = Date.now()
       const [m, p, d, e, k, g, n, c] = await Promise.all([
         listModels(),
         listProfiles(),
@@ -50,6 +53,7 @@ export default function AiWorkloads() {
         listNodes(),
         listCapacity(),
       ])
+      setCaptured(started)
       setModels(Array.isArray(m) ? m : [])
       setProfiles(Array.isArray(p) ? p : [])
       setDeployments(Array.isArray(d) ? d : [])
@@ -73,6 +77,7 @@ export default function AiWorkloads() {
     { id: 'endpoints', label: 'Endpoints', icon: Radio },
     { id: 'keys', label: 'API keys', icon: KeyRound },
     { id: 'nodes', label: 'Nodes', icon: Server },
+    { id: 'sizing', label: 'Capacity planner', icon: Layers },
     { id: 'gpus', label: 'Host GPUs', icon: Cpu },
   ]
 
@@ -124,6 +129,11 @@ export default function AiWorkloads() {
           </button>
         ))}
       </div>
+
+      {tab === 'sizing' && !loadError && (
+        <InferenceSizing profiles={profiles} models={models} deployments={deployments}
+          gpus={gpus} dryRun={capacity?.dry_run !== false} captured={loading ? 0 : captured}/>
+      )}
 
       {tab === 'models' && (
         models.length === 0 ? (
