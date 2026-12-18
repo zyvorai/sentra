@@ -427,6 +427,7 @@ pub(crate) async fn create_webhook(
         return Err(ApiError::not_found("agent not found"));
     };
     crate::app::check_session_user(&agent, req.user_id.as_deref())?;
+    let events = clean_events(&req.events).map_err(ApiError::bad_request)?;
     let secret = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let record = WebhookRecord {
         id: Uuid::new_v4(),
@@ -439,6 +440,7 @@ pub(crate) async fn create_webhook(
         runs: 0,
         stopped_reason: None,
         user_id: req.user_id,
+        events,
     };
     state
         .store
@@ -595,12 +597,27 @@ pub(crate) async fn webhook_ingress(
                 .unwrap_or_else(|| "webhook is disabled".into()),
         ));
     }
-    let presented = headers
-        .get("x-zyvor-signature")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("");
-    if !signature_matches(&webhook.secret, &body, presented) {
+    // GitHub signs the raw body with HMAC-SHA256 under the webhook's secret and sends it as `x-hub-signature-256: sha256=<hex>`.
+    if !signature_matches(&webhook.secret, &body, signature_header(&headers)) {
         return Err(ApiError::unauthorized("invalid webhook signature"));
+    }
+    let github = github_event(&headers);
+    if let Some(g) = &github {
+        // GitHub's setup check, and events this webhook was not asked to run on, are answered 200 so the sender shows them as delivered.
+        if g.event == "ping" {
+            return Ok((StatusCode::OK, Json(json!({"ok": true, "event": "ping"}))));
+        }
+        if !event_allowed(&webhook.events, Some(&g.event)) {
+            return Ok((
+                StatusCode::OK,
+                Json(json!({"ignored": true, "event": g.event})),
+            ));
+        }
+    } else if !event_allowed(&webhook.events, None) {
+        return Err(ApiError::bad_request(format!(
+            "this webhook only runs on the events {}: send the x-github-event header",
+            webhook.events.join(", ")
+        )));
     }
     let elapsed = Utc::now()
         .signed_duration_since(webhook.created_at)
@@ -631,11 +648,19 @@ pub(crate) async fn webhook_ingress(
     } else {
         input = json!({"webhook": input, "body": parsed});
     }
+    if let Some(g) = &github {
+        input["github"] = json!({"event": g.event, "delivery": g.delivery});
+    }
+    // A redelivery from GitHub carries the same delivery id, so it does not start a second run.
     let idem = headers
         .get("x-zyvor-idempotency-key")
         .and_then(|value| value.to_str().ok())
         .map(str::trim)
-        .filter(|value| !value.is_empty());
+        .filter(|value| !value.is_empty())
+        .or(github
+            .as_ref()
+            .and_then(|g| g.delivery.as_deref())
+            .filter(|d| !d.is_empty()));
     let request_id = match idem {
         Some(value) => format!("hook:{id}:{value}"),
         None => format!("hook:{id}:{}", Uuid::new_v4().simple()),
@@ -660,6 +685,64 @@ pub(crate) async fn webhook_ingress(
         StatusCode::ACCEPTED,
         Json(json!({"session_id": session_id})),
     ))
+}
+
+/// The signature a sender presented: ours, or GitHub's `x-hub-signature-256` (the legacy SHA-1 header is not accepted).
+fn signature_header(headers: &HeaderMap) -> &str {
+    ["x-zyvor-signature", "x-hub-signature-256"]
+        .iter()
+        .find_map(|name| headers.get(*name).and_then(|v| v.to_str().ok()))
+        .unwrap_or("")
+}
+
+struct GithubDelivery {
+    event: String,
+    delivery: Option<String>,
+}
+
+/// The GitHub event and delivery id of a request, when it came from GitHub (it names an event).
+fn github_event(headers: &HeaderMap) -> Option<GithubDelivery> {
+    let text = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|v| !v.is_empty() && v.len() <= 100 && v.chars().all(|c| c.is_ascii_graphic()))
+            .map(str::to_string)
+    };
+    Some(GithubDelivery {
+        event: text("x-github-event")?,
+        delivery: text("x-github-delivery"),
+    })
+}
+
+/// Does a webhook with this allowed-events list run for `event`? An empty list runs for everything.
+fn event_allowed(allowed: &[String], event: Option<&str>) -> bool {
+    allowed.is_empty() || event.is_some_and(|e| allowed.iter().any(|a| a == e))
+}
+
+/// Event names a webhook may be limited to: lower-case letters, digits and `_`, at most 20 of them.
+fn clean_events(events: &[String]) -> Result<Vec<String>, String> {
+    if events.len() > 20 {
+        return Err("at most 20 events".into());
+    }
+    let mut out: Vec<String> = Vec::new();
+    for e in events {
+        let e = e.trim();
+        let ok = !e.is_empty()
+            && e.len() <= 40
+            && e.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        if !ok {
+            return Err(format!(
+                "event '{e}' must be 1 to 40 lower-case letters, digits or _ (for example pull_request)"
+            ));
+        }
+        if !out.iter().any(|x| x == e) {
+            out.push(e.to_string());
+        }
+    }
+    Ok(out)
 }
 
 pub fn signature_matches(secret: &str, body: &[u8], presented: &str) -> bool {
@@ -794,6 +877,86 @@ fn bit(bits: u64, value: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        for (k, v) in pairs {
+            h.insert(
+                axum::http::HeaderName::from_bytes(k.as_bytes()).unwrap(),
+                v.parse().unwrap(),
+            );
+        }
+        h
+    }
+
+    /// GitHub's documented example for `x-hub-signature-256`.
+    #[test]
+    fn a_github_signature_verifies_under_the_webhook_secret() {
+        let h = headers(&[(
+            "x-hub-signature-256",
+            "sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17",
+        )]);
+        assert!(signature_matches(
+            "It's a Secret to Everybody",
+            b"Hello, World!",
+            signature_header(&h)
+        ));
+        assert!(!signature_matches(
+            "another secret",
+            b"Hello, World!",
+            signature_header(&h)
+        ));
+        assert!(!signature_matches(
+            "It's a Secret to Everybody",
+            b"Hello, World?",
+            signature_header(&h)
+        ));
+        // our own header still works, and the legacy SHA-1 header is not read
+        let ours = headers(&[("x-zyvor-signature", "sha256=abc")]);
+        assert_eq!(signature_header(&ours), "sha256=abc");
+        let legacy = headers(&[("x-hub-signature", "sha1=abc")]);
+        assert_eq!(signature_header(&legacy), "");
+    }
+
+    #[test]
+    fn the_github_event_and_delivery_come_from_their_headers() {
+        let g = github_event(&headers(&[
+            ("x-github-event", "pull_request"),
+            ("x-github-delivery", "72d3162e-cc78-11e3-81ab-4c9367dc0958"),
+        ]))
+        .unwrap();
+        assert_eq!(g.event, "pull_request");
+        assert_eq!(
+            g.delivery.as_deref(),
+            Some("72d3162e-cc78-11e3-81ab-4c9367dc0958")
+        );
+        assert!(github_event(&headers(&[("x-github-delivery", "x")])).is_none());
+        assert!(github_event(&headers(&[])).is_none());
+    }
+
+    #[test]
+    fn a_webhook_limited_to_events_runs_only_for_them() {
+        let only = vec!["pull_request".to_string(), "issues".to_string()];
+        assert!(event_allowed(&[], None));
+        assert!(event_allowed(&[], Some("push")));
+        assert!(event_allowed(&only, Some("issues")));
+        assert!(!event_allowed(&only, Some("push")));
+        assert!(!event_allowed(&only, None));
+    }
+
+    #[test]
+    fn event_names_are_checked_and_deduplicated() {
+        let v = |xs: &[&str]| clean_events(&xs.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(
+            v(&["issues", " issues ", "pull_request"]).unwrap(),
+            ["issues", "pull_request"]
+        );
+        assert!(v(&[]).unwrap().is_empty());
+        for bad in ["", "Push", "a b", "x/y", &"a".repeat(41)] {
+            assert!(v(&[bad]).is_err(), "{bad}");
+        }
+        assert!(clean_events(&vec!["a".to_string(); 21]).is_err());
+    }
+
     /// RFC 4231 test vectors: the HMAC is the standard one, including for a key longer than the block.
     #[test]
     fn hmac_sha256_matches_rfc_4231() {
@@ -938,6 +1101,7 @@ mod tests {
                 input: Value::Null,
                 bounds: Default::default(),
                 user_id: None,
+                events: Vec::new(),
             }),
         )
         .await

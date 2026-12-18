@@ -103,7 +103,7 @@ When the CLI prints `ZYVOR_APPROVAL <question>`, the runtime opens an operator a
 ## Schedules, webhooks, and loops
 
 - `POST /v1/schedules` with a five-field UTC cron expression admits a session each time it is due.
-- `POST /v1/webhooks` returns an HMAC secret once. Callers `POST /v1/hooks/{id}` with `X-Zyvor-Signature: sha256=<hex>` over the raw body. That route does not use the API bearer token.
+- `POST /v1/webhooks` returns an HMAC secret once. Callers `POST /v1/hooks/{id}` with `X-Zyvor-Signature: sha256=<hex>` over the raw body. That route does not use the API bearer token. GitHub's `X-Hub-Signature-256` is accepted too; set `events` (for example `["pull_request"]`) to run only on those `X-GitHub-Event` values.
 - `POST /v1/loops` repeats a session until `max_runs`, `max_duration_secs`, `max_cost`, or `max_no_progress`. A loop must set one of those.
 
 ## MCP
