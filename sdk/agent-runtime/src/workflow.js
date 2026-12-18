@@ -3,6 +3,7 @@ export { workflowHistory } from "./workflow-history.js";
 export { analyzeWorkflow } from "./workflow-analysis.js";
 export { preflightWorkflow } from "./workflow-preflight.js";
 import { prepareRetry, retryState } from "./workflow-retry.js";
+import { fundRetry } from "./workflow-funding.js";
 import { collectWorkflowUsage } from "./workflow-usage.js";
 import { inspectInventory } from "./workflow-reconcile.js";
 import { evaluatePolicy } from "./workflow-analysis.js";
@@ -29,8 +30,13 @@ export function validateWorkflow(source) {
 }
 
 export function workflowStatus(path) {
-  const { runId, jobs, policyHash, parentRunId } = readState(path);
-  return { runId, ...(parentRunId && { parentRunId }), ...(policyHash && { policyHash }), jobs: jobs.map(({ id, agent, status, sessionId, blockedBy }) =>
+  const { runId, jobs, policyHash, parentRunId, fundingReview } = readState(path);
+  const receipt = {};
+  if (fundingReview) {
+    const { reviewHash, currency, spentMicros, reservedMicros, limitMicros } = fundingReview;
+    receipt.fundingReview = { reviewHash, currency, spentMicros, reservedMicros, limitMicros };
+  }
+  return { runId, ...receipt, ...(parentRunId && { parentRunId }), ...(policyHash && { policyHash }), jobs: jobs.map(({ id, agent, status, sessionId, blockedBy }) =>
     ({ id, agent, status, sessionId, blockedBy })) };
 }
 
@@ -79,6 +85,16 @@ export function retryWorkflow(client, source, { checkpoint, destination, steps, 
   } finally {
     release?.();
   }
+}
+
+export async function fundWorkflowRetry(client, source, options) {
+  options.signal?.throwIfAborted();
+  const plan = compile(source);
+  const evaluation = options.policy === undefined ? undefined : evaluatePolicy(plan, options.policy);
+  if (evaluation && !evaluation.report.passed) throw new WorkflowPolicyError(evaluation.report);
+  const endpoint = client.baseUrl;
+  const load = path => openRun(path, plan, endpoint, true, evaluation?.report.policyHash);
+  return fundRetry(client, plan, load, requestFor, options);
 }
 
 export async function workflowUsage(client, source, { checkpoints, policy, priceFile, budget, signal }) {
