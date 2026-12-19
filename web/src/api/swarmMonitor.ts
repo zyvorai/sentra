@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { apiFetch } from './client'
 
-// Only inspect a completed leader on explicit request. Bound the whole read,
+// Only inspect a completed guest on explicit request. Bound the whole read,
 // including unrelated event payloads, and release the stream on every exit.
-export async function leaderAnswer(id: string, signal: AbortSignal): Promise<string | null> {
+export async function guestResult(id: string, signal: AbortSignal): Promise<unknown> {
   const response = await apiFetch('/api/sessions/' + encodeURIComponent(id) + '/events?after=0', {
     headers: { Accept: 'text/event-stream' }, signal, redirect: 'error',
   })
@@ -33,13 +33,17 @@ export async function leaderAnswer(id: string, signal: AbortSignal): Promise<str
         }
         previous = event.seq
         if (event.kind !== 'session.result') continue
-        const data = event.data
-        if (!data || typeof data.final !== 'string' || !data.final.trim() || Object.keys(data).length !== 1 ||
-          new TextEncoder().encode(data.final).length > 16384) return null
-        return data.final
+        return event.data
       }
     }
   } finally {
     await reader.cancel().catch(() => {})
   }
+}
+
+export async function leaderAnswer(id: string, signal: AbortSignal): Promise<string | null> {
+  const data = await guestResult(id, signal)
+  if (!data || typeof data !== 'object' || !('final' in data) || typeof data.final !== 'string' ||
+    !data.final.trim() || Object.keys(data).length !== 1 || new TextEncoder().encode(data.final).length > 16384) return null
+  return data.final
 }

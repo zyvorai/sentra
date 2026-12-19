@@ -104,3 +104,69 @@ Each inbox is limited to 16 messages. Messages and state are limited to 4,096 by
 - A paused, failed, rejected or unverified turn prevents later delivery. Resolve pending approvals through normal runtime controls. The trace records agent names, session IDs, statuses and counts. Payloads are still present in runtime inputs and results. State is private to that participant in routing only.
 - A threading.Event passed as stop prevents further scheduling. Timeout is a cooperative deadline in seconds. In-flight requests may outlast it and running guests are not cancelled. The Python process must remain running for automatic routing.
 - Route checks constrain this client's forwarding. Agents retain their own tools and permissions. Limit credentials, network and tool budgets separately. The session budget limits starts by this router, not independent work a guest can trigger.
+
+## Council mode for proposals and independent votes
+
+Add a council policy when a leader should need peer support before returning a recommendation. Every deployment except the leader is a reviewer. The router sends them the same proposal, collects one ballot per reviewer and computes the result. A ballot cannot claim another guest's identity.
+
+### Try a canary review
+
+Install the Python client and configure the runtime as above. Deploy the three example packs from the repository root.
+
+```sh
+./scripts/merionctl deploy examples/merion-agents/council-lead
+./scripts/merionctl deploy examples/merion-agents/council-capacity
+./scripts/merionctl deploy examples/merion-agents/council-risk
+```
+
+Save the following as council.json and replace the deployment placeholders with approved digests.
+
+```json
+{
+  "leader": "council-lead",
+  "deployments": {
+    "council-lead": "<leader digest>",
+    "council-capacity": "<capacity reviewer digest>",
+    "council-risk": "<risk reviewer digest>"
+  },
+  "routes": {
+    "council-lead": ["council-capacity", "council-risk"],
+    "council-capacity": ["council-lead", "council-risk"],
+    "council-risk": ["council-lead", "council-capacity"]
+  },
+  "council": {
+    "quorum": 2,
+    "must_support": ["council-risk"],
+    "revisions": 1
+  },
+  "max_rounds": 4,
+  "max_sessions": 6,
+  "max_messages": 6
+}
+```
+
+```sh
+echo '{"replicas":100,"spare":15,"canary":20,"limit":10}' |
+  sentra-swarm council.json --user-id alex --run-id rollout-001
+```
+
+Here the capacity reviewer permits at most 15 replicas and the risk reviewer permits 10% of the fleet. Both challenge the initial 20. The leader proposes 10 and both support the revision. With zero spare replicas and a new run ID, the case ends in human review. These deterministic examples reason about supplied assumptions. They do not deploy a canary or check live inventory.
+
+### Configure the decision rule
+
+- Use at least two reviewers. Quorum is an absolute count above half the full panel and defaults to unanimity. Abstentions do not reduce the denominator. Every reviewer in must_support has to support the proposal even if the numerical threshold is met.
+- The default revision limit is zero. Enable up to five revisions. The router checks the worst-case round, session and message budgets before admission. For R reviewers and C proposal cycles including the original, reserve 2C rounds, C × (R + 1) sessions and R × (2C − 1) routed messages. Terminal ballots are counted locally.
+- Each reviewer needs a route to and from the leader. With revisions enabled, all reviewers must allow each other because feedback may flow through the revised proposal. The roster, deployment pins and voting rule are included in turn inputs. Treat these as shared panel metadata.
+- A proposal receives independent votes in separate turns. Reviewers do not receive their peers' ballots in that voting round. Separate deployments do not guarantee independent models or independent evidence.
+
+### Write compatible guests
+
+The usual swarm envelope gains a council object containing phase, zero-based revision, policy and deployments. In the propose phase the leader returns exactly one proposal string of up to 4,096 UTF-8 bytes. On revision the previous proposal is in state and messages contain the prior ballots as JSON text. Repeating an identical proposal stops the run.
+
+In the vote phase each reviewer receives a single message with the proposal. Return an object such as `{"vote":"challenge","reason":"The rollback window is too short."}`. Allowed votes are support, challenge and abstain. A reason is required and can use up to 2,048 UTF-8 bytes within the encoded message limit. Missing or malformed results stop the run. They never count as abstentions.
+
+### Read the result
+
+The Python method accepts the same council configuration. The CLI returns exit code 0 for a supported recommendation, 3 for human_review, 1 for a stopped swarm and 2 for invalid configuration. For human_review the final field is null. The caller must arrange any human follow-up. The router never grants permission to act or contacts a reviewer outside the configured panel.
+
+The full JSON includes proposals, votes, reasons and session IDs. Use --counts-only to omit those details from CLI output. Runtime records still contain the original inputs and results. In **Runs → Swarms**, select a council and inspect each completed vote round. The console checks the proposal against the leader's result and requires the complete roster before displaying counts. The router result remains authoritative.

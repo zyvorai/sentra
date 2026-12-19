@@ -6,6 +6,8 @@ import re
 import time
 from uuid import UUID
 
+from sentra_council import Council, CouncilError, counts_only
+
 
 class SwarmError(RuntimeError):
     """A stopped conversation. Trace entries never include messages or results."""
@@ -104,7 +106,7 @@ def _route(outputs, inboxes, routes, leader, budget, trace, states):
 
 def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
               max_rounds=8, max_sessions=32, max_messages=64, concurrency=4,
-              timeout=300, stop=None):
+              timeout=300, stop=None, council=None):
     """Run a bounded conversation. Reuse the original configuration to recover recorded turns."""
     limits = [(max_rounds, 32), (max_sessions, 128), (max_messages, 512),
               (concurrency, 16), (timeout, 86400)]
@@ -125,6 +127,9 @@ def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
                 or len(set(peers)) != len(peers)):
             raise ValueError("invalid deployment or route")
     routes = {name: frozenset(peers) for name, peers in routes.items()}
+    panel = None
+    if council is not None:
+        panel = Council(leader, deployments, routes, council, max_rounds, max_sessions, max_messages)
     deadline = time.monotonic() + timeout
     trace = []
     sent = 0
@@ -155,6 +160,8 @@ def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
             payload = {"protocol": "sentra.swarm.v1", "run_id": run_id, "round": number,
                        "agent": agent, "leader": leader, "peers": sorted(routes[agent]),
                        "messages": messages, "state": states[agent][0] if agent in states else None}
+            if panel:
+                payload["council"] = panel.envelope(number)
             requests.append(dict(agent=agent, input=payload, user_id=user_id,
                                  request_id=f"swarm:{run_id}:{number}:{agent}",
                                  expected_digest_sha256=deployments[agent], start_policy="cold-only"))
@@ -198,6 +205,18 @@ def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
         except Exception:
             raise SwarmError("agent result unavailable", trace) from None
         check()
+        if panel:
+            try:
+                if number % 2:
+                    outputs = panel.propose(outputs)
+                else:
+                    outputs, decision = panel.vote(outputs)
+                    if decision:
+                        answer = panel.proposals[-1] if decision["status"] == "supported" else None
+                        return dict(final=answer, decision=decision, messages=sent,
+                                    rounds=number, trace=trace)
+            except CouncilError as exc:
+                raise SwarmError(str(exc), trace) from None
         inboxes, final, count, states = _route(
             outputs, inboxes, routes, leader, max_messages - sent, trace, states)
         sent += count
@@ -218,14 +237,18 @@ def main():
     parser.add_argument("config", help="JSON file with leader, deployments, routes and optional limits")
     parser.add_argument("--run-id", required=True, help="unique ID, reused only for recovery")
     parser.add_argument("--user-id", required=True, help="runtime owner of every turn")
+    parser.add_argument("--counts-only", action="store_true",
+                        help="council only: omit identifiers, proposals and ballot text")
     args = parser.parse_args()
     try:
         with open(args.config, encoding="utf-8") as handle:
             options = json.load(handle)
         valid = {"leader", "deployments", "routes", "max_rounds", "max_sessions",
-                 "max_messages", "concurrency", "timeout"}
+                 "max_messages", "concurrency", "timeout", "council"}
         if not isinstance(options, dict) or set(options) - valid:
             raise ValueError("unexpected options")
+        if args.counts_only and options.get("council") is None:
+            parser.error("--counts-only requires council mode")
         task = sys.stdin.buffer.read(4097)
         if len(task) > 4096:
             raise ValueError("oversized task")
@@ -233,12 +256,15 @@ def main():
         result = client.run_swarm(args.run_id, options.pop("leader"), task.decode("utf-8"),
                                   user_id=args.user_id, **options)
     except SwarmError as error:
-        print(json.dumps({"error": str(error), "trace": error.trace}), file=sys.stderr)
+        failure = {"error": str(error)}
+        if not args.counts_only:
+            failure["trace"] = error.trace
+        print(json.dumps(failure), file=sys.stderr)
         return 1
     except (OSError, ValueError, KeyError, TypeError):
         parser.error("check the configuration, UTF-8 task and runtime environment")
-    print(json.dumps(result))
-    return 0
+    print(json.dumps(counts_only(result) if args.counts_only else result))
+    return 3 if result.get("decision", {}).get("status") == "human_review" else 0
 
 
 if __name__ == "__main__":
