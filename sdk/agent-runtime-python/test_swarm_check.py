@@ -66,8 +66,9 @@ class TeamCheck(unittest.TestCase):
             self.skipTest("requires Node 22.18+")
         source = Path(__file__).resolve().parents[2] / "web/src/lib/swarmBuilder.ts"
         script = """
-          const { preset, dispatchPreset, recheck } = require(process.argv[1])
-          const draft = process.argv[2] === 'dispatch' ? dispatchPreset() : preset(process.argv[2] === 'council')
+          const { preset, dispatchPreset, verifiedPreset, recheck } = require(process.argv[1])
+          const draft = process.argv[2] === 'verified' ? verifiedPreset() :
+            process.argv[2] === 'dispatch' ? dispatchPreset() : preset(process.argv[2] === 'council')
           const agents = draft.members.map((name, i) => ({
             name, version: String(i).repeat(12), digest_sha256: String(i).repeat(64), manifest: {}
           }))
@@ -83,6 +84,7 @@ class TeamCheck(unittest.TestCase):
                 path = Path(folder) / "team.json"
                 cmd = [sys.executable, "-m", "sentra_swarm", str(path), "--check"]
                 for mode, names in [
+                    ("verified", ("dispatch-lead", "dispatch-economy", "dispatch-express", "dispatch-verifier")),
                     ("dispatch", ("dispatch-lead", "dispatch-economy", "dispatch-express")),
                     ("swarm", ("swarm-lead", "swarm-copy", "swarm-gate")),
                     ("council", ("council-lead", "council-capacity", "council-risk")),
@@ -91,9 +93,14 @@ class TeamCheck(unittest.TestCase):
                     path.write_bytes(subprocess.check_output(["node", "-e", script, str(source), mode]))
                     result = subprocess.run(cmd, capture_output=True, env=env, timeout=5, check=True)
                     summary = json.loads(result.stdout)
-                    self.assertEqual(summary["mode"], mode)
-                    self.assertEqual(summary["agents"], 3)
-                    self.assertEqual(summary["routes"], 6)
+                    self.assertEqual(summary["mode"], "dispatch" if mode == "verified" else mode)
+                    self.assertEqual(summary["agents"], len(names))
+                    self.assertEqual(summary["routes"], len(names) * (len(names) - 1))
+                    if mode == "verified":
+                        self.assertEqual(summary["worst_case"], dict(rounds=8, sessions=9, messages=15))
+                        self.assertEqual(summary["policy"]["verification"], dict(
+                            reviewers=["dispatch-verifier"], required=["dispatch-verifier"],
+                            quorum=1, revisions=1))
                     if mode == "swarm":
                         missing = json.loads(path.read_bytes())
                         missing["routes"][names[0]] = []

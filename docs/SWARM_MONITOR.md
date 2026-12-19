@@ -78,3 +78,36 @@ A single qualifying offer wins only if the policy allows it.
   contain sensitive evidence, including proposed answers.
 - The counts export adds worker, reviewer, eligible offer and correction counts
   where available. It excludes worker names, prices, reasons and answers.
+
+## Configure reviewers and preview decisions
+
+In **Runs → Swarms → Build a swarm team**, choose **Verified transfer** for
+the four-pack transfer example, or enable **Verify answers before release**
+under **Specialist dispatch**. Deploy compatible packs and check the digests
+against approved builds. The preset reserves eight rounds, nine sessions and
+15 messages for the initial answer and one possible correction.
+
+1. Select at least one dedicated reviewer. Each needs a distinct deployment
+   digest across the team. Reviewers receive the full task, assignment,
+   worker result and proposed answer. Confirm they may see that information.
+   Keep two or more bidding workers. Only workers appear in sample quotes.
+2. Set a strict majority or unanimity and mark any mandatory approvals.
+   Changing membership, leader or reviewer selection resets the threshold
+   to unanimity. If no reviewers remain, the builder blocks export until
+   you choose replacements or explicitly turn verification off.
+3. Set a correction limit from zero to five. Zero disables corrections.
+   Each correction asks the leader to revise its answer and all reviewers
+   to vote again. The worker does not repeat its task.
+4. Open **Try sample votes**. Choose a verdict for each reviewer. Any
+   rejection takes precedence over a correction request. A correction
+   request on the final permitted answer leads to human review. Abstentions
+   never count toward approval. Switching answer version clears sample votes.
+5. Use the sizing button after changing roles or correction limits. It
+   updates rounds, sessions and messages while preserving timeout and
+   concurrency. Review the exported JSON, then run
+   `sentra-swarm team.json --check` against the intended runtime.
+
+The preview models a single complete vote. It does not invoke agents, inspect
+actual evidence or detect repeated proposed answers. Sample votes stay local
+and are excluded from the configuration. The runtime can still stop on
+malformed replies, repeated answers or a deployment change.

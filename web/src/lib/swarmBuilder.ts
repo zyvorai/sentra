@@ -3,6 +3,8 @@ import type { AgentRecord } from '../api/agents'
 
 import { defaultPolicy, dispatchSize, policyErrors, type DispatchPolicy } from './dispatchPreview.ts'
 
+import { panel, verificationErrors, verificationSize, type Verification } from './dispatchVerification.ts'
+
 export const limits = {
   max_rounds: ['Rounds', 32], max_sessions: ['Sessions', 128], max_messages: ['Messages', 512],
   concurrency: ['Parallel turns', 16], timeout: ['Timeout in seconds', 86400],
@@ -14,6 +16,7 @@ export type Draft = {
   leader: string
   edges: string[]
   dispatch?: DispatchPolicy
+  verification?: Verification
   council: boolean
   quorum: number
   revisions: number
@@ -44,14 +47,30 @@ export function dispatchPreset(): Draft {
     dispatch: { ...defaultPolicy }, budget: { ...blank.budget, ...dispatchSize(2), concurrency: 2 } }
 }
 
+export function verifiedPreset(): Draft {
+  const draft = dispatchPreset()
+  const members = [...draft.members, 'dispatch-verifier']
+  const verification = { ...panel(['dispatch-verifier']), required: ['dispatch-verifier'], revisions: 1 }
+  return { ...draft, members, verification, edges: network(members, draft.leader, true),
+    budget: { ...draft.budget, ...verificationSize(2, verification) } }
+}
+
+export function workers(draft: Draft) {
+  return draft.members.filter(n => n !== draft.leader && !draft.verification?.reviewers.includes(n))
+}
+
 export function roster(draft: Draft, members: string[], leader = draft.leader): Draft {
   if (!members.includes(leader)) leader = members[0] ?? ''
   const edges = draft.edges.filter(edge => edge.split(':').every(n => members.includes(n)))
-  return { ...draft, members, leader, edges, quorum: Math.max(2, members.length - 1),
+  const verification = draft.verification
+  return { ...draft, members, leader, edges,
+    verification: verification && panel(verification.reviewers.filter(n => n !== leader && members.includes(n)), verification),
+    quorum: Math.max(2, members.length - 1),
     required: draft.required.filter(n => n !== leader && members.includes(n)) }
 }
 
 export function worstCase(draft: Draft) {
+  if (draft.dispatch && draft.verification) return verificationSize(workers(draft).length, draft.verification)
   if (draft.dispatch) return dispatchSize(draft.members.length - 1)
   const cycles = draft.revisions + 1
   return { max_rounds: cycles * 2, max_sessions: draft.members.length * cycles,
@@ -115,10 +134,15 @@ export function buildTeam(draft: Draft, inventory: AgentRecord[]) {
     }
     if (revisions > 0 && edges.size !== possible.size) errors.push('Revisions require all peer routes for feedback.')
   }
+  const verification = draft.verification
+  if (verification) {
+    if (!draft.dispatch) errors.push('Verification requires dispatch mode.')
+    errors.push(...verificationErrors(verification, peers, deployments))
+  }
   if (draft.dispatch) {
     if (draft.council) errors.push('Choose one coordination mode.')
     if (edges.size !== possible.size) errors.push('Dispatch requires all peer routes.')
-    errors.push(...policyErrors(draft.dispatch, peers.length))
+    errors.push(...policyErrors(draft.dispatch, workers(draft).length))
   }
   if (draft.council || draft.dispatch) {
     const costs = worstCase(draft)
@@ -131,7 +155,10 @@ export function buildTeam(draft: Draft, inventory: AgentRecord[]) {
   const policy = draft.dispatch
   const config = errors.length ? null : { leader, deployments, routes, ...budget,
     ...(policy ? { dispatch: { max_cost: policy.max_cost, max_seconds: policy.max_seconds,
-      min_offers: policy.min_offers, prefer: policy.prefer } } : {}),
+      min_offers: policy.min_offers, prefer: policy.prefer,
+      ...(verification ? { verification: { reviewers: [...verification.reviewers].sort(),
+        required: [...verification.required].sort(), quorum: verification.quorum,
+        ...(verification.revisions ? { revisions: verification.revisions } : {}) } } : {}) } } : {}),
     ...(draft.council ? { council: { quorum, revisions, must_support: [...required].sort() } } : {}) }
   return { errors, warnings, config }
 }
