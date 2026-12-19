@@ -1,0 +1,245 @@
+# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+"""Round-based agent messaging over verified Sentra sessions."""
+
+from concurrent.futures import ThreadPoolExecutor
+import re
+import time
+from uuid import UUID
+
+
+class SwarmError(RuntimeError):
+    """A stopped conversation. Trace entries never include messages or results."""
+
+    def __init__(self, reason, trace=()):
+        super().__init__(reason)
+        self.trace = list(trace)
+
+
+def _text(value, limit):
+    if not isinstance(value, str) or not value.strip():
+        return False
+    try:
+        return len(value.encode("utf-8")) <= limit
+    except UnicodeError:
+        return False
+
+
+def _name(value, limit=64):
+    return (isinstance(value, str) and 1 <= len(value) <= limit
+            and re.fullmatch(r"[a-z0-9][a-z0-9._-]*", value) and ".." not in value)
+
+
+def _check_routes(client, deployments, routes):
+    records = {}
+    for record in client.list_agents():
+        name = record["name"]
+        if name in deployments:
+            if name in records:
+                raise SwarmError("ambiguous deployment")
+            records[name] = record
+    for name, digest in deployments.items():
+        record = records.get(name, {})
+        if record.get("digest_sha256") != digest or record.get("version") != digest[:12]:
+            raise SwarmError("deployment unavailable or changed")
+        manifest = record.get("manifest")
+        if not isinstance(manifest, dict):
+            raise SwarmError("deployment manifest unavailable")
+        allowed = manifest.get("may_call")
+        if allowed is not None and (not isinstance(allowed, list)
+                                    or not routes[name].issubset(allowed)):
+            raise SwarmError("route forbidden by deployment policy")
+
+
+def _route(outputs, inboxes, routes, leader, budget, trace, states):
+    """Validate every output before dispatching any message from this round."""
+    pending = {}
+    next_states = states.copy()
+    final = None
+    sent = 0
+    for sender, result in outputs:
+        if not isinstance(result, dict):
+            raise SwarmError("expected a swarm reply", trace)
+        if set(result) == {"final"}:
+            if sender != leader or not _text(result["final"], 16384):
+                raise SwarmError("invalid final answer", trace)
+            final = result["final"]
+            continue
+        messages = result.get("messages")
+        if set(result) - {"messages", "state"} or not isinstance(messages, list):
+            raise SwarmError("expected a messages array", trace)
+        # A summary can carry data from any input, even if the agent omits attribution.
+        origins = {sender}
+        for incoming in inboxes[sender]:
+            origins.update(incoming["origins"])
+        if sender in states:
+            origins.update(states[sender][1])
+        if "state" in result:
+            if not _text(result["state"], 4096):
+                raise SwarmError("invalid private turn state", trace)
+            next_states[sender] = (result["state"], frozenset(origins))
+        else:
+            next_states.pop(sender, None)
+        for message in messages:
+            sent += 1
+            if sent > budget:
+                raise SwarmError("message budget exceeded", trace)
+            if (not isinstance(message, dict) or set(message) != {"to", "text"}
+                    or not _text(message["text"], 4096)):
+                raise SwarmError("invalid outbound message", trace)
+            recipient = message["to"]
+            if (not isinstance(recipient, str) or recipient not in routes[sender]
+                    or any(recipient != origin and recipient not in routes[origin]
+                           for origin in origins)):
+                raise SwarmError("message route denied", trace)
+            mailbox = pending.setdefault(recipient, [])
+            if len(mailbox) >= 16:
+                raise SwarmError("recipient inbox full", trace)
+            mailbox.append({"from": sender, "text": message["text"], "origins": sorted(origins)})
+    if final is not None and pending:
+        raise SwarmError("final answer conflicts with outstanding messages", trace)
+    if final is None and not pending:
+        raise SwarmError("swarm stopped without a final answer", trace)
+    return pending, final, sent, next_states
+
+
+def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
+              max_rounds=8, max_sessions=32, max_messages=64, concurrency=4,
+              timeout=300, stop=None):
+    """Run a bounded conversation. Reuse the original configuration to recover recorded turns."""
+    limits = [(max_rounds, 32), (max_sessions, 128), (max_messages, 512),
+              (concurrency, 16), (timeout, 86400)]
+    if any(type(n) is not int or not 1 <= n <= limit for n, limit in limits):
+        raise ValueError("invalid swarm limits")
+    if not _name(run_id, 48) or not _name(user_id, 32) or not _text(task, 4096):
+        raise ValueError("invalid swarm ID, user ID or task")
+    if (not isinstance(deployments, dict) or not 2 <= len(deployments) <= 16
+            or not _name(leader) or leader not in deployments
+            or not isinstance(routes, dict) or routes.keys() != deployments.keys()):
+        raise ValueError("provide 2–16 pinned agents and a route list for each")
+    deployments = dict(deployments)
+    for name, pin in deployments.items():
+        peers = routes[name]
+        if (not _name(name) or not isinstance(pin, str) or not re.fullmatch("[0-9a-f]{64}", pin)
+                or not isinstance(peers, list) or len(peers) > 15
+                or any(not _name(peer) or peer == name or peer not in deployments for peer in peers)
+                or len(set(peers)) != len(peers)):
+            raise ValueError("invalid deployment or route")
+    routes = {name: frozenset(peers) for name, peers in routes.items()}
+    deadline = time.monotonic() + timeout
+    trace = []
+    sent = 0
+    states = {}
+    inboxes = {leader: [{"from": None, "text": task, "origins": []}]}
+
+    def check():
+        if stop is not None and stop.is_set():
+            raise SwarmError("swarm stopped", trace)
+        if time.monotonic() >= deadline:
+            raise SwarmError("swarm deadline reached", trace)
+
+    def receive(turn):
+        check()
+        return turn["agent"], client.result(turn["session_id"], max_event_bytes=262144)
+
+    for number in range(1, max_rounds + 1):
+        check()
+        if len(trace) + len(inboxes) > max_sessions:
+            raise SwarmError("session budget exceeded", trace)
+        try:
+            _check_routes(client, deployments, routes)
+        except Exception as exc:
+            reason = str(exc) if isinstance(exc, SwarmError) else "cannot verify deployment inventory"
+            raise SwarmError(reason, trace) from None
+        requests = []
+        for agent, messages in sorted(inboxes.items()):
+            payload = {"protocol": "sentra.swarm.v1", "run_id": run_id, "round": number,
+                       "agent": agent, "leader": leader, "peers": sorted(routes[agent]),
+                       "messages": messages, "state": states[agent][0] if agent in states else None}
+            requests.append(dict(agent=agent, input=payload, user_id=user_id,
+                                 request_id=f"swarm:{run_id}:{number}:{agent}",
+                                 expected_digest_sha256=deployments[agent], start_policy="cold-only"))
+        check()
+        try:
+            outcomes = client.submit_batch(requests, concurrency=concurrency, stop=stop,
+                                           require_verified=True)
+        except Exception:
+            raise SwarmError("swarm admission unconfirmed", trace) from None
+        turns = [dict(round=number, agent=row["agent"], session_id=row["session_id"],
+                      state=row["state"], received=len(inboxes[row["agent"]])) for row in outcomes]
+        trace.extend(turns)
+        if len(turns) != len(requests) or any(t["state"] not in ("accepted", "existing") for t in turns):
+            raise SwarmError("swarm admission incomplete", trace)
+        # Poll first so a paused guest does not occupy a streaming worker indefinitely.
+        waiting = {turn["agent"]: turn for turn in turns}
+        try:
+            while waiting:
+                for agent, turn in list(waiting.items()):
+                    check()
+                    sid = str(UUID(turn["session_id"]))
+                    session = client.get_session(sid)
+                    if (session["id"] != sid or session["agent"] != agent
+                            or session.get("user_id") != user_id
+                            or session.get("agent_version") != deployments[agent][:12]
+                            or session.get("request_id") != f"swarm:{run_id}:{number}:{agent}"):
+                        raise SwarmError("session identity changed", trace)
+                    turn["state"] = session["status"]
+                    if session["status"] in ("failed", "expired", "cancelled"):
+                        raise SwarmError("agent turn failed", trace)
+                    if session["status"] == "completed":
+                        del waiting[agent]
+                    elif session.get("waiting") or session["status"] in ("hibernating", "hibernated"):
+                        raise SwarmError("agent turn needs attention", trace)
+                if waiting:
+                    time.sleep(min(0.25, max(0, deadline - time.monotonic())))
+            with ThreadPoolExecutor(max_workers=concurrency) as pool:
+                outputs = list(pool.map(receive, turns))
+        except SwarmError:
+            raise
+        except Exception:
+            raise SwarmError("agent result unavailable", trace) from None
+        check()
+        inboxes, final, count, states = _route(
+            outputs, inboxes, routes, leader, max_messages - sent, trace, states)
+        sent += count
+        if final is not None:
+            return {"final": final, "messages": sent, "rounds": number, "trace": trace}
+    raise SwarmError("round budget exceeded", trace)
+
+
+def main():
+    """Run an explicitly configured conversation. Read the task from stdin."""
+    import argparse
+    import json
+    import os
+    import sys
+    from sentra_agent import Client
+
+    parser = argparse.ArgumentParser(description="Route a bounded Sentra agent conversation")
+    parser.add_argument("config", help="JSON file with leader, deployments, routes and optional limits")
+    parser.add_argument("--run-id", required=True, help="unique ID, reused only for recovery")
+    parser.add_argument("--user-id", required=True, help="runtime owner of every turn")
+    args = parser.parse_args()
+    try:
+        with open(args.config, encoding="utf-8") as handle:
+            options = json.load(handle)
+        valid = {"leader", "deployments", "routes", "max_rounds", "max_sessions",
+                 "max_messages", "concurrency", "timeout"}
+        if not isinstance(options, dict) or set(options) - valid:
+            raise ValueError("unexpected options")
+        task = sys.stdin.buffer.read(4097)
+        if len(task) > 4096:
+            raise ValueError("oversized task")
+        client = Client(os.environ["SENTRA_AGENT_URL"], token=os.environ["SENTRA_AGENT_TOKEN"])
+        result = client.run_swarm(args.run_id, options.pop("leader"), task.decode("utf-8"),
+                                  user_id=args.user_id, **options)
+    except SwarmError as error:
+        print(json.dumps({"error": str(error), "trace": error.trace}), file=sys.stderr)
+        return 1
+    except (OSError, ValueError, KeyError, TypeError):
+        parser.error("check the configuration, UTF-8 task and runtime environment")
+    print(json.dumps(result))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
