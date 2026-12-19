@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import type { AgentRecord } from '../api/agents'
 
+import { defaultPolicy, dispatchSize, policyErrors, type DispatchPolicy } from './dispatchPreview'
+
 export const limits = {
   max_rounds: ['Rounds', 32], max_sessions: ['Sessions', 128], max_messages: ['Messages', 512],
   concurrency: ['Parallel turns', 16], timeout: ['Timeout in seconds', 86400],
@@ -11,6 +13,7 @@ export type Draft = {
   members: string[]
   leader: string
   edges: string[]
+  dispatch?: DispatchPolicy
   council: boolean
   quorum: number
   revisions: number
@@ -35,6 +38,12 @@ export function preset(council: boolean): Draft {
     budget: { ...blank.budget, max_rounds: 4, max_messages: 6, max_sessions: 6, concurrency: 2 } }
 }
 
+export function dispatchPreset(): Draft {
+  const members = ['dispatch-lead', 'dispatch-economy', 'dispatch-express']
+  return { ...blank, leader: members[0], members, edges: network(members, members[0], true),
+    dispatch: { ...defaultPolicy }, budget: { ...blank.budget, ...dispatchSize(2), concurrency: 2 } }
+}
+
 export function roster(draft: Draft, members: string[], leader = draft.leader): Draft {
   if (!members.includes(leader)) leader = members[0] ?? ''
   const edges = draft.edges.filter(edge => edge.split(':').every(n => members.includes(n)))
@@ -43,6 +52,7 @@ export function roster(draft: Draft, members: string[], leader = draft.leader): 
 }
 
 export function worstCase(draft: Draft) {
+  if (draft.dispatch) return dispatchSize(draft.members.length - 1)
   const cycles = draft.revisions + 1
   return { max_rounds: cycles * 2, max_sessions: draft.members.length * cycles,
     max_messages: Math.max(0, draft.members.length - 1) * (2 * cycles - 1) }
@@ -104,14 +114,24 @@ export function buildTeam(draft: Draft, inventory: AgentRecord[]) {
       errors.push('Only distinct reviewers can be mandatory.')
     }
     if (revisions > 0 && edges.size !== possible.size) errors.push('Revisions require all peer routes for feedback.')
+  }
+  if (draft.dispatch) {
+    if (draft.council) errors.push('Choose one coordination mode.')
+    if (edges.size !== possible.size) errors.push('Dispatch requires all peer routes.')
+    errors.push(...policyErrors(draft.dispatch, peers.length))
+  }
+  if (draft.council || draft.dispatch) {
     const costs = worstCase(draft)
     for (const field of Object.keys(costs) as (keyof typeof costs)[]) {
-      if (budget[field] < costs[field]) errors.push(limits[field][0] + ' must cover ' + costs[field] + ' for this council.')
+      if (budget[field] < costs[field]) errors.push(limits[field][0] + ' must cover ' + costs[field] + (draft.dispatch ? ' for dispatch.' : ' for this council.'))
     }
   } else if (budget.max_rounds < 3 || budget.max_messages < 2 || budget.max_sessions < 3) {
     warnings.push('A leader → specialist → leader exchange needs three turns and two messages.')
   }
+  const policy = draft.dispatch
   const config = errors.length ? null : { leader, deployments, routes, ...budget,
+    ...(policy ? { dispatch: { max_cost: policy.max_cost, max_seconds: policy.max_seconds,
+      min_offers: policy.min_offers, prefer: policy.prefer } } : {}),
     ...(draft.council ? { council: { quorum, revisions, must_support: [...required].sort() } } : {}) }
   return { errors, warnings, config }
 }

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { useEffect, useRef, useState } from 'react'
 import { listAgents, type AgentRecord } from '../api/agents'
-import { blank, buildTeam, limits, network, permits, preset, recheck, roster, worstCase,
+import DispatchEditor from './DispatchEditor'
+import { defaultPolicy } from '../lib/dispatchPreview'
+import { blank, dispatchPreset, buildTeam, limits, network, permits, preset, recheck, roster, worstCase,
   type Budget, type Draft } from '../lib/swarmBuilder'
 
 function toggle(values: string[], name: string) {
@@ -70,6 +72,7 @@ function Editor() {
       <button className="zf-btn zf-btn-primary" onClick={() => read(false)}>Load or refresh deployments</button>
       <button className="zf-btn zf-btn-ghost" onClick={() => edit(preset(false))}>Cutover team</button>
       <button className="zf-btn zf-btn-ghost" onClick={() => edit(preset(true))}>Canary council</button>
+      <button className="zf-btn zf-btn-ghost" onClick={() => { search(''); edit(dispatchPreset()) }}>Transfer dispatch</button>
       <button className="zf-btn zf-btn-ghost" onClick={() => { search(''); edit(blank) }}>Reset team</button>
     </div>
     <p className="sn-table-sub">Presets replace the draft with the example pack names. Deploy compatible guests before use.</p>
@@ -95,8 +98,16 @@ function Editor() {
           {!members.length && <option value="">Select participants</option>}
           {members.map(m => <option key={m}>{m}</option>)}
         </select></label>
-        <label className="block"><input type="checkbox" checked={draft.council}
-          onChange={e => edit({ ...draft, council: e.target.checked })}/> Use independent voting</label>
+        <label className="block">Coordination <select className="sn-select"
+          value={draft.council ? 'council' : draft.dispatch ? 'dispatch' : 'swarm'}
+          onChange={e => edit({ ...draft, council: e.target.value === 'council',
+            dispatch: e.target.value === 'dispatch' ? { ...defaultPolicy } : undefined })}>
+          <option value="swarm">Conversation</option>
+          <option value="council">Independent voting</option>
+          <option value="dispatch">Specialist dispatch</option>
+        </select></label>
+        {draft.dispatch && <DispatchEditor key={JSON.stringify([leader, members])}
+          workers={reviewers} policy={draft.dispatch} change={dispatch => edit({ ...draft, dispatch })}/>}
         {draft.council && <>
           <p>Changing membership or leader resets quorum to unanimity.</p>
           <label className="block">Support required <input type="number" className="sn-input" min={Math.floor(reviewers.length / 2) + 1}
@@ -146,7 +157,8 @@ function Editor() {
             onChange={e => edit({ ...draft, budget: { ...budget, [k]: e.target.valueAsNumber } })}/>
         </label>)}
       </div>
-      {draft.council && reviewers.length >= 2 && Number.isInteger(draft.revisions) && draft.revisions >= 0 && draft.revisions <= 5 &&
+      {reviewers.length >= 2 && (draft.dispatch || (draft.council && Number.isInteger(draft.revisions)
+        && draft.revisions >= 0 && draft.revisions <= 5)) &&
         <button className="zf-btn zf-btn-ghost" onClick={() => edit({ ...draft, budget: { ...budget, ...forecast } })}>
           Size for {forecast.max_rounds} rounds · {forecast.max_sessions} sessions · {forecast.max_messages} messages
         </button>}
