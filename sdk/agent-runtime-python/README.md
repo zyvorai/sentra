@@ -3,6 +3,8 @@
 Use Python 3.10+ to operate already deployed agents. The client uses only the
 standard library. Agent code still runs in the configured guest runtime.
 
+Run a [multi-agent swarm](SWARMS.md) with direct peer messages, parallel turns and verified session recovery.
+
 From the repository root run `python -m pip install ./sdk/agent-runtime-python`.
 Set SENTRA_AGENT_URL to the runtime endpoint (use HTTPS for remote hosts)
 and SENTRA_AGENT_TOKEN to a scoped bearer token.

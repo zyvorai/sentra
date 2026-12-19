@@ -1,0 +1,244 @@
+# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+import json
+import os
+import sys
+import shutil
+import subprocess
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import Mock
+from uuid import uuid4
+
+from sentra_agent import Client
+from sentra_swarm import SwarmError
+
+
+def send(to, text="hello"):
+    return {"messages": [{"to": to, "text": text}]}
+
+
+def options(names=("a", "b", "c")):
+    return dict(deployments={name: str(i) * 64 for i, name in enumerate(names)},
+                routes={name: [p for p in names if p != name] for name in names}, user_id="alex")
+
+
+def inventory(opts):
+    return [dict(name=name, version=digest[:12], digest_sha256=digest, manifest={})
+            for name, digest in opts["deployments"].items()]
+
+
+class SwarmTests(unittest.TestCase):
+    def setUp(self):
+        self.opts = options()
+        self.sessions = {}
+        self.client = Client()
+        self.client.list_agents = Mock(return_value=inventory(self.opts))
+        self.client.list_sessions = lambda: list(self.sessions.values())
+        self.client.get_session = self.sessions.__getitem__
+        self.client.create_session = Mock(side_effect=self.create)
+        self.client.result = Mock(side_effect=[send("b"), send("a"), {"final": "done"}])
+
+    def create(self, **row):
+        sid = str(uuid4())
+        self.sessions[sid] = dict(row, id=sid, status="completed",
+                                  agent_version=row["expected_digest_sha256"][:12])
+        return self.sessions[sid]
+
+    def execute(self, **kwargs):
+        return self.client.run_swarm("trial-1", "a", "private question", **{**self.opts, **kwargs})
+
+    def test_verified_round_trip_and_metadata_only_trace(self):
+        result = self.execute()
+        self.assertEqual((result["final"], result["messages"], result["rounds"]), ("done", 2, 3))
+        self.assertNotIn("private", str(result["trace"]))
+        for session in self.sessions.values():
+            self.assertEqual(session["start_policy"], "cold-only")
+            self.assertEqual(session["user_id"], "alex")
+            self.assertEqual(session["expected_digest_sha256"], self.opts["deployments"][session["agent"]])
+
+    def test_invalid_configuration_before_network(self):
+        for bad in (dict(max_rounds=True), dict(max_sessions=0), dict(timeout=0), dict(concurrency=17),
+                    dict(routes={"a": ["a"], "b": [], "c": []}), dict(user_id="../other"),
+                    dict(deployments={"a": "x", "b": "b", "c": "c"})):
+            with self.assertRaises(ValueError):
+                self.execute(**bad)
+        self.client.list_agents.assert_not_called()
+
+    def test_manifest_can_only_narrow_routes(self):
+        self.client.list_agents.return_value[0]["manifest"]["may_call"] = []
+        with self.assertRaisesRegex(SwarmError, "policy"):
+            self.execute()
+        self.client.create_session.assert_not_called()
+
+    def test_invalid_output_never_triggers_partial_delivery(self):
+        for output in ({"messages": [{"to": "b", "text": "ok"}, {"to": "unknown", "text": "x"}]},
+                       {"messages": [{"from": "a", "to": "b", "text": "x"}]}, send("a"),
+                       send("b", "☕" * 2000), {"messages": []}, {"state": [], **send("b")}, "bad"):
+            self.client.result = Mock(return_value=output)
+            with self.assertRaises(SwarmError):
+                self.execute()
+            self.assertEqual(len(self.sessions), 1)
+
+    def test_indirect_disclosure_denied(self):
+        self.opts["routes"]["a"] = ["b"]
+        self.client.result.side_effect = [send("b"), send("c")]
+        with self.assertRaisesRegex(SwarmError, "denied"):
+            self.execute()
+        self.assertEqual(len(self.sessions), 2)
+
+    def test_old_state_retains_origins(self):
+        # A -> B -> A, then A -> C -> B. B cannot relay A's cached data
+        # to a fourth agent that A has not authorized.
+        self.opts = options(("a", "b", "c", "d"))
+        self.opts["routes"]["a"].remove("d")
+        self.client.list_agents.return_value = inventory(self.opts)
+        self.client.result.side_effect = [send("b"), dict(send("a"), state="private"),
+                                          send("c"), send("b"), send("d")]
+        with self.assertRaisesRegex(SwarmError, "denied"):
+            self.execute()
+        self.assertEqual(len(self.sessions), 5)
+
+    def test_only_leader_finishes(self):
+        self.client.result.side_effect = [send("b"), {"final": "premature"}]
+        with self.assertRaisesRegex(SwarmError, "final"):
+            self.execute()
+
+    def test_limits_stop_before_next_round(self):
+        for config in (dict(max_messages=1), dict(max_sessions=1), dict(max_rounds=1)):
+            self.client.result = Mock(return_value={"messages": send("b")["messages"] + send("c")["messages"]})
+            with self.assertRaisesRegex(SwarmError, "budget"):
+                self.execute(**config)
+            self.assertEqual(len(self.sessions), 1)
+
+    def test_stop_and_paused_guest(self):
+        stop = threading.Event()
+        stop.set()
+        with self.assertRaisesRegex(SwarmError, "stopped"):
+            self.execute(stop=stop)
+        self.client.create_session.assert_not_called()
+        self.client.get_session = lambda sid: dict(self.sessions[sid], status="running", waiting=True)
+        with self.assertRaisesRegex(SwarmError, "attention") as error:
+            self.execute()
+        self.assertEqual(len(error.exception.trace), 1)
+        self.client.result.assert_not_called()
+
+    def test_resume_after_uncertain_start(self):
+        def lost(**request):
+            self.create(**request)
+            raise TimeoutError("private")
+        self.client.create_session.side_effect = lost
+        with self.assertRaises(SwarmError) as error:
+            self.execute()
+        self.assertEqual(error.exception.trace[0]["state"], "unknown")
+        self.client.create_session.side_effect = self.create
+        self.assertEqual(self.execute()["final"], "done")
+        self.assertEqual(len(self.sessions), 3)
+        with self.assertRaisesRegex(SwarmError, "incomplete"):
+            self.client.run_swarm("trial-1", "a", "changed question", **self.opts)
+        self.assertEqual(len(self.sessions), 3)
+
+    def test_identity_mismatch_and_deployment_drift(self):
+        self.client.get_session = lambda sid: dict(self.sessions[sid], user_id="other")
+        with self.assertRaisesRegex(SwarmError, "identity"):
+            self.execute()
+        self.client.get_session = self.sessions.__getitem__
+        self.client.list_agents.return_value[1]["digest_sha256"] = "f" * 64
+        with self.assertRaisesRegex(SwarmError, "deployment"):
+            self.execute()
+        self.assertEqual(len(self.sessions), 1)
+
+
+class Runtime(BaseHTTPRequestHandler):
+    """Loopback runtime stub. Execute the actual example guests under Node."""
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, data, stream=False):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream" if stream else "application/json")
+        self.end_headers()
+        raw = json.dumps(data)
+        self.wfile.write((("data: " + raw + "\n\n") if stream else raw).encode())
+
+    def do_GET(self):
+        sessions = self.server.sessions
+        if self.path == "/v1/agents":
+            return self.reply({"items": inventory(self.server.opts)})
+        if self.path == "/v1/sessions":
+            return self.reply({"items": list(sessions.values())})
+        sid = self.path.split("/")[3]
+        if "/events?" in self.path:
+            return self.reply(dict(session_id=sid, seq=1, kind="session.result",
+                                   data=self.server.results[sid]), True)
+        self.reply(sessions[sid])
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        request = body["request"]
+        name = request["agent"]
+        pin = self.server.opts["deployments"][name]
+        if self.path != "/v1/sessions/verified" or body["expected_digest_sha256"] != pin:
+            return self.send_error(412)
+        if request["input"]["round"] in (2, 3):
+            self.server.parallel.wait(timeout=5)
+        script = f'import agent from "./{name}.ts"; console.log(JSON.stringify(await agent.run({{input:JSON.parse(process.argv[1])}})))'
+        raw = subprocess.check_output(["node", "--input-type=module", "-e", script,
+                                       json.dumps(request["input"])], cwd=self.server.folder, timeout=10)
+        sid = str(uuid4())
+        self.server.results[sid] = json.loads(raw)
+        session = dict(request, id=sid, agent_version=pin[:12], status="completed")
+        self.server.sessions[sid] = session
+        self.reply(session)
+
+
+@unittest.skipUnless(shutil.which("node"), "requires Node 22.18+")
+class GuestIntegration(unittest.TestCase):
+    def test_live_guest_exchange_over_local_http_and_sse(self):
+        major, minor = map(int, subprocess.check_output(
+            ["node", "-p", "process.versions.node"]).decode().split(".")[:2])
+        if (major, minor) < (22, 18):
+            self.skipTest("requires Node 22.18+")
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as directory, ThreadingHTTPServer(("127.0.0.1", 0), Runtime) as server:
+            server.opts = options(("swarm-lead", "swarm-copy", "swarm-gate"))
+            server.sessions, server.results = {}, {}
+            server.parallel = threading.Barrier(2)
+            server.folder = directory
+            folder = Path(directory)
+            (folder / "package.json").write_text('{"type":"module"}')
+            sdk = root / "sdk/agent-runtime/src/index.js"
+            for name in server.opts["deployments"]:
+                source = (root / "examples/merion-agents" / name / "agent.ts").read_text()
+                (folder / (name + ".ts")).write_text(source.replace("@zyvor/sentra-agent", sdk.as_uri()))
+            thread = threading.Thread(target=server.serve_forever, args=(0.01,))
+            thread.start()
+            try:
+                client = Client(f"http://127.0.0.1:{server.server_port}", timeout=10)
+                task = json.dumps(dict(remainingMiB=92160, rateMiBs=128, budgetSeconds=300, overheadSeconds=60))
+                for _ in range(2):
+                    result = client.run_swarm("cutover", "swarm-lead", task, **server.opts)
+                    self.assertEqual(result["final"], "Hold. Transfer 720 s, total downtime 780 s.")
+                    self.assertEqual((result["rounds"], result["messages"]), (4, 6))
+                    self.assertEqual(len(server.sessions), 6)
+                inbox = [s["input"] for s in server.sessions.values() if s["input"]["round"] == 4][0]
+                self.assertEqual([m["from"] for m in inbox["messages"]], ["swarm-copy", "swarm-gate"])
+                self.assertIsNone(inbox["state"])
+                config = folder / "team.json"
+                config.write_text(json.dumps(dict(leader="swarm-lead", **{
+                    k: server.opts[k] for k in ("deployments", "routes")})))
+                command = [sys.executable, "-m", "sentra_swarm", str(config),
+                           "--run-id", "cli-test", "--user-id", "alex"]
+                env = dict(os.environ, SENTRA_AGENT_TOKEN="loopback-only",
+                           SENTRA_AGENT_URL=f"http://127.0.0.1:{server.server_port}")
+                output = subprocess.check_output(command, env=env, timeout=20,
+                                                 input=task.replace("300", "900").encode())
+                self.assertEqual(json.loads(output)["final"],
+                                 "Fits the time budget. Transfer 720 s, total downtime 780 s.")
+                self.assertEqual(len(server.sessions), 12)
+            finally:
+                server.shutdown()
+                thread.join()
