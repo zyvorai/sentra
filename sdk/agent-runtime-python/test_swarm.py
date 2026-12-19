@@ -15,6 +15,11 @@ from uuid import uuid4
 from sentra_agent import Client
 from sentra_swarm import SwarmError
 
+# Tests run `python -m sentra_swarm` in child processes. `unittest discover -s DIR`
+# puts DIR on sys.path but the children start in the caller's cwd, so hand them DIR.
+os.environ["PYTHONPATH"] = os.pathsep.join(
+    filter(None, [str(Path(__file__).resolve().parent), os.environ.get("PYTHONPATH")]))
+
 
 def send(to, text="hello"):
     return {"messages": [{"to": to, "text": text}]}
