@@ -194,3 +194,59 @@ In the vote phase each reviewer receives a single message with the proposal. Ret
 The Python method accepts the same council configuration. The CLI returns exit code 0 for a supported recommendation, 3 for human_review, 1 for a stopped swarm and 2 for invalid configuration. For human_review the final field is null. The caller must arrange any human follow-up. The router never grants permission to act or contacts a reviewer outside the configured panel.
 
 The full JSON includes proposals, votes, reasons and session IDs. Use --counts-only to omit those details from CLI output. Runtime records still contain the original inputs and results. In **Runs → Swarms**, select a council and inspect each completed vote round. The console checks the proposal against the leader's result and requires the complete roster before displaying counts. The router result remains authoritative.
+
+## Recover a stopped coordinator
+
+Use this workflow when a coordinator exited between rounds. Stop any other
+coordinator for the run first. Use the original runtime, credentials, pinned
+team, owner, run ID and exact stdin bytes, including any trailing newline.
+
+```sh
+umask 077
+sentra-swarm team.json --run-id cutover --user-id alex --inspect < task.json > plan.json
+```
+
+Check the exit status before using the file. Compare the session IDs and round
+count with any prior trace or admission log. Inspection reads deployment and
+session inventories, individual sessions and recorded result events. It
+reconstructs inboxes, private state, origin checks and council votes locally.
+It never submits sessions. Keep the plan private. It contains identifiers,
+deployment pins, routes, limits and optional voting rules. Task text, messages,
+state, proposals, votes and answers are omitted.
+
+| Inspection result | Action |
+| --- | --- |
+| Exit 0, ready | Review next_agents and confirm the last recorded round was the last admitted round. |
+| Exit 0, complete | Resume with the snapshot to retrieve the original result without new sessions. |
+| Exit 1 | Check stderr for a reason and available trace. Resolve waiting turns or investigate missing, inconsistent or unavailable history, then inspect again. |
+| Exit 2 | Check arguments, configuration, task encoding and runtime environment. |
+
+After reviewing a successful snapshot, run the following command.
+
+```sh
+sentra-swarm team.json --run-id cutover --user-id alex --resume-from plan.json < task.json
+```
+
+The SDK exposes the same two operations. Keep the original team dictionary
+separate from the returned plan.
+
+```python
+plan = client.run_swarm("cutover", task=task, user_id="alex", inspect=True, **team)
+# Review the plan before continuing.
+result = client.run_swarm("cutover", task=task, user_id="alex", resume_from=plan, **team)
+```
+
+Resume checks the live snapshot against the supplied one before proceeding.
+It reads recorded rounds directly and rechecks the completed history before
+each new batch. A partial round, duplicate key, changed task, replaced session,
+unfinished turn or changed budget blocks continuation. Recovery uses the
+original session, message and round limits across the whole run. Timeout
+starts afresh and includes replay. A council can use --counts-only on resume.
+
+**Retention and concurrency matter.** A whole trailing round purged before
+inspection looks like a round that never started. If retention or an uncertain
+submission could explain missing work, reconcile with independent records
+before resuming. The snapshot assumes immutable recorded results and complete
+visibility. It provides no distributed lock or atomic guarantee across reads
+and admissions. Preserve the snapshot until reconciliation finishes. A plain
+launch with the same ID can submit missing turns without these recovery checks.

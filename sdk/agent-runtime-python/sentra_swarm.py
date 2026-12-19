@@ -6,6 +6,7 @@ import re
 import time
 from uuid import UUID
 
+from sentra_batch import _match, _same
 from sentra_council import Council, CouncilError, counts_only
 
 
@@ -156,10 +157,84 @@ def check_swarm(client, leader, *, deployments, routes, council=None, max_rounds
     return summary
 
 
+class _History:
+    """Replay only intact rounds. Check inventory again at each write boundary."""
+
+    def __init__(self, client, run_id, user_id, limits, team, trace):
+        self.client = client
+        self.prefix = f"swarm:{run_id}:"
+        self.trace = trace
+        self.context = dict(format="sentra.recovery.v1", run_id=run_id, user_id=user_id,
+                            limits=limits, team=team)
+        self.expected = {}
+        self.records = self.inventory()
+        if not self.records:
+            raise SwarmError("no recorded swarm sessions")
+        self.last = max(self.records)
+
+    def inventory(self):
+        found = {}
+        seen = set()
+        try:
+            rows = self.client.list_sessions()
+            if not isinstance(rows, list):
+                raise ValueError
+            for row in rows:
+                key = row.get("request_id") or ""
+                if not key.startswith(self.prefix):
+                    continue
+                raw, agent = key[len(self.prefix):].split(":")
+                number = int(raw)
+                sid = row["id"]
+                if (str(number) != raw or not 1 <= number <= self.context["limits"]["rounds"]
+                        or agent not in self.context["team"]["deployments"]
+                        or row["agent"] != agent or row.get("user_id") != self.context["user_id"]
+                        or str(UUID(sid)) != sid or sid in seen
+                        or agent in found.setdefault(number, {})
+                        or len(seen) >= self.context["limits"]["sessions"]):
+                    raise ValueError
+                seen.add(sid)
+                found[number][agent] = row
+        except Exception:
+            raise SwarmError("cannot verify swarm inventory", self.trace) from None
+        return found
+
+    def replay(self, number, requests):
+        rows = self.records.get(number, {})
+        if rows.keys() != {req["agent"] for req in requests}:
+            raise SwarmError("missing or unexpected recorded turns", self.trace)
+        outcomes = []
+        for req in requests:
+            row = rows[req["agent"]]
+            if not _match(req, row):
+                raise SwarmError("recorded turn does not match", self.trace)
+            outcomes.append(dict(agent=req["agent"], session_id=row["id"], state="existing"))
+        return outcomes
+
+    def checkpoint(self, number, sent, recipients):
+        if number < self.last:
+            raise SwarmError("recorded sessions after final answer", self.trace)
+        live = self.inventory()
+        if sum(map(len, live.values())) != len(self.trace):
+            raise SwarmError("swarm inventory changed", self.trace)
+        for turn in self.trace:
+            row = live.get(turn["round"], {}).get(turn["agent"], {})
+            sid = turn["session_id"]
+            if (row.get("id") != sid or row.get("status") != "completed"
+                    or not _match(self.expected[sid], row)):
+                raise SwarmError("swarm history changed", self.trace)
+        return dict(self.context, status="ready" if recipients else "complete",
+                    rounds=number, messages=sent, trace=list(self.trace),
+                    next_agents=sorted(recipients))
+
+
+_START = object()
+
+
 def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
               max_rounds=8, max_sessions=32, max_messages=64, concurrency=4,
-              timeout=300, stop=None, council=None):
-    """Run a bounded conversation. Reuse the original configuration to recover recorded turns."""
+              timeout=300, stop=None, council=None, inspect=False, resume_from=_START):
+    """Use inspect=True to read history or resume_from=<snapshot> to continue it."""
     if not _name(run_id, 48) or not _name(user_id, 32) or not _text(task, 4096):
         raise ValueError("invalid swarm ID, user ID or task")
     deployments, routes, panel = _prepare(leader, deployments, routes, council, max_rounds,
@@ -175,6 +250,27 @@ def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
             raise SwarmError("swarm stopped", trace)
         if time.monotonic() >= deadline:
             raise SwarmError("swarm deadline reached", trace)
+
+    if type(inspect) is not bool or (resume_from is not _START and
+            (inspect or not isinstance(resume_from, dict))):
+        raise ValueError("provide either inspect=True or a recovery snapshot")
+    history = None
+    if inspect or resume_from is not _START:
+        check()
+        limits = dict(rounds=max_rounds, sessions=max_sessions, messages=max_messages)
+        team = dict(leader=leader, deployments=deployments,
+                    routes={k: sorted(v) for k, v in routes.items()},
+                    council=panel.policy if panel else None)
+        history = _History(client, run_id, user_id, limits, team, trace)
+
+    def finish(result):
+        if history:
+            snapshot = history.checkpoint(result["rounds"], sent, [])
+            if inspect:
+                return snapshot
+            if resume_from is not _START and not _same(snapshot, resume_from):
+                raise SwarmError("stale recovery snapshot", trace)
+        return result
 
     def receive(turn):
         check()
@@ -200,16 +296,32 @@ def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
                                  request_id=f"swarm:{run_id}:{number}:{agent}",
                                  expected_digest_sha256=deployments[agent], start_policy="cold-only"))
         check()
-        try:
-            outcomes = client.submit_batch(requests, concurrency=concurrency, stop=stop,
-                                           require_verified=True)
-        except Exception:
-            raise SwarmError("swarm admission unconfirmed", trace) from None
+        if history and number <= history.last:
+            outcomes = history.replay(number, requests)
+        else:
+            if history:
+                snapshot = history.checkpoint(number - 1, sent, inboxes)
+                if inspect:
+                    return snapshot
+                if resume_from is not _START:
+                    if not _same(snapshot, resume_from):
+                        raise SwarmError("stale recovery snapshot", trace)
+                    resume_from = _START
+                check()
+            try:
+                outcomes = client.submit_batch(requests, concurrency=concurrency, stop=stop,
+                                               require_verified=True)
+            except Exception:
+                raise SwarmError("swarm admission unconfirmed", trace) from None
         turns = [dict(round=number, agent=row["agent"], session_id=row["session_id"],
                       state=row["state"], received=len(inboxes[row["agent"]])) for row in outcomes]
         trace.extend(turns)
         if len(turns) != len(requests) or any(t["state"] not in ("accepted", "existing") for t in turns):
             raise SwarmError("swarm admission incomplete", trace)
+        if history:
+            by_agent = {req["agent"]: req for req in requests}
+            for turn in turns:
+                history.expected[turn["session_id"]] = by_agent[turn["agent"]]
         # Poll first so a paused guest does not occupy a streaming worker indefinitely.
         waiting = {turn["agent"]: turn for turn in turns}
         try:
@@ -223,6 +335,14 @@ def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
                             or session.get("agent_version") != deployments[agent][:12]
                             or session.get("request_id") != f"swarm:{run_id}:{number}:{agent}"):
                         raise SwarmError("session identity changed", trace)
+                    if history and not _match(history.expected[sid], session):
+                        raise SwarmError("session input changed", trace)
+                    if history and number <= history.last and session["status"] != "completed":
+                        status = session["status"]
+                        turn["state"] = status if status in (
+                            "failed", "expired", "cancelled", "hibernating", "hibernated"
+                        ) else "waiting" if session.get("waiting") else "pending"
+                        raise SwarmError("recorded turn is unfinished", trace)
                     turn["state"] = session["status"]
                     if session["status"] in ("failed", "expired", "cancelled"):
                         raise SwarmError("agent turn failed", trace)
@@ -247,15 +367,15 @@ def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
                     outputs, decision = panel.vote(outputs)
                     if decision:
                         answer = panel.proposals[-1] if decision["status"] == "supported" else None
-                        return dict(final=answer, decision=decision, messages=sent,
-                                    rounds=number, trace=trace)
+                        return finish(dict(final=answer, decision=decision, messages=sent,
+                                    rounds=number, trace=trace))
             except CouncilError as exc:
                 raise SwarmError(str(exc), trace) from None
         inboxes, final, count, states = _route(
             outputs, inboxes, routes, leader, max_messages - sent, trace, states)
         sent += count
         if final is not None:
-            return {"final": final, "messages": sent, "rounds": number, "trace": trace}
+            return finish(dict(final=final, messages=sent, rounds=number, trace=trace))
     raise SwarmError("round budget exceeded", trace)
 
 
@@ -273,9 +393,16 @@ def main():
     parser.add_argument("--user-id", help="runtime owner of every turn")
     parser.add_argument("--counts-only", action="store_true",
                         help="council only: omit identifiers, proposals and ballot text")
-    parser.add_argument("--check", action="store_true",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--inspect", action="store_true",
+                      help="reconstruct recorded rounds without admitting sessions")
+    mode.add_argument("--resume-from", metavar="FILE",
+                      help="continue only if the inspected snapshot still matches")
+    mode.add_argument("--check", action="store_true",
                         help="verify configuration and live deployment pins without starting sessions")
     args = parser.parse_args()
+    if args.inspect and args.counts_only:
+        parser.error("--inspect produces a snapshot with identifiers")
     if args.check and (args.run_id or args.user_id or args.counts_only):
         parser.error("--check accepts only the config file")
     if not args.check and (not args.run_id or not args.user_id):
@@ -305,7 +432,18 @@ def main():
         task = sys.stdin.buffer.read(4097)
         if len(task) > 4096:
             raise ValueError("oversized task")
-        result = client.run_swarm(args.run_id, options.pop("leader"), task.decode("utf-8"),
+        if args.resume_from is not None:
+            with open(args.resume_from, encoding="utf-8") as handle:
+                raw = handle.read(131073)
+                if len(raw) > 131072:
+                    raise ValueError("oversized snapshot")
+                snapshot = json.loads(raw, object_pairs_hook=unique)
+            if not isinstance(snapshot, dict):
+                raise ValueError("invalid snapshot")
+            options["resume_from"] = snapshot
+        if args.inspect:
+            options["inspect"] = True
+        result = run_swarm(client, args.run_id, options.pop("leader"), task.decode("utf-8"),
                                   user_id=args.user_id, **options)
     except SwarmError as error:
         failure = {"error": str(error)}
