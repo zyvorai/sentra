@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import type { SessionView } from '../api/agents'
 import { leaderAnswer } from '../api/swarmMonitor'
+import DispatchBallots from './DispatchBallots'
 import DispatchHistoryPanel from './DispatchHistoryPanel'
 import { phase } from '../lib/dispatchHistory'
 import SwarmCouncil from './SwarmCouncil'
@@ -71,6 +72,7 @@ function Timeline({ swarm }: { swarm: Conversation }) {
         {' '}{swarm.count} peer messages · {swarm.blockers.length} turns need attention</p>
       {swarm.warnings.map(warning => <p role="alert" key={warning}>{warning}</p>)}
       {swarm.dispatch && <DispatchHistoryPanel key={swarm.key} history={swarm.dispatch}/>}
+      {swarm.dispatch?.verification && <DispatchBallots swarm={swarm}/>}
       {!swarm.hasDispatch && swarm.turns[0].council ? <SwarmCouncil swarm={swarm}/> : swarm.candidate ? <Answer key={swarm.candidate.id} id={swarm.candidate.id}/> :
         <p>No unambiguous final leader turn is available. Check the router for the conversation outcome.</p>}
       <p className="sn-table-sub">The router can stop after a guest finishes. Verify its trace before relying on an answer.</p>

@@ -53,18 +53,29 @@ export function verificationErrors(policy: Verification, peers: string[], pins: 
 
 export type Vote = 'approve' | 'reject' | 'abstain' | 'revise'
 
-export function previewVotes(policy: Verification, votes: Map<string, Vote>, revision: number) {
+export function evaluateVotes(policy: Verification, votes: Map<string, Vote>, revision: number) {
   const { reviewers, quorum, revisions, required } = policy
   if (ruleErrors(policy).length || !Number.isInteger(revision) || revision < 0 || revision > revisions) {
-    return 'Check the verification settings.'
+    return 'invalid'
   }
   const ballots = reviewers.map(n => votes.get(n))
-  if (ballots.some(v => !v || (v === 'revise' && !revisions))) return 'Choose a verdict for each reviewer.'
-  if (ballots.includes('reject')) return 'Human review · a reviewer rejected the answer.'
-  if (ballots.includes('revise')) return revision < revisions ?
-    'Request a correction and collect fresh votes.' : 'Human review · correction limit reached.'
-  const missing = required.filter(name => votes.get(name) !== 'approve')
-  if (missing.length) return 'Human review · missing mandatory approval from ' + missing.join(', ') + '.'
-  if (ballots.filter(v => v === 'approve').length < quorum) return 'Human review · too few approvals.'
-  return 'Approved · release the reviewed answer.'
+  if (ballots.some(v => !v || (v === 'revise' && !revisions))) return 'incomplete'
+  if (ballots.includes('reject')) return 'rejected'
+  if (ballots.includes('revise')) return revision < revisions ? 'revise' : 'limit'
+  if (required.some(name => votes.get(name) !== 'approve')) return 'mandatory'
+  return ballots.filter(v => v === 'approve').length < quorum ? 'quorum' : 'approved'
+}
+
+export function previewVotes(policy: Verification, votes: Map<string, Vote>, revision: number) {
+  const missing = policy.required.filter(name => votes.get(name) !== 'approve')
+  return {
+    invalid: 'Check the verification settings.',
+    incomplete: 'Choose a verdict for each reviewer.',
+    rejected: 'Human review · a reviewer rejected the answer.',
+    revise: 'Request a correction and collect fresh votes.',
+    limit: 'Human review · correction limit reached.',
+    mandatory: 'Human review · missing mandatory approval from ' + missing.join(', ') + '.',
+    quorum: 'Human review · too few approvals.',
+    approved: 'Approved · release the reviewed answer.',
+  }[evaluateVotes(policy, votes, revision)]
 }
