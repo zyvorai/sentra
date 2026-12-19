@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { useEffect, useRef, useState } from 'react'
 import { listAgents, type AgentRecord } from '../api/agents'
+import SwarmImport, { PinReview } from './SwarmImport'
 import VerificationEditor from './VerificationEditor'
 import DispatchEditor from './DispatchEditor'
 import { defaultPolicy } from '../lib/dispatchPreview'
@@ -16,6 +17,7 @@ const number = (n: number) => Number.isFinite(n) ? n : ''
 function Editor() {
   const [inventory, store] = useState<AgentRecord[]>([])
   const [draft, set] = useState<Draft>(blank)
+  const [generation, reset] = useState(0)
   const [filter, search] = useState('')
   const [busy, lock] = useState(false)
   const [notice, tell] = useState('')
@@ -38,6 +40,11 @@ function Editor() {
     set(next)
     warn('')
     tell('')
+  }
+  function replace(next: Draft) {
+    search('')
+    reset(n => n + 1)
+    edit(next)
   }
   async function read(download: boolean) {
     if (pending.current) return
@@ -73,13 +80,15 @@ function Editor() {
   return <fieldset className="min-w-0 space-y-4" disabled={busy}>
     <p>Build a Python SDK team from deployed agents. Exporting reads the inventory again.
       It creates no sessions and makes no permission changes.</p>
+    <SwarmImport inventory={inventory} apply={replace}/>
+    <PinReview inventory={inventory} draft={draft} change={edit}/>
     <div className="flex flex-wrap gap-2">
       <button className="zf-btn zf-btn-primary" onClick={() => read(false)}>Load or refresh deployments</button>
-      <button className="zf-btn zf-btn-ghost" onClick={() => edit(preset(false))}>Cutover team</button>
-      <button className="zf-btn zf-btn-ghost" onClick={() => edit(preset(true))}>Canary council</button>
-      <button className="zf-btn zf-btn-ghost" onClick={() => { search(''); edit(dispatchPreset()) }}>Transfer dispatch</button>
-      <button className="zf-btn zf-btn-ghost" onClick={() => { search(''); edit(verifiedPreset()) }}>Verified transfer</button>
-      <button className="zf-btn zf-btn-ghost" onClick={() => { search(''); edit(blank) }}>Reset team</button>
+      <button className="zf-btn zf-btn-ghost" onClick={() => replace(preset(false))}>Cutover team</button>
+      <button className="zf-btn zf-btn-ghost" onClick={() => replace(preset(true))}>Canary council</button>
+      <button className="zf-btn zf-btn-ghost" onClick={() => replace(dispatchPreset())}>Transfer dispatch</button>
+      <button className="zf-btn zf-btn-ghost" onClick={() => replace(verifiedPreset())}>Verified transfer</button>
+      <button className="zf-btn zf-btn-ghost" onClick={() => replace(blank)}>Reset team</button>
     </div>
     <p className="sn-table-sub">Presets replace the draft with the example pack names. Deploy compatible guests before use.</p>
     <div className="grid gap-4 lg:grid-cols-2">
@@ -113,9 +122,9 @@ function Editor() {
           <option value="dispatch">Specialist dispatch</option>
         </select></label>
         {draft.dispatch && <>
-          <VerificationEditor key={JSON.stringify([leader, members])} peers={reviewers} policy={draft.verification}
+          <VerificationEditor key={JSON.stringify([generation, leader, members])} peers={reviewers} policy={draft.verification}
             change={verification => edit({ ...draft, verification })}/>
-          <DispatchEditor key={JSON.stringify([leader, bidders])}
+          <DispatchEditor key={JSON.stringify([generation, leader, bidders])}
             workers={bidders} policy={draft.dispatch} change={dispatch => edit({ ...draft, dispatch })}/>
         </>}
         {draft.council && <>

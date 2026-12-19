@@ -12,6 +12,7 @@ export const limits = {
 
 export type Budget = Record<keyof typeof limits, number>
 export type Draft = {
+  savedPins?: Record<string, string>
   members: string[]
   leader: string
   edges: string[]
@@ -86,6 +87,21 @@ function whole(n: number, floor: number, max: number) {
   return Number.isInteger(n) && n >= floor && n <= max
 }
 
+export function pinChanges(draft: Draft, inventory: AgentRecord[]) {
+  const changes = []
+  for (const name of draft.members) {
+    const saved = draft.savedPins?.[name]
+    if (typeof saved !== 'string') continue
+    const matches = inventory.filter(a => a.name === name)
+    if (matches.length !== 1) continue
+    const { digest_sha256: live, version } = matches[0]
+    if (typeof live === 'string' && /^[a-f0-9]{64}$/.test(live) && live.slice(0, 12) === version && live !== saved) {
+      changes.push({ name, saved, live })
+    }
+  }
+  return changes
+}
+
 export function buildTeam(draft: Draft, inventory: AgentRecord[]) {
   const { members, leader, required, budget, revisions, quorum } = draft
   const errors: string[] = []
@@ -107,6 +123,9 @@ export function buildTeam(draft: Draft, inventory: AgentRecord[]) {
     if (a.manifest.credentials?.length) warnings.push(name + ' has configured credentials.')
     return [name, a.digest_sha256]
   }))
+  for (const change of pinChanges(draft, inventory)) {
+    errors.push(change.name + ' has a different deployment digest. Review the change before export.')
+  }
   const edges = new Set(draft.edges)
   const possible = new Set(network(ids, leader, true))
   if (edges.size !== draft.edges.length || draft.edges.some(e => !possible.has(e))) errors.push('Invalid route selection.')

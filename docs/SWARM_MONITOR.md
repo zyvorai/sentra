@@ -176,3 +176,32 @@ the failure or confirm the final router decision.
 membership and route change counts, and flags for changed leaders, selections
 and policies. It omits individual route labels, participant names, version
 strings, run IDs, quotes, ballots, task text and answers.
+
+## Reuse a saved team and review deployment changes
+
+Open **Runs → Swarms → Build a swarm team → Import team.json**. Select a
+UTF-8 JSON file up to 128 KiB. The console reads it locally. It never uploads
+the file, starts a session or changes a deployment.
+
+1. Preview the coordination mode, leader, participants and route count.
+   Verified dispatch teams also identify who will receive the full task.
+   Click **Discard file** to keep the existing draft, or **Replace draft
+   with saved team** to load the file and clear sample votes and quotes.
+2. Load or refresh deployments. Missing agents, ambiguous names, invalid
+   versions or routes blocked by the current manifest prevent export.
+3. For a changed build, compare the full saved and deployed digests with
+   your approved build records. Even a change after the first 12 characters
+   blocks export. **Use deployed digest** updates that participant in the
+   draft only. Reimport the original file to restore its pins.
+4. Review the edited policy, routes and limits. **Recheck and download
+   team.json** reads the inventory again. If the deployments change during
+   review, refresh and inspect the new differences. Use a fresh run ID
+   after changing pins or policy. Recovery requires the original team.
+
+The importer accepts conversation, council, dispatch and verified dispatch
+files. It uses SDK defaults for omitted optional fields. Export normalizes
+field order and defaults. The builder requires two-way leader routes and
+whole-number limits. Duplicate JSON fields, unknown options, invalid rosters
+and incomplete budgets for the configured protocol fail before the draft
+changes. Use a team configuration file without runtime credentials, tasks,
+recovery snapshots or session records.
