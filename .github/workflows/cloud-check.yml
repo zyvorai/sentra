@@ -1,0 +1,33 @@
+name: cloud-check
+
+# Shell side of `sentractl cloud check`: scripts/lib/cloud-check.sh and the installer preflight, tested against the
+# fixtures in tests/fixtures/cloud (no network, no root). The Rust side runs in sentractl.yml and ci.yml.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/lib/cloud-check.sh"
+      - "scripts/cloud/**"
+      - "tests/cloud/**"
+      - "tests/fixtures/cloud/**"
+      - ".github/workflows/cloud-check.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/lib/cloud-check.sh"
+      - "scripts/cloud/**"
+      - "tests/cloud/**"
+      - "tests/fixtures/cloud/**"
+      - "backend/sentractl/src/cloud.rs"
+      - ".github/workflows/cloud-check.yml"
+
+jobs:
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: shellcheck
+        run: shellcheck -x --severity=warning scripts/lib/cloud-check.sh scripts/cloud/*.sh
+      - name: fixture tests
+        run: bash tests/cloud/test-cloud-check.sh

@@ -8,6 +8,13 @@ echo "Zyvor suite — zyvor.dev · HyperSDK · © 2026"
 echo "No git clone required after you have this tree."
 echo ""
 
+# Cloud / KVM preflight (SENTRA_CLOUD_PREFLIGHT=warn|strict|skip; default warn, never stops the install)
+if [ -f scripts/cloud/preflight.sh ]; then
+    # shellcheck source=cloud/preflight.sh
+    . scripts/cloud/preflight.sh
+    cloud_preflight || exit 1
+fi
+
 # Build backend
 echo "[1/6] Building backend..."
 cd backend

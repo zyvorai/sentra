@@ -12,6 +12,7 @@ Private cloud control plane driving VM lifecycle over FluxVM's REST API — no l
 | **Product overview + metrics** | [PRODUCT_OVERVIEW.md](PRODUCT_OVERVIEW.md) |
 | **FAQ** | [quick-reference/faq.md](quick-reference/faq.md) |
 | **Kubernetes** (DaemonSets, Helm, lab deploy) | [KUBERNETES.md](KUBERNETES.md) |
+| **Public cloud** (KVM readiness, provider notes) | [cloud/README.md](cloud/README.md) |
 | **Docker / Podman** | [DOCKER.md](DOCKER.md) |
 | **Quick start** (dev build) | [QUICKSTART.md](https://github.com/zyvorai/sentra/blob/main/QUICKSTART.md) |
 | **Web UX** (marketing + `/app` console) | [web-ui.md](web-ui.md) · [ux.md](ux.md) |

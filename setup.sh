@@ -428,6 +428,13 @@ main() {
     need_root
     detect_os
 
+    # Cloud / KVM preflight (SENTRA_CLOUD_PREFLIGHT=warn|strict|skip; default warn)
+    if [[ -f "${SCRIPT_DIR}/scripts/cloud/preflight.sh" ]]; then
+        # shellcheck source=scripts/cloud/preflight.sh
+        . "${SCRIPT_DIR}/scripts/cloud/preflight.sh"
+        cloud_preflight || exit 1
+    fi
+
     install_system_deps
     install_rust
     build_sentrad

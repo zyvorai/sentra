@@ -15,6 +15,7 @@
 #   logs          Show service logs
 #   demo          Run interactive demo (create VM, list, snapshot, etc.)
 #   doctor        Check system readiness
+#   cloud check   Cloud provider and KVM readiness (add --json for scripts)
 #   password      Show the admin password
 #   help          Show this help
 
@@ -1090,6 +1091,14 @@ cmd_demo() {
     echo ""
 }
 
+# ── cloud ───────────────────────────────────────────────────────────────
+cmd_cloud() {
+    local lib="$SCRIPT_DIR/scripts/lib/cloud-check.sh"
+    [[ -f "$lib" ]] || lib="/usr/share/sentrad/scripts/lib/cloud-check.sh"
+    [[ -f "$lib" ]] || { err "cloud-check.sh not found next to sentrad-ctl"; return 1; }
+    bash "$lib" "$@"
+}
+
 # ── help ────────────────────────────────────────────────────────────────
 cmd_help() {
     echo ""
@@ -1127,6 +1136,7 @@ cmd_help() {
     echo "  verify            Post-install smoke test (API, auth, VM CRUD, backups)"
     echo "  health            Deep health check (API, disk, DB, timers, resources)"
     echo "  doctor            Check system readiness (deps, tools, services)"
+    echo "  cloud check       Cloud provider + KVM readiness with provider-specific fixes (--json)"
     echo "  tls               Generate self-signed TLS certificate (auto-sudo)"
     echo "  password          Show the admin password"
     echo "  password --lab-reset [PW]  Reseed admin (default Admin@321)"
@@ -1175,6 +1185,7 @@ main() {
         logs)       cmd_logs "$@" ;;
         password)   cmd_password "$@" ;;
         doctor)     cmd_doctor "$@" ;;
+        cloud)      cmd_cloud "$@" ;;
         demo)       cmd_demo "$@" ;;
         help|--help|-h) cmd_help ;;
         *)

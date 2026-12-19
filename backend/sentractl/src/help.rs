@@ -192,6 +192,15 @@ const GROUPS: &[CmdGroup] = &[
         }],
     },
     CmdGroup {
+        emoji: "☁️",
+        title: "Cloud:",
+        commands: &[CmdEntry {
+            emoji: "🔎",
+            name: "cloud",
+            about: "Detect the cloud provider and check KVM readiness (cloud check)",
+        }],
+    },
+    CmdGroup {
         emoji: "🔐",
         title: "Networking & Security:",
         commands: &[

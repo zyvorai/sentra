@@ -378,6 +378,10 @@ enum Commands {
     #[command(subcommand)]
     Autostart(AutostartCmd),
 
+    /// Cloud provider detection and KVM readiness for this machine
+    #[command(subcommand)]
+    Cloud(CloudCmd),
+
     /// VM edge dataplane (FluxVM Network Fabric) — not Sentra SDN network-policies
     #[command(subcommand)]
     Dataplane(DataplaneCmd),
@@ -671,6 +675,13 @@ enum AutostartCmd {
         #[arg(long)]
         wait: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum CloudCmd {
+    /// Detect the cloud (DMI, then its metadata service) and check that FluxVM can run here: /dev/kvm, vmx/svm, disk, time.
+    /// Exits 1 when a check fails; prints the provider's documented remediation.
+    Check,
 }
 
 #[derive(Subcommand)]
@@ -2969,6 +2980,18 @@ impl Cli {
             );
             return Ok(());
         }
+        if let Commands::Cloud(CloudCmd::Check) = &command {
+            let report = crate::cloud::detect_and_check().await;
+            if matches!(self.output, OutputFormat::Table) {
+                print!("{}", report.render());
+            } else {
+                print_value(&serde_json::to_value(&report)?, self.output);
+            }
+            if !report.ok() {
+                std::process::exit(1);
+            }
+            return Ok(());
+        }
         if matches!(command, Commands::Config) {
             return print_config(
                 self.server.as_deref(),
@@ -3005,7 +3028,10 @@ impl Cli {
                 let token_set = auth_token(self.token.as_deref()).is_some();
                 return run_status(&client, fmt, token_set).await;
             }
-            Commands::Config | Commands::Version | Commands::Completion { .. } => {
+            Commands::Cloud(_)
+            | Commands::Config
+            | Commands::Version
+            | Commands::Completion { .. } => {
                 unreachable!()
             }
             // ── VM Management ────────────────────────────────────────────
