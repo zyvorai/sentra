@@ -26,7 +26,7 @@ def _reviewers(policy, leader, deployments):
     if "verification" not in policy:
         return None
     config = policy["verification"]
-    if not isinstance(config, dict) or set(config) - {"reviewers", "quorum", "required"}:
+    if not isinstance(config, dict) or set(config) - {"reviewers", "quorum", "required", "revisions"}:
         raise ValueError("invalid verification policy")
     names = config.get("reviewers")
     required = config.get("required", [])
@@ -42,14 +42,24 @@ def _reviewers(policy, leader, deployments):
     quorum = config.get("quorum", len(names))
     if type(quorum) is not int or not len(names) // 2 < quorum <= len(names):
         raise ValueError("verification requires a strict majority")
-    return dict(reviewers=sorted(names), quorum=quorum, required=sorted(required))
+    revisions = config.get("revisions", 0)
+    if not _integer(revisions, 5):
+        raise ValueError("verification revisions must be an integer from zero to five")
+    normalized = dict(reviewers=sorted(names), quorum=quorum, required=sorted(required))
+    # Keep existing request envelopes stable for teams without revisions.
+    if revisions:
+        normalized["revisions"] = revisions
+    return normalized
 
 
 def _verify(config, outputs):
+    verdicts = ("approve", "reject", "abstain")
+    if config.get("revisions"):
+        verdicts += ("revise",)
     ballots = []
     for agent, reply in sorted(outputs, key=lambda item: item[0]):
         if (not isinstance(reply, dict) or set(reply) != {"verdict", "reason"}
-                or reply["verdict"] not in ("approve", "reject", "abstain")):
+                or reply["verdict"] not in verdicts):
             raise DispatchError("invalid verification verdict")
         reason = reply["reason"]
         try:
@@ -60,10 +70,11 @@ def _verify(config, outputs):
             raise DispatchError("invalid verification reason")
         ballots.append(dict(reviewer=agent, **reply))
     tally = {v: sum(b["verdict"] == v for b in ballots)
-             for v in ("approve", "reject", "abstain")}
+             for v in verdicts}
     approvals = {b["reviewer"] for b in ballots if b["verdict"] == "approve"}
     missing = sorted(set(config["required"]) - approvals)
-    passed = not tally["reject"] and not missing and len(approvals) >= config["quorum"]
+    passed = (not tally["reject"] and not tally.get("revise")
+              and not missing and len(approvals) >= config["quorum"])
     return dict(passed=passed, tally=tally, missing_required=missing,
                 quorum=config["quorum"], ballots=ballots)
 
@@ -80,6 +91,11 @@ def dispatch_counts(result):
         report = decision["verification"]
         summary.update(tally=report["tally"], quorum=report["quorum"],
                        missing_required=len(report["missing_required"]))
+    if "verification_history" in decision:
+        summary["outcome"] = decision["outcome"]
+        summary["history"] = [
+            dict(revision=i, tally=r["tally"], missing_required=len(r["missing_required"]))
+            for i, r in enumerate(decision["verification_history"])]
     return summary
 
 
@@ -101,6 +117,10 @@ class Dispatch:
         if count < 2:
             raise ValueError("dispatch requires at least two workers")
         self.task = task
+        self.revisions = (self.verification or {}).get("revisions", 0)
+        self.history = []
+        self.candidates = set()
+        self.outcome = None
         self.report = None
         self.answer = None
         cost = policy.get("max_cost")
@@ -116,6 +136,11 @@ class Dispatch:
         reviewers = len(self.reviewers)
         self.worst_case = dict(rounds=6 if reviewers else 5, sessions=count + 4 + reviewers,
                                messages=2 * count + 2 + 4 * reviewers)
+        # Each correction has at most one message per reviewer to the
+        # leader, then four evidence messages per reviewer for a fresh vote.
+        self.worst_case["rounds"] += 2 * self.revisions
+        self.worst_case["sessions"] += (reviewers + 1) * self.revisions
+        self.worst_case["messages"] += 5 * reviewers * self.revisions
         if (rounds < self.worst_case["rounds"] or sessions < self.worst_case["sessions"]
                 or messages < self.worst_case["messages"]):
             raise ValueError("swarm budgets cannot cover dispatch")
@@ -126,8 +151,12 @@ class Dispatch:
         self.winner = None
 
     def envelope(self, number):
-        return dict(phase=self.phases[number - 1], policy=self.policy, deployments=self.roster,
-                    selected=self.winner)
+        phase = self.phases[number - 1] if number <= 6 else ("revise" if number % 2 else "verify")
+        envelope = dict(phase=phase, policy=self.policy, deployments=self.roster,
+                        selected=self.winner)
+        if self.revisions:
+            envelope["revision"] = max(0, (number - 5) // 2)
+        return envelope
 
     def _rank(self, outputs):
         eligible = []
@@ -160,12 +189,32 @@ class Dispatch:
         if self.report:
             decision.update(status="verified" if self.report["passed"] else "human_review",
                             verification=self.report)
+            if self.revisions:
+                decision.update(verification_history=list(self.history), outcome=self.outcome)
         return decision
+
+    def _review(self, outputs):
+        self.report = _verify(self.verification, outputs)
+        self.history.append(self.report)
+        tally = self.report["tally"]
+        if self.report["passed"]:
+            self.answer = self.candidate
+            self.outcome = "approved"
+        elif tally["reject"]:
+            self.outcome = "rejected"
+        elif not tally.get("revise"):
+            self.outcome = "insufficient_support"
+        elif len(self.history) > self.revisions:
+            self.outcome = "revision_limit"
+        else:
+            return [(vote["reviewer"], dict(messages=[_message(self.leader, vote["reason"])]))
+                    for vote in self.report["ballots"] if vote["verdict"] == "revise"]
+        return None
 
     def advance(self, number, outputs):
         """Return ordinary router outputs, or None for a terminal decision."""
         expected = self.workers if number == 2 else [self.winner if number == 4 else self.leader]
-        if number == 6:
+        if number >= 6 and number % 2 == 0:
             expected = self.reviewers
         if not expected or sorted(agent for agent, _ in outputs) != expected:
             raise DispatchError("unexpected dispatch participants")
@@ -187,16 +236,23 @@ class Dispatch:
         if number == 4:
             self.work = _field(reply, "result")
             return [(agent, dict(messages=[_message(self.leader, self.work)]))]
-        if number == 5 and self.verification:
-            self.candidate = _field(reply, "final")
-            # Preserve exact text and route all evidence through the ordinary
-            # message size, provenance and budget checks before verification.
-            evidence = (self.task, self.assignment, self.work, self.candidate)
-            return [(agent, dict(messages=[_message(name, text)
-                                          for name in self.reviewers for text in evidence]))]
-        if number == 6:
-            self.report = _verify(self.verification, outputs)
-            if self.report["passed"]:
-                self.answer = self.candidate
-            return None
+        if number >= 6 and number % 2 == 0:
+            return self._review(outputs)
+        if number >= 5 and self.verification:
+            candidate = _field(reply, "final")
+            if not isinstance(candidate, str):
+                raise DispatchError("invalid proposed answer")
+            if candidate in self.candidates:
+                self.outcome = "repeated_candidate"
+                return None
+            self.candidates.add(candidate)
+            self.candidate = candidate
+            evidence = (self.task, self.assignment, self.work, candidate)
+            delivery = dict(messages=[_message(name, text)
+                                      for name in self.reviewers for text in evidence])
+            if self.revisions:
+                # Keep the original worker result in leader state across
+                # revisions. Only the final text may change.
+                delivery["state"] = self.work
+            return [(agent, delivery)]
         return [(agent, dict(final=_field(reply, "final")))]

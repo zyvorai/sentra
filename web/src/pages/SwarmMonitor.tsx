@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import type { SessionView } from '../api/agents'
 import { leaderAnswer } from '../api/swarmMonitor'
+import DispatchHistoryPanel from './DispatchHistoryPanel'
+import { phase } from '../lib/dispatchHistory'
 import SwarmCouncil from './SwarmCouncil'
 import SwarmBuilder from './SwarmBuilder'
 import { monitor, swarmSummary, type Conversation } from '../lib/swarmMonitor'
@@ -68,7 +70,8 @@ function Timeline({ swarm }: { swarm: Conversation }) {
       <p>Leader · {swarm.leader} · {swarm.agents.length} participants · {swarm.turns.length} sessions ·
         {' '}{swarm.count} peer messages · {swarm.blockers.length} turns need attention</p>
       {swarm.warnings.map(warning => <p role="alert" key={warning}>{warning}</p>)}
-      {swarm.turns[0].council ? <SwarmCouncil swarm={swarm}/> : swarm.candidate ? <Answer key={swarm.candidate.id} id={swarm.candidate.id}/> :
+      {swarm.dispatch && <DispatchHistoryPanel key={swarm.key} history={swarm.dispatch}/>}
+      {!swarm.hasDispatch && swarm.turns[0].council ? <SwarmCouncil swarm={swarm}/> : swarm.candidate ? <Answer key={swarm.candidate.id} id={swarm.candidate.id}/> :
         <p>No unambiguous final leader turn is available. Check the router for the conversation outcome.</p>}
       <p className="sn-table-sub">The router can stop after a guest finishes. Verify its trace before relying on an answer.</p>
       <details>
@@ -93,7 +96,7 @@ function Timeline({ swarm }: { swarm: Conversation }) {
     </div>
     {!visible.length && <p>No matching turns. Clear the filters to review the whole conversation.</p>}
     {visible.map(row => <section key={row.number} className="space-y-2">
-      <h3 className="sn-section">Round {row.number}</h3>
+      <h3 className="sn-section">Round {row.number}{swarm.dispatch && ' · ' + phase(row.number)}</h3>
       <div className="grid gap-3 lg:grid-cols-2">
         {row.turns.map(t => <article key={t.id} className="glass-panel min-w-0 space-y-2 p-4">
           <Link className="sn-table-link" to={'/app/runs/' + encodeURIComponent(t.id)}>{t.agent} · {t.state}</Link>

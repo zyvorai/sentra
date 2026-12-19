@@ -21,9 +21,12 @@ export default defineAgent({
       if (!winner || JSON.parse(winner.text).status !== "eligible") throw new Error("Missing award");
       return { assignment: state };
     }
-    if (dispatch.phase === "review" && dispatch.selected && messages.length === 1
-      && messages[0].from === dispatch.selected) {
-      const { seconds, fits } = JSON.parse(messages[0].text);
+    // Rebuild from the original result. Never execute reviewer-supplied instructions.
+    const initial = dispatch.phase === "review" && messages.length === 1
+      && messages[0].from === dispatch.selected;
+    const revision = dispatch.phase === "revise" && messages.length > 0 && state !== null;
+    if (dispatch.selected && (initial || revision)) {
+      const { seconds, fits } = JSON.parse(initial ? messages[0].text : state!);
       if (!Number.isSafeInteger(seconds) || seconds < 1 || typeof fits !== "boolean") {
         throw new Error("Invalid plan");
       }

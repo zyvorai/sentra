@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import type { AgentRecord } from '../api/agents'
 
-import { defaultPolicy, dispatchSize, policyErrors, type DispatchPolicy } from './dispatchPreview'
+import { defaultPolicy, dispatchSize, policyErrors, type DispatchPolicy } from './dispatchPreview.ts'
 
 export const limits = {
   max_rounds: ['Rounds', 32], max_sessions: ['Sessions', 128], max_messages: ['Messages', 512],
