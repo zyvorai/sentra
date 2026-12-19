@@ -250,3 +250,92 @@ before resuming. The snapshot assumes immutable recorded results and complete
 visibility. It provides no distributed lock or atomic guarantee across reads
 and admissions. Preserve the snapshot until reconciliation finishes. A plain
 launch with the same ID can submit missing turns without these recovery checks.
+
+## Dispatch one task to a specialist
+
+Use dispatch when several workers can handle a task and you want one to do
+the work. The router compares integer quotes against a cost ceiling and a
+time estimate. It chooses the lowest preferred metric, breaks ties with the
+other metric, then uses ascending agent name. Completion order has no effect.
+
+The example compares two hypothetical transfer plans. Both workers see the
+size. Only the selected worker receives the maintenance window. The agents
+perform calculations locally and never move data.
+
+```sh
+./scripts/merionctl deploy examples/merion-agents/dispatch-lead
+./scripts/merionctl deploy examples/merion-agents/dispatch-economy
+./scripts/merionctl deploy examples/merion-agents/dispatch-express
+```
+
+Save this as dispatch.json after replacing the three digest placeholders with
+verified deployment pins.
+
+```json
+{
+  "leader": "dispatch-lead",
+  "deployments": {
+    "dispatch-lead": "<leader digest>",
+    "dispatch-economy": "<economy digest>",
+    "dispatch-express": "<express digest>"
+  },
+  "routes": {
+    "dispatch-lead": ["dispatch-economy", "dispatch-express"],
+    "dispatch-economy": ["dispatch-lead", "dispatch-express"],
+    "dispatch-express": ["dispatch-lead", "dispatch-economy"]
+  },
+  "dispatch": {
+    "max_cost": 300,
+    "max_seconds": 900,
+    "min_offers": 2,
+    "prefer": "seconds"
+  }
+}
+```
+
+```sh
+sentra-swarm dispatch.json --check
+printf '%s' '{"sizeGiB":100,"windowSeconds":300}' |
+  sentra-swarm dispatch.json --run-id transfer-1 --user-id alex
+```
+
+Express quotes 300 units and 200 seconds. Economy quotes 100 units and 800
+seconds. With this policy the final answer is “dispatch-express estimates
+200 s. Fits window.” Change prefer to cost and use a fresh run ID to select
+economy and see a hold. Set max_cost to 200 with min_offers still at 2 to
+exercise human review. The CLI exits 3 with a null final and no assignment.
+
+### Participant contract
+
+Every input includes dispatch.phase, policy, deployments and selected under
+the dispatch object. The selected name is null until the award. Use the usual
+messages and state fields. The router supplies recipients and sender identity.
+
+| Phase | Who runs | Exact response |
+| --- | --- | --- |
+| brief | Leader | `{"brief":"public requirements","state":"private assignment data"}` |
+| quote | All workers | `{"quote":{"cost":20,"seconds":60}}` or `{"decline":true}` |
+| award | Leader | `{"assignment":"instructions for the selected worker"}` |
+| work | Selected worker | `{"result":"work product"}` |
+| review | Leader | `{"final":"reviewed answer"}` |
+
+The leader receives each normalized offer as JSON text at award, alongside
+its saved state. At review it receives only the work result. Brief, state,
+assignment and result each allow 4096 UTF-8 bytes. The final allows 16384.
+The decision includes selected, status and offers with eligible, declined,
+over_budget or too_slow classifications. A malformed response stops the run.
+A failed winner never triggers automatic reassignment.
+
+Use a shared cost unit and integers from 0 to 1,000,000,000. Seconds range
+from 1 to 86,400. Both maxima are required and inclusive. The default preference
+is cost and the default minimum is one eligible offer. Quotes are self-reported
+estimates. They do not meter spending or enforce execution time. Keep the
+coordinator timeout and runtime resource controls in place.
+
+Use 2–15 workers and allow all peer routes because the selection conveys
+information about competing offers. Review the brief before sharing sensitive
+data. Every participant sees the roster and policy. Choose one of council or
+dispatch. For N workers reserve five rounds, N + 4 sessions and 2N + 2 messages.
+Use the same dispatch policy during inspection and recovery. In Python pass
+the configuration to client.check_swarm(**team) and
+client.run_swarm("transfer-1", task=task, user_id="alex", **team).

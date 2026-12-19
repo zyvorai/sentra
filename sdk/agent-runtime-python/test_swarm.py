@@ -186,6 +186,8 @@ class Runtime(BaseHTTPRequestHandler):
         payload = request["input"]
         concurrent = (payload["council"]["phase"] == "vote" if "council" in payload
                       else payload["round"] in (2, 3))
+        if "dispatch" in payload:
+            concurrent = payload["dispatch"]["phase"] == "quote"
         if concurrent:
             self.server.parallel.wait(timeout=5)
         script = f'import agent from "./{name}.ts"; console.log(JSON.stringify(await agent.run({{input:JSON.parse(process.argv[1])}})))'
@@ -205,6 +207,46 @@ class GuestIntegration(unittest.TestCase):
 
     def test_council_over_local_http_and_sse(self):
         self.run_guests(("council-lead", "council-capacity", "council-risk"))
+
+    def test_dispatch_over_local_http_and_sse(self):
+        self.run_guests(("dispatch-lead", "dispatch-economy", "dispatch-express"))
+
+    def check_dispatch(self, client, server, folder):
+        task = json.dumps(dict(sizeGiB=100, windowSeconds=300))
+        policy = dict(max_cost=300, max_seconds=900, prefer="seconds")
+        team = dict(leader="dispatch-lead", dispatch=policy, **server.opts)
+        result = client.run_swarm("transfer", task=task, **team)
+        self.assertEqual(result["final"], "dispatch-express estimates 200 s. Fits window.")
+        self.assertEqual((result["messages"], result["rounds"]), (6, 5))
+        self.assertEqual(len(server.sessions), 6)
+        for row in server.sessions.values():
+            if row["agent"] == "dispatch-economy":
+                self.assertEqual(row["input"]["round"], 2)
+                self.assertNotIn("windowSeconds", json.dumps(row["input"]))
+
+        # Simulate a stop after the award and resume only work and review.
+        for turn in result["trace"]:
+            if turn["round"] >= 4:
+                del server.sessions[turn["session_id"]]
+        plan = client.run_swarm("transfer", task=task, inspect=True, **team)
+        self.assertEqual(plan["next_agents"], ["dispatch-express"])
+        self.assertNotIn("windowSeconds", json.dumps(plan))
+        resumed = client.run_swarm("transfer", task=task, resume_from=plan, **team)
+        self.assertEqual(resumed["decision"], result["decision"])
+        self.assertEqual(len(server.sessions), 6)
+
+        config = folder / "team.json"
+        team.pop("user_id")
+        policy["max_cost"] = 99
+        config.write_text(json.dumps(team))
+        command = [sys.executable, "-m", "sentra_swarm", str(config),
+                   "--run-id", "hold", "--user-id", "alex"]
+        env = dict(os.environ, SENTRA_AGENT_TOKEN="loopback-only",
+                   SENTRA_AGENT_URL=f"http://127.0.0.1:{server.server_port}")
+        held = subprocess.run(command, env=env, timeout=20, input=task.encode(), capture_output=True)
+        self.assertEqual(held.returncode, 3, held.stderr)
+        self.assertEqual(json.loads(held.stdout)["decision"]["status"], "human_review")
+        self.assertEqual(len(server.sessions), 9)
 
     def run_guests(self, names):
         major, minor = map(int, subprocess.check_output(
@@ -227,6 +269,8 @@ class GuestIntegration(unittest.TestCase):
             thread.start()
             try:
                 client = Client(f"http://127.0.0.1:{server.server_port}", timeout=10)
+                if names[0] == "dispatch-lead":
+                    return self.check_dispatch(client, server, folder)
                 if names[0] == "council-lead":
                     return self.check_council(client, server, folder)
                 task = json.dumps(dict(remainingMiB=92160, rateMiBs=128, budgetSeconds=300, overheadSeconds=60))

@@ -6,6 +6,7 @@ import re
 import time
 from uuid import UUID
 
+from sentra_dispatch import Dispatch, DispatchError
 from sentra_batch import _match, _same
 from sentra_council import Council, CouncilError, counts_only
 
@@ -105,7 +106,7 @@ def _route(outputs, inboxes, routes, leader, budget, trace, states):
     return pending, final, sent, next_states
 
 
-def _prepare(leader, deployments, routes, council, max_rounds, max_sessions,
+def _prepare(leader, deployments, routes, council, dispatch, max_rounds, max_sessions,
              max_messages, concurrency, timeout):
     limits = [(max_rounds, 32), (max_sessions, 128), (max_messages, 512),
               (concurrency, 16), (timeout, 86400)]
@@ -127,14 +128,20 @@ def _prepare(leader, deployments, routes, council, max_rounds, max_sessions,
     panel = None
     if council is not None:
         panel = Council(leader, deployments, routes, council, max_rounds, max_sessions, max_messages)
-    return deployments, routes, panel
+    broker = None
+    if dispatch is not None:
+        if panel:
+            raise ValueError("choose either council or dispatch")
+        broker = Dispatch(leader, deployments, routes, dispatch, max_rounds, max_sessions, max_messages)
+    return deployments, routes, panel, broker
 
 
-def check_swarm(client, leader, *, deployments, routes, council=None, max_rounds=8,
+def check_swarm(client, leader, *, deployments, routes, council=None, dispatch=None, max_rounds=8,
                 max_sessions=32, max_messages=64, concurrency=4, timeout=300):
     """Read the live deployment inventory without inspecting or starting any session."""
-    deployments, routes, panel = _prepare(leader, deployments, routes, council, max_rounds,
-                                          max_sessions, max_messages, concurrency, timeout)
+    deployments, routes, panel, broker = _prepare(
+        leader, deployments, routes, council, dispatch, max_rounds,
+        max_sessions, max_messages, concurrency, timeout)
     try:
         _check_routes(client, deployments, routes)
     except SwarmError:
@@ -154,6 +161,8 @@ def check_swarm(client, leader, *, deployments, routes, council=None, max_rounds
         cycles = panel.policy["revisions"] + 1
         summary["worst_case"] = dict(rounds=2 * cycles, sessions=len(deployments) * cycles,
                                      messages=len(others) * (2 * cycles - 1))
+    if broker:
+        summary.update(mode="dispatch", worst_case=broker.worst_case, policy=broker.policy)
     return summary
 
 
@@ -233,12 +242,13 @@ _START = object()
 
 def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
               max_rounds=8, max_sessions=32, max_messages=64, concurrency=4,
-              timeout=300, stop=None, council=None, inspect=False, resume_from=_START):
+              timeout=300, stop=None, council=None, dispatch=None, inspect=False, resume_from=_START):
     """Use inspect=True to read history or resume_from=<snapshot> to continue it."""
     if not _name(run_id, 48) or not _name(user_id, 32) or not _text(task, 4096):
         raise ValueError("invalid swarm ID, user ID or task")
-    deployments, routes, panel = _prepare(leader, deployments, routes, council, max_rounds,
-                                          max_sessions, max_messages, concurrency, timeout)
+    deployments, routes, panel, broker = _prepare(
+        leader, deployments, routes, council, dispatch, max_rounds,
+        max_sessions, max_messages, concurrency, timeout)
     deadline = time.monotonic() + timeout
     trace = []
     sent = 0
@@ -261,6 +271,8 @@ def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
         team = dict(leader=leader, deployments=deployments,
                     routes={k: sorted(v) for k, v in routes.items()},
                     council=panel.policy if panel else None)
+        if broker:
+            team["dispatch"] = broker.policy
         history = _History(client, run_id, user_id, limits, team, trace)
 
     def finish(result):
@@ -292,6 +304,8 @@ def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
                        "messages": messages, "state": states[agent][0] if agent in states else None}
             if panel:
                 payload["council"] = panel.envelope(number)
+            if broker:
+                payload["dispatch"] = broker.envelope(number)
             requests.append(dict(agent=agent, input=payload, user_id=user_id,
                                  request_id=f"swarm:{run_id}:{number}:{agent}",
                                  expected_digest_sha256=deployments[agent], start_policy="cold-only"))
@@ -371,11 +385,22 @@ def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
                                     rounds=number, trace=trace))
             except CouncilError as exc:
                 raise SwarmError(str(exc), trace) from None
+        if broker:
+            try:
+                outputs = broker.advance(number, outputs)
+            except DispatchError as exc:
+                raise SwarmError(str(exc), trace) from None
+            if outputs is None:
+                return finish(dict(final=None, decision=broker.decision(), rounds=number,
+                                   messages=sent, trace=trace))
         inboxes, final, count, states = _route(
             outputs, inboxes, routes, leader, max_messages - sent, trace, states)
         sent += count
         if final is not None:
-            return finish(dict(final=final, messages=sent, rounds=number, trace=trace))
+            result = dict(final=final, messages=sent, rounds=number, trace=trace)
+            if broker:
+                result["decision"] = broker.decision()
+            return finish(result)
     raise SwarmError("round budget exceeded", trace)
 
 
@@ -419,7 +444,7 @@ def main():
         with open(args.config, encoding="utf-8") as handle:
             options = json.load(handle, object_pairs_hook=unique)
         valid = {"leader", "deployments", "routes", "max_rounds", "max_sessions",
-                 "max_messages", "concurrency", "timeout", "council"}
+                 "max_messages", "concurrency", "timeout", "council", "dispatch"}
         if not isinstance(options, dict) or set(options) - valid:
             raise ValueError("unexpected options")
         if args.counts_only and options.get("council") is None:
