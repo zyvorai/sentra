@@ -250,6 +250,31 @@ class GuestIntegration(unittest.TestCase):
                 self.assertEqual(json.loads(output)["final"],
                                  "Fits the time budget. Transfer 720 s, total downtime 780 s.")
                 self.assertEqual(len(server.sessions), 12)
+
+                def inspect_run():
+                    return json.loads(subprocess.check_output(
+                        command + ["--inspect"], env=env, timeout=20,
+                        input=task.replace("300", "900").encode()))
+
+                complete = inspect_run()
+                self.assertEqual(complete["status"], "complete")
+                self.assertNotIn("Transfer", str(complete))
+                # Model a coordinator stopping before the final leader admission.
+                last = complete["trace"][-1]["session_id"]
+                del server.sessions[last]
+                del server.results[last]
+                prefix = set(server.sessions)
+                plan = inspect_run()
+                self.assertEqual(plan["next_agents"], ["swarm-lead"])
+                self.assertEqual(set(server.sessions), prefix)
+                checkpoint = folder / "plan.json"
+                checkpoint.write_text(json.dumps(plan))
+                resumed = subprocess.check_output(
+                    command + ["--resume-from", str(checkpoint)], env=env, timeout=20,
+                    input=task.replace("300", "900").encode())
+                self.assertEqual(json.loads(resumed)["final"], json.loads(output)["final"])
+                self.assertEqual(len(set(server.sessions) - prefix), 1)
+                self.assertEqual(inspect_run()["status"], "complete")
             finally:
                 server.shutdown()
                 thread.join()
@@ -266,6 +291,20 @@ class GuestIntegration(unittest.TestCase):
             self.assertEqual((result["rounds"], result["messages"]), (4, 6))
             self.assertEqual(len(server.sessions), 6)
         config = folder / "team.json"
+        plan = client.run_swarm("rollout", "council-lead", json.dumps(task),
+                                council=policy, inspect=True, **server.opts)
+        self.assertEqual(plan["status"], "complete")
+        self.assertNotIn("canary", str(plan))
+        # Resume at the revision boundary and run both the proposal and vote.
+        for row in plan["trace"]:
+            if row["round"] > 2:
+                del server.sessions[row["session_id"]]
+        plan = client.run_swarm("rollout", "council-lead", json.dumps(task),
+                                council=policy, inspect=True, **server.opts)
+        resumed = client.run_swarm("rollout", "council-lead", json.dumps(task),
+                                   council=policy, resume_from=plan, **server.opts)
+        self.assertEqual(resumed["decision"], result["decision"])
+        self.assertEqual(len(server.sessions), 6)
         config.write_text(json.dumps(dict(leader="council-lead", council=policy,
                                           deployments=server.opts["deployments"], routes=server.opts["routes"])))
         command = [sys.executable, "-m", "sentra_swarm", str(config),
