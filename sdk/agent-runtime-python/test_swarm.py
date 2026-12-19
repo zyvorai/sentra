@@ -211,6 +211,61 @@ class GuestIntegration(unittest.TestCase):
     def test_dispatch_over_local_http_and_sse(self):
         self.run_guests(("dispatch-lead", "dispatch-economy", "dispatch-express"))
 
+    def test_verification_over_local_http_and_sse(self):
+        self.run_guests(("dispatch-lead", "dispatch-economy", "dispatch-express", "dispatch-verifier"))
+
+    def check_verification(self, client, server, folder):
+        task = json.dumps(dict(sizeGiB=100, windowSeconds=300))
+        policy = dict(max_cost=300, max_seconds=900, prefer="seconds",
+                      verification=dict(reviewers=["dispatch-verifier"]))
+        team = dict(leader="dispatch-lead", dispatch=policy, **server.opts)
+        check = client.check_swarm(**{k: v for k, v in team.items() if k != "user_id"})
+        self.assertEqual(check["worst_case"], dict(rounds=6, sessions=7, messages=10))
+        result = client.run_swarm("audit", task=task, **team)
+        self.assertEqual(result["decision"]["status"], "verified")
+        self.assertEqual(result["final"], "dispatch-express estimates 200 s. Fits window.")
+        self.assertEqual(len(server.sessions), 7)
+        self.assertEqual(result["messages"], 10)
+        last = result["trace"][-1]["session_id"]
+        evidence = server.sessions[last]["input"]["messages"]
+        self.assertEqual(evidence[0]["text"], task)
+        self.assertEqual(evidence[3]["text"], result["final"])
+        for sid, session in server.sessions.items():
+            if sid != last:
+                self.assertNotEqual(session["agent"], "dispatch-verifier")
+        del server.sessions[last]
+        plan = client.run_swarm("audit", task=task, inspect=True, **team)
+        self.assertEqual(plan["next_agents"], ["dispatch-verifier"])
+        self.assertNotIn("windowSeconds", str(plan))
+        resumed = client.run_swarm("audit", task=task, resume_from=plan, **team)
+        self.assertEqual(resumed["decision"], result["decision"])
+        self.assertEqual(len(server.sessions), 7)
+
+        # A fresh run with a faulty leader must withhold the proposed answer.
+        source = folder / "dispatch-lead.ts"
+        source.write_text(source.read_text().replace("Fits window.", "Unverified text."))
+        config = folder / "verify.json"
+        team.pop("user_id")
+        config.write_text(json.dumps(team))
+        command = [sys.executable, "-m", "sentra_swarm", str(config),
+                   "--run-id", "fault", "--user-id", "alex"]
+        env = dict(os.environ, SENTRA_AGENT_TOKEN="loopback-only",
+                   SENTRA_AGENT_URL=f"http://127.0.0.1:{server.server_port}")
+        for flags in ([], ["--counts-only"]):
+            held = subprocess.run(command + flags, env=env, timeout=20,
+                                  input=task.encode(), capture_output=True)
+            self.assertEqual(held.returncode, 3, held.stderr)
+            body = json.loads(held.stdout)
+            if flags:
+                self.assertEqual(body["tally"]["reject"], 1)
+                for hidden in ("dispatch-", "windowSeconds", "alex", "summary", "fault"):
+                    self.assertNotIn(hidden, str(body))
+            else:
+                self.assertIsNone(body["final"])
+                self.assertEqual(body["decision"]["status"], "human_review")
+                self.assertNotIn("Unverified text", str(body))
+        self.assertEqual(len(server.sessions), 14)
+
     def check_dispatch(self, client, server, folder):
         task = json.dumps(dict(sizeGiB=100, windowSeconds=300))
         policy = dict(max_cost=300, max_seconds=900, prefer="seconds")
@@ -269,6 +324,8 @@ class GuestIntegration(unittest.TestCase):
             thread.start()
             try:
                 client = Client(f"http://127.0.0.1:{server.server_port}", timeout=10)
+                if "dispatch-verifier" in names:
+                    return self.check_verification(client, server, folder)
                 if names[0] == "dispatch-lead":
                     return self.check_dispatch(client, server, folder)
                 if names[0] == "council-lead":

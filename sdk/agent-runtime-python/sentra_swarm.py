@@ -6,7 +6,7 @@ import re
 import time
 from uuid import UUID
 
-from sentra_dispatch import Dispatch, DispatchError
+from sentra_dispatch import Dispatch, DispatchError, dispatch_counts
 from sentra_batch import _match, _same
 from sentra_council import Council, CouncilError, counts_only
 
@@ -107,7 +107,7 @@ def _route(outputs, inboxes, routes, leader, budget, trace, states):
 
 
 def _prepare(leader, deployments, routes, council, dispatch, max_rounds, max_sessions,
-             max_messages, concurrency, timeout):
+             max_messages, concurrency, timeout, task=None):
     limits = [(max_rounds, 32), (max_sessions, 128), (max_messages, 512),
               (concurrency, 16), (timeout, 86400)]
     if any(type(n) is not int or not 1 <= n <= limit for n, limit in limits):
@@ -132,7 +132,7 @@ def _prepare(leader, deployments, routes, council, dispatch, max_rounds, max_ses
     if dispatch is not None:
         if panel:
             raise ValueError("choose either council or dispatch")
-        broker = Dispatch(leader, deployments, routes, dispatch, max_rounds, max_sessions, max_messages)
+        broker = Dispatch(leader, deployments, routes, dispatch, max_rounds, max_sessions, max_messages, task)
     return deployments, routes, panel, broker
 
 
@@ -248,7 +248,7 @@ def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
         raise ValueError("invalid swarm ID, user ID or task")
     deployments, routes, panel, broker = _prepare(
         leader, deployments, routes, council, dispatch, max_rounds,
-        max_sessions, max_messages, concurrency, timeout)
+        max_sessions, max_messages, concurrency, timeout, task)
     deadline = time.monotonic() + timeout
     trace = []
     sent = 0
@@ -391,7 +391,7 @@ def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
             except DispatchError as exc:
                 raise SwarmError(str(exc), trace) from None
             if outputs is None:
-                return finish(dict(final=None, decision=broker.decision(), rounds=number,
+                return finish(dict(final=broker.answer, decision=broker.decision(), rounds=number,
                                    messages=sent, trace=trace))
         inboxes, final, count, states = _route(
             outputs, inboxes, routes, leader, max_messages - sent, trace, states)
@@ -417,7 +417,7 @@ def main():
     parser.add_argument("--run-id", help="unique ID, reused only for recovery")
     parser.add_argument("--user-id", help="runtime owner of every turn")
     parser.add_argument("--counts-only", action="store_true",
-                        help="council only: omit identifiers, proposals and ballot text")
+                        help="council or dispatch: emit aggregate counts without identifiers")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--inspect", action="store_true",
                       help="reconstruct recorded rounds without admitting sessions")
@@ -447,8 +447,8 @@ def main():
                  "max_messages", "concurrency", "timeout", "council", "dispatch"}
         if not isinstance(options, dict) or set(options) - valid:
             raise ValueError("unexpected options")
-        if args.counts_only and options.get("council") is None:
-            parser.error("--counts-only requires council mode")
+        if args.counts_only and options.get("council") is None and options.get("dispatch") is None:
+            parser.error("--counts-only requires council or dispatch mode")
         client = Client(os.environ["SENTRA_AGENT_URL"], token=os.environ["SENTRA_AGENT_TOKEN"])
         if args.check:
             summary = check_swarm(client, **options)
@@ -478,7 +478,8 @@ def main():
         return 1
     except (OSError, ValueError, KeyError, TypeError):
         parser.error("check the configuration, UTF-8 task and runtime environment")
-    print(json.dumps(counts_only(result) if args.counts_only else result))
+    summarize = dispatch_counts if options.get("dispatch") is not None else counts_only
+    print(json.dumps(summarize(result) if args.counts_only else result))
     return 3 if result.get("decision", {}).get("status") == "human_review" else 0
 
 
