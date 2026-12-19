@@ -2,6 +2,7 @@
 import { expect, it } from 'vitest'
 import type { SessionView } from '../api/agents'
 import { monitor } from './swarmMonitor'
+import { compareRuns, compareVotes } from './swarmComparison'
 import { ballotRounds, inspectVotes } from './swarmCouncil'
 
 const roster = ['lead', 'risk', 'cost', 'ops']
@@ -48,4 +49,19 @@ it('rejects a mismatched leader or a malformed ballot without displaying partial
     { vote: 'challenge', reason: 'x'.repeat(2049) }, { vote: 'yes', reason: 'x' }]) {
     await expect(inspectVotes(batch, async id => id === 'risk' ? invalid : reply(id, 'none'))).rejects.toThrow()
   }
+})
+
+it('compares completed council thresholds without retaining reasons and fails on incomplete reads', async () => {
+  const first = view(rows)
+  const second = view(roster.map(n => session(n, 'plan', 3)))
+  second.key = 'other'
+  second.runId = 'other'
+  for (const turn of second.turns) turn.id = 'other-' + turn.id
+  expect(compareRuns(first, second).flags.reviewPolicyChanged).toBe(true)
+  const result = await compareVotes(first, second, id => reply(id.replace('other-', ''), 'cost'))
+  expect(result.before[0]).toMatchObject({ outcome: 'supported', approvals: 2, challenges: 1 })
+  expect(result.after[0]).toMatchObject({ outcome: 'threshold missed', approvals: 2 })
+  expect(JSON.stringify(result)).not.toContain('review')
+  await expect(compareVotes(first, second, id => id.startsWith('other-') ?
+    Promise.reject(new Error('missing')) : reply(id, 'cost'))).rejects.toThrow('missing')
 })

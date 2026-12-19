@@ -7,6 +7,7 @@ import DispatchBallots from './DispatchBallots'
 import DispatchHistoryPanel from './DispatchHistoryPanel'
 import { phase } from '../lib/dispatchHistory'
 import SwarmCouncil from './SwarmCouncil'
+import SwarmComparison from './SwarmComparison'
 import SwarmBuilder from './SwarmBuilder'
 import { monitor, swarmSummary, type Conversation } from '../lib/swarmMonitor'
 
@@ -129,6 +130,7 @@ export default function SwarmMonitor({ sessions, now }: { sessions: SessionView[
       {key && !current && <option value={key}>Conversation unavailable</option>}
       {conversations.map(s => <option value={s.key} key={s.key}>{s.runId} · {s.owner} · {s.status}</option>)}
     </select> : <p>No visible swarm turns. Start a conversation using the Python SDK or sentra-swarm CLI.</p>}
+    {current && <SwarmComparison key={current.key} current={current} runs={conversations}/>}
     {current && <Timeline key={current.key} swarm={current}/>}
   </div>
 }
