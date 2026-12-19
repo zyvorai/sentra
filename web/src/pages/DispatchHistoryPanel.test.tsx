@@ -4,13 +4,15 @@ import { MemoryRouter } from 'react-router'
 import { expect, it } from 'vitest'
 import type { SessionView } from '../api/agents'
 import { monitor, swarmSummary } from '../lib/swarmMonitor'
+import { completeRounds, inspectDispatch, verificationCounts } from '../lib/dispatchBallots'
+import { VoteHistory } from './DispatchBallots'
 import SwarmMonitor from './SwarmMonitor'
 
 function fixture(verify = false) {
   const names = ['lead', 'fast', 'slow', 'skip', ...(verify ? ['audit'] : [])]
   const deployments = Object.fromEntries(names.map((name, i) => [name, String(i).repeat(64)]))
   const policy = { max_cost: 87654, max_seconds: 500, min_offers: 2, prefer: 'seconds',
-    ...(verify ? { verification: { reviewers: ['audit'], quorum: 1, required: [], revisions: 1 } } : {}) }
+    ...(verify ? { verification: { reviewers: ['audit'], quorum: 1, required: ['audit'], revisions: 1 } } : {}) }
   function turn(round: number, phase: string, agent: string, senders: (string | null)[]) {
     const offers = [
       { agent: 'fast', status: 'eligible', cost: 76543, seconds: 90 },
@@ -101,4 +103,131 @@ it('checks claimed eligibility and recalculates the selected worker', () => {
     message.text = JSON.stringify({ ...JSON.parse(message.text), ...change })
     expect(view(rows).dispatch).toBeUndefined()
   }
+})
+
+function history() {
+  const rows = fixture(true)
+  const task = 'private-content'
+  rows[5].input.messages[0].text = 'assignment-value'
+  rows[6].input.messages[0].text = 'product-value'
+  rows[8].input.messages[0].text = 'private-feedback'
+  for (const [i, answer] of [[7, 'draft-value'], [9, 'final-value']] as const) {
+    const evidence = [task, 'assignment-value', 'product-value', answer]
+    rows[i].input.messages.forEach((m, index) => { m.text = evidence[index] })
+  }
+  const events = new Map<string, unknown>([
+    ['lead3', { assignment: 'assignment-value' }],
+    ['fast4', { result: 'product-value' }],
+    ['lead5', { final: 'draft-value' }],
+    ['audit6', { verdict: 'revise', reason: 'private-feedback' }],
+    ['lead7', { final: 'final-value' }],
+    ['audit8', { verdict: 'approve', reason: 'private-approval' }],
+  ])
+  const calls: string[] = []
+  const read = async (id: string) => {
+    calls.push(id)
+    return events.get(id)
+  }
+  return { rows, events, read, calls }
+}
+
+it('checks each evidence packet and feedback before reporting separate vote rounds', async () => {
+  const { rows, read, calls } = history()
+  expect(html(rows)).toContain('Inspect completed votes')
+  expect(html(rows)).not.toContain('private-feedback')
+  const reports = await inspectDispatch(view(rows), read)
+  expect(calls).toEqual(['lead3', 'fast4', 'lead5', 'audit6', 'lead7', 'audit8'])
+  expect(reports.map(r => r.outcome)).toEqual(['revise', 'approved'])
+  expect(reports[0].missing).toEqual(['audit'])
+  expect(reports[1].missing).toEqual([])
+  expect(reports[1].ballots[0].reason).toBe('private-approval')
+  const markup = renderToStaticMarkup(<VoteHistory history={reports}/>)
+  expect(markup).toContain('Round 6 · Correction requested')
+  expect(markup).toContain('Round 8 · Approval threshold met')
+  expect(markup).toContain('Export vote counts')
+  const counts = JSON.stringify(verificationCounts(reports))
+  for (const hidden of ['private-', 'final-value', 'draft-value', 'assignment-value', 'product-value']) {
+    expect(markup).not.toContain(hidden)
+    expect(counts).not.toContain(hidden)
+  }
+  for (const name of ['audit', 'lead', 'fast', 'trial', 'owner']) expect(counts).not.toContain(name)
+})
+
+it('does not fetch results for an unfinished reviewer or a team without reviewers', async () => {
+  const { rows, read, calls } = history()
+  const partial: SessionView[] = [...rows.slice(0, 7), { ...rows[7], status: 'running' }]
+  for (const sessions of [partial, fixture(), rows.slice(0, 7)]) {
+    expect(completeRounds(view(sessions))).toBe(0)
+    expect(html(sessions)).not.toContain('Inspect completed votes')
+    await expect(inspectDispatch(view(sessions), read)).rejects.toThrow()
+  }
+  expect(calls).toEqual([])
+  const prefix = view([...rows.slice(0, 9), { ...rows[9], status: 'running' }])
+  const reports = await inspectDispatch(prefix, read)
+  expect(reports.map(r => r.outcome)).toEqual(['revise'])
+  expect(calls).not.toContain('audit8')
+})
+
+it('refuses a partial report on malformed, missing or contradictory results', async () => {
+  for (const [id, value] of [
+    ['lead3', { assignment: 'different' }], ['fast4', { result: 'different' }],
+    ['lead5', { final: 'draft-value', other: 'extra' }], ['lead7', { final: 'wrong text' }],
+    ['audit6', { verdict: 'reject', reason: 'private-feedback' }],
+    ['audit6', { verdict: 'revise', reason: 'feedback mismatch' }],
+    ['audit8', undefined], ['audit8', { verdict: 'approve', reason: '  ' }],
+    ['audit8', { verdict: 'approve', reason: '☕'.repeat(342) }],
+    ['audit8', { verdict: 'approve', reason: '\ud800' }],
+    ['audit8', { verdict: 'approve', reason: 'ok', reviewer: 'other' }],
+    ['audit8', { verdict: 'support', reason: 'ok' }],
+  ] as const) {
+    const { rows, events, read } = history()
+    events.set(id, value)
+    await expect(inspectDispatch(view(rows), read)).rejects.toThrow('Cannot reconcile')
+  }
+})
+
+it('rejects altered reviewer inputs and repeated candidates', async () => {
+  for (let i = 0; i < 4; i++) {
+    const { rows, read } = history()
+    rows[9].input.messages[i].text = 'tampered'
+    await expect(inspectDispatch(view(rows), read)).rejects.toThrow()
+  }
+  const { rows, events, read } = history()
+  rows[9].input.messages[3].text = 'draft-value'
+  events.set('lead7', { final: 'draft-value' })
+  await expect(inspectDispatch(view(rows), read)).rejects.toThrow()
+})
+
+it('distinguishes a veto, a terminal correction request and missing mandatory approval', async () => {
+  for (const [verdict, outcome] of [['reject', 'rejected'], ['revise', 'limit'], ['abstain', 'mandatory']]) {
+    const { rows, events, read } = history()
+    events.set('audit8', { verdict, reason: 'sensitive' })
+    const report = await inspectDispatch(view(rows), read)
+    expect(report[1].outcome).toBe(outcome)
+  }
+})
+
+it('limits simultaneous event streams and withholds the whole tally on a single failed read', async () => {
+  const { rows, read } = history()
+  const swarm = view(rows.slice(0, 8))
+  const names = Array.from({ length: 9 }, (_, i) => 'reviewer' + i)
+  const batch = swarm.rounds[5][1]
+  const base = batch[0]
+  batch.splice(0, 1, ...names.map(agent => ({ ...base, agent, id: agent })))
+  swarm.dispatch!.verification = { reviewers: names, required: [], revisions: 1, quorum: 5 }
+  let active = 0
+  let peak = 0
+  const readMany = async (id: string) => {
+    if (!names.includes(id)) return read(id)
+    active++
+    peak = Math.max(peak, active)
+    await Promise.resolve()
+    active--
+    return { verdict: 'approve', reason: 'ok' }
+  }
+  const reports = await inspectDispatch(swarm, readMany)
+  expect(peak).toBe(4)
+  expect(reports[0].approvals).toBe(9)
+  await expect(inspectDispatch(swarm, id => id === names[8] ? Promise.reject(new Error('timeout')) :
+    readMany(id))).rejects.toThrow('timeout')
 })

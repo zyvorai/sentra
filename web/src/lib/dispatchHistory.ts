@@ -47,7 +47,7 @@ function parseTeam(raw: unknown, leader: string) {
     min_offers: p.min_offers } as DispatchPolicy
   if (policyErrors(policy, workers.length).length) return
   const signature = JSON.stringify([names.map(n => [n, pins[n]]), policy, verification])
-  return { workers, reviewers, revisions, policy, pins, names, signature }
+  return { workers, reviewers, revisions, policy, pins, names, signature, verification }
 }
 
 function rank(turn: Turn, workers: string[], policy: DispatchPolicy) {
@@ -117,7 +117,7 @@ export function dispatchHistory(turns: Turn[]) {
           (senders.length !== (stage === 'verify' ? 4 : 1) || senders.some(n => n !== first.leader))) return
     }
   }
-  return { selection, policy, workers: workers.length, reviewers: reviewers.length,
+  return { selection, policy, verification: team.verification, workers: workers.length, reviewers: reviewers.length,
     corrections: Math.max(0, Math.floor((latest - 5) / 2)), stage: phase(latest) }
 }
 export type DispatchHistory = NonNullable<ReturnType<typeof dispatchHistory>>

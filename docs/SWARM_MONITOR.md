@@ -111,3 +111,35 @@ The preview models a single complete vote. It does not invoke agents, inspect
 actual evidence or detect repeated proposed answers. Sample votes stay local
 and are excluded from the configuration. The runtime can still stop on
 malformed replies, repeated answers or a deployment change.
+
+## Inspect recorded reviewer votes
+
+Open a verified dispatch in **Runs → Swarms**. Once a complete verification
+round is visible, choose **Inspect completed votes**. This is a read-only
+operation. It reads result events for the assignment, worker output, proposed
+answers and completed voting rounds. It starts no sessions.
+
+The console compares the task, assignment, work result and proposed answer
+in each reviewer's inbox with the corresponding records. It checks that
+correction feedback came from reviewers requesting changes, that each new
+answer differs from earlier candidates and that the same policy applies
+throughout. A missing or inconsistent result prevents the tally from being
+shown. Refresh the run and check the router trace if this happens.
+
+Each round shows approval, rejection, correction and abstention counts.
+A rejection blocks release. A correction request takes precedence over a
+majority of approvals. When no corrections remain, the request requires
+human review. Mandatory approvals and quorum apply to each new answer
+independently. The view can show earlier complete rounds while a later vote
+is still running. A correction request does not prove another round started.
+
+- **Reveal reviewers and reasons** displays the individual votes and
+  potentially sensitive text. Missing mandatory reviewers are named in the
+  summary. Hide verification history to discard the loaded details.
+- **Export vote counts** downloads the inspected round numbers, outcomes,
+  vote totals and counts of missing mandatory approvals. It excludes names,
+  reasons, session IDs, task content and proposed answers.
+
+A read has a 30-second deadline, at most four concurrent streams and a 2 MiB
+limit per stream. Session inputs and events are evidence of visible guest
+activity. Only the router can confirm the final run outcome.
