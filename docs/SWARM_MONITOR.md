@@ -20,3 +20,33 @@ The view updates with the Runs poll. It follows the latest updated conversation 
 - **Export full conversation counts** downloads aggregate counts and warning categories for all visible rounds of the selected conversation, regardless of the timeline filters. The export excludes names, IDs, messages, state and the leader answer.
 
 This view does not start, resume or cancel sessions.
+
+## Build a specialist dispatch team
+
+Open **Build a swarm team** and select **Transfer dispatch** to use the
+[three example agents](../sdk/agent-runtime-python/SWARMS.md#dispatch-one-task-to-a-specialist).
+For a custom team, choose **Specialist dispatch** under **Coordination**.
+Select one leader and 2–15 workers. All peer routes must be available under
+the deployed manifests. The builder never changes those permissions.
+
+1. Choose the maximum cost in a common unit, maximum estimated seconds and
+   minimum number of eligible offers. Choose the lowest cost or shortest
+   time as the first selection criterion.
+2. Open **Compare sample quotes**. Enter whole numbers or mark each worker
+   as declining. Missing or invalid entries block the preview. A valid
+   scenario with too few eligible offers shows human review.
+3. Try **Load 100 GiB example** with the preset. Express wins on time and
+   economy wins on cost. Reduce the cost ceiling to 200 with two offers
+   required to see why neither would get the assignment. Ties use the other
+   metric and then the worker name in ASCII order.
+4. Load deployments, review the route matrix and choose the sizing button
+   under **Execution limits**. For N workers the five-round protocol reserves
+   N + 4 sessions and 2N + 2 messages. Timeout and parallelism stay unchanged.
+5. Review the pinned versions and download team.json. Run
+   `sentra-swarm team.json --check` against the intended runtime.
+
+The simulator does not contact workers. It can model a policy before
+deployments are available. It cannot predict actual offers or enforce
+spending. Quotes live only in the open editor and never enter the exported
+team. Changing members or leader clears the sample quotes. The export
+contains the current policy, including any ceilings changed during simulation.
