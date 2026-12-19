@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+import { dispatchHistory } from './dispatchHistory'
 import { councilPolicy } from './swarmCouncil'
 import type { SessionView } from '../api/agents'
 
@@ -32,7 +33,7 @@ function turn(run: SessionView, now: number) {
     run.waiting ? 'waiting' : run.status === 'running' && now - Date.parse(run.updated_at) >= 900000 ? 'quiet' : run.status
   const council = data.council === undefined ? undefined :
     councilPolicy(data.council, data.leader, run.agent, run.agent_version, data.round)
-  return { council, id: run.id, owner: run.user_id, runId: data.run_id, leader: data.leader,
+  return { council, dispatch: data.dispatch, id: run.id, owner: run.user_id, runId: data.run_id, leader: data.leader,
     round: data.round, agent: run.agent, version: run.agent_version, peers: data.peers, messages,
     updated: Date.parse(run.updated_at) || 0, state, ended }
 }
@@ -83,12 +84,15 @@ function describe(key: string, turns: Turn[]) {
   const latest = turns[turns.length - 1].round
   if (rounds.size !== latest) warnings.add('Incomplete round history')
   if (turns.length > 128 || count > 512 || versions.size > 16) warnings.add('SDK limits exceeded')
+  const hasDispatch = turns.some(t => t.dispatch !== undefined)
+  const dispatch = hasDispatch && !warnings.size && !turns[0].council ? dispatchHistory(turns) : undefined
+  if (hasDispatch && !dispatch) warnings.add('Incomplete or inconsistent dispatch history')
   const blockers = turns.filter(t => ['failed', 'expired', 'cancelled', 'waiting', 'overdue', 'quiet', 'hibernated', 'hibernating'].includes(t.state))
   const active = turns.some(t => !t.ended)
   const status = warnings.size ? 'Check history' : blockers.length ? 'Needs attention' : active ? 'In progress' : 'Turns ended'
-  const candidate = !turns[0].council && !warnings.size && !blockers.length && !active
+  const candidate = (!hasDispatch || (dispatch?.stage === 'review' && !dispatch.reviewers)) && !turns[0].council && !warnings.size && !blockers.length && !active
     ? rounds.get(latest)?.find(t => t.agent === leader) : undefined
-  return { key, owner, runId, leader, updated, status, blockers, latest, candidate, count,
+  return { key, owner, runId, leader, updated, status, blockers, latest, candidate, count, dispatch, hasDispatch,
     warnings: [...warnings], rounds: [...rounds.entries()], routes: [...routes.values()], agents: [...versions.keys()], turns }
 }
 
@@ -113,6 +117,8 @@ export function monitor(sessions: SessionView[], now: number) {
 
 export function swarmSummary(swarm: Conversation) {
   return { schema: 'sentra.swarm-monitor.v1', status: swarm.status, warnings: swarm.warnings,
+    ...(swarm.dispatch ? { dispatch: { workers: swarm.dispatch.workers, reviewers: swarm.dispatch.reviewers,
+      corrections: swarm.dispatch.corrections, eligible: swarm.dispatch.selection?.eligible } } : {}),
     agents: swarm.agents.length, deliveries: swarm.count, routes: swarm.routes.length,
     rounds: swarm.rounds.map(([round, batch]) => ({
       round, sessions: batch.length, completed: batch.filter(t => t.state === 'completed').length,

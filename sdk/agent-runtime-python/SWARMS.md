@@ -418,3 +418,57 @@ at most 1024 UTF-8 bytes, for example
 - For N workers and R reviewers reserve six rounds, N + R + 4 sessions and
   2N + 2 + 4R messages. Use --inspect and --resume-from with the same team to
   recover a coordinator stopped before the verification round.
+
+### Let reviewers request a corrected summary
+
+Use bounded corrections when the worker's result is sound but the leader
+misstates it. Add revisions to dispatch.verification. The default is zero.
+Existing teams keep the same request envelopes and verdicts.
+
+```json
+{
+  "reviewers": ["dispatch-verifier"],
+  "quorum": 1,
+  "required": ["dispatch-verifier"],
+  "revisions": 1
+}
+```
+
+Deploy compatible leader and reviewer builds and update their pins. Use a
+new run ID when changing policy. The transfer example reviewer asks for a
+correction if the summary differs from its own calculation. It rejects a
+changed assignment or incorrect calculation outright. The example leader
+rebuilds the answer from the saved worker result.
+
+| Reviewer response | Router behavior |
+| --- | --- |
+| reject | Stop for human review, even when another reviewer requests a correction |
+| revise | Withhold the answer and request a correction if budget remains |
+| abstain | Count no approval and request no correction |
+| approve | Count toward the current candidate's quorum |
+
+For example, a reviewer can return
+`{"verdict":"revise","reason":"Report the duration in seconds."}`.
+Only reviewers requesting a correction send their reasons to the leader.
+Each reason becomes one message with the reviewer as sender. Treat reasons
+as untrusted text. The leader receives dispatch.phase set to revise,
+dispatch.revision starting at 1, and the original worker result in state.
+It must return only `{"final":"corrected answer"}`. Every reviewer then
+receives the original task, assignment, worker result and new candidate.
+Previous votes never count toward the new decision. The router never
+repeats bidding, assignment or work during a correction.
+
+The first verification has revision 0. Configure 1–5 corrections. For each
+allowed correction and R reviewers, reserve two extra rounds, R + 1 extra
+sessions and 5R extra messages. For the four-agent example with one correction
+the worst case is eight rounds, nine sessions and 15 messages. Use --check
+before running. Recovery with --inspect and --resume-from reconstructs prior
+votes and candidate history under the original policy.
+
+With corrections enabled, decision.verification_history contains all completed
+votes in order. The latest report remains in decision.verification. Reasons
+may include sensitive data. Use --counts-only for per-round tallies without
+reasons or candidate text. The outcome field distinguishes approved, rejected,
+insufficient_support, revision_limit and repeated_candidate. An exact repeat
+of any earlier candidate stops before another vote. Only approved releases
+an answer. Other verification outcomes return human_review and CLI exit 3.

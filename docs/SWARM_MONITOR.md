@@ -50,3 +50,31 @@ deployments are available. It cannot predict actual offers or enforce
 spending. Quotes live only in the open editor and never enter the exported
 team. Changing members or leader clears the sample quotes. The export
 contains the current policy, including any ceilings changed during simulation.
+
+## Explain a recorded dispatch
+
+Select a dispatch conversation under **Runs → Swarms**. The monitor reads
+the visible session inputs. It makes no new requests for quotes. Each round
+shows its phase, including any verification and correction rounds.
+
+When the leader receives an award inbox, the monitor checks the recorded
+offers against the policy and ranks them again. It checks the declared winner,
+eligible count, deployment versions, peer lists, phase sequence and worker
+and reviewer roles. The deciding factor compares the top two eligible offers.
+A single qualifying offer wins only if the policy allows it.
+
+- **Compare recorded quotes** reveals cost and duration estimates and the
+  policy ceilings. Eligible workers appear in selection order. Declines,
+  over-budget offers and offers above the time ceiling follow. The generic
+  timeline can still expose individual messages through **Reveal text**.
+- **No award is visible** can mean bidding is still underway, the coordinator
+  stopped, or too few workers qualified. Consult the router for the outcome.
+- **Check history** suppresses the ranking when required turns are missing
+  or inconsistent. Refresh after parallel turns appear. Session data alone
+  cannot establish the authenticity of a claim.
+- With verification enabled, a completed leader turn can contain an unapproved
+  candidate. The monitor hides the leader answer shortcut for the entire run.
+  Review the router decision for the final verdict. Verification inboxes still
+  contain sensitive evidence, including proposed answers.
+- The counts export adds worker, reviewer, eligible offer and correction counts
+  where available. It excludes worker names, prices, reasons and answers.

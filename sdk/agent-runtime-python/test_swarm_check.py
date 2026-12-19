@@ -66,8 +66,8 @@ class TeamCheck(unittest.TestCase):
             self.skipTest("requires Node 22.18+")
         source = Path(__file__).resolve().parents[2] / "web/src/lib/swarmBuilder.ts"
         script = """
-          const { preset, recheck } = require(process.argv[1])
-          const draft = preset(process.argv[2] === 'true')
+          const { preset, dispatchPreset, recheck } = require(process.argv[1])
+          const draft = process.argv[2] === 'dispatch' ? dispatchPreset() : preset(process.argv[2] === 'council')
           const agents = draft.members.map((name, i) => ({
             name, version: String(i).repeat(12), digest_sha256: String(i).repeat(64), manifest: {}
           }))
@@ -82,18 +82,19 @@ class TeamCheck(unittest.TestCase):
                            SENTRA_AGENT_TOKEN="loopback-only")
                 path = Path(folder) / "team.json"
                 cmd = [sys.executable, "-m", "sentra_swarm", str(path), "--check"]
-                for council, names in [
-                    ("false", ("swarm-lead", "swarm-copy", "swarm-gate")),
-                    ("true", ("council-lead", "council-capacity", "council-risk")),
+                for mode, names in [
+                    ("dispatch", ("dispatch-lead", "dispatch-economy", "dispatch-express")),
+                    ("swarm", ("swarm-lead", "swarm-copy", "swarm-gate")),
+                    ("council", ("council-lead", "council-capacity", "council-risk")),
                 ]:
                     server.opts = options(names)
-                    path.write_bytes(subprocess.check_output(["node", "-e", script, str(source), council]))
+                    path.write_bytes(subprocess.check_output(["node", "-e", script, str(source), mode]))
                     result = subprocess.run(cmd, capture_output=True, env=env, timeout=5, check=True)
                     summary = json.loads(result.stdout)
-                    self.assertEqual(summary["mode"], "council" if council == "true" else "swarm")
+                    self.assertEqual(summary["mode"], mode)
                     self.assertEqual(summary["agents"], 3)
                     self.assertEqual(summary["routes"], 6)
-                    if council == "false":
+                    if mode == "swarm":
                         missing = json.loads(path.read_bytes())
                         missing["routes"][names[0]] = []
                         path.write_text(json.dumps(missing))

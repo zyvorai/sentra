@@ -5,7 +5,7 @@ import { defineAgent } from "@zyvor/sentra-agent";
 export default defineAgent({
   async run(ctx) {
     const { dispatch, messages, leader } = ctx.input as {
-      dispatch: { phase: string; selected: string };
+      dispatch: { phase: string; selected: string; policy: { verification: { revisions?: number } } };
       messages: { from: string; text: string }[];
       leader: string;
     };
@@ -29,7 +29,10 @@ export default defineAgent({
       const fits = seconds <= windowSeconds;
       if (result.seconds !== seconds || result.fits !== fits) return reject("Incorrect worker calculation");
       const expected = `${dispatch.selected} estimates ${seconds} s. ${fits ? "Fits window." : "Hold."}`;
-      if (messages[3].text !== expected) return reject("Leader summary differs from calculation");
+      if (messages[3].text !== expected) {
+        const reason = "Leader summary differs from calculation";
+        return dispatch.policy.verification.revisions ? { verdict: "revise", reason } : reject(reason);
+      }
       return { verdict: "approve", reason: "Transfer duration and window match" };
     } catch {
       return reject("Unreadable evidence");
