@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import type { SessionView } from '../api/agents'
 import { leaderAnswer } from '../api/swarmMonitor'
 import SwarmCouncil from './SwarmCouncil'
+import SwarmBuilder from './SwarmBuilder'
 import { monitor, swarmSummary, type Conversation } from '../lib/swarmMonitor'
 
 function Answer({ id }: { id: string }) {
@@ -113,6 +114,7 @@ export default function SwarmMonitor({ sessions, now }: { sessions: SessionView[
   const [key, choose] = useState('')
   const current = key ? conversations.find(s => s.key === key) : conversations[0]
   return <div className="space-y-4">
+    <SwarmBuilder/>
     <h2 className="sn-section">Swarm conversations · {conversations.length}</h2>
     <p>Based on visible session inputs. Only delivered messages appear. Text may contain sensitive or untrusted content.</p>
     {!!ignored && <p role="alert">{ignored} records skipped because their swarm metadata was incomplete or invalid.</p>}

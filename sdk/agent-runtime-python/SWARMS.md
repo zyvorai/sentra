@@ -2,6 +2,30 @@
 
 A Sentra swarm is a conversation between 2–16 named deployments. A Python process delivers messages using the verified session API. The leader receives the initial task. Each agent chooses its next recipients and message text. All recipients in a round can run in parallel. At the round boundary the router collects results, checks every route and groups messages by recipient. Only the leader can finish the conversation.
 
+## Build and check a team before running it
+
+Open **Runs → Swarms → Build a swarm team** in the console and load deployments. Choose the cutover or canary preset to use the example agents below, or select 2–16 compatible deployments yourself. The builder keeps the draft in the open view. Closing it discards the draft.
+
+1. Choose the leader. Select **Leader and peers only** for a hub or **All peer pairs** for a full mesh. Edit individual sender-to-recipient permissions in the matrix. The builder requires two-way routes between every participant and the leader. It never changes deployment permissions. A blocked route must be removed or the team changed.
+2. For voting, select at least two reviewers. Set the minimum support count and any mandatory reviewers. A membership or leader change resets the quorum to unanimity. Positive revision limits require all reviewer routes. Use the sizing button to fill in the worst-case rounds, sessions and messages. This leaves concurrency and timeout unchanged.
+3. Inspect the full deployment digests against approved builds. **Recheck and download team.json** reads the visible inventory again. Missing agents, changed pins and newly blocked routes prevent export. Refresh and review any changes. The downloaded file contains names, digests, routes, limits and optional voting rules. Store it separately from credentials and task data.
+4. Install the current Python client and set SENTRA_AGENT_URL and SENTRA_AGENT_TOKEN for the intended runtime. Check the saved configuration against that runtime.
+
+```sh
+sentra-swarm team.json --check
+```
+
+The check requires no user ID or task. It reads the deployment inventory without listing or starting sessions. It does not prove the agents implement the protocol or have capacity. The normal launch repeats deployment checks before each round.
+
+| Check exit | Meaning |
+| --- | --- |
+| 0 | Pins, declared routes and limits passed preflight |
+| 1 | Deployment inventory unavailable, inconsistent or blocked by policy |
+| 2 | Invalid arguments, configuration or runtime environment |
+| 4 | An agent cannot receive the leader's work or lacks a direct return route |
+
+A normal swarm can intentionally include a one-way participant. Check mode flags that configuration for review. Indirect delivery cannot bypass the leader's route restrictions because the leader remains an origin of the task. For programmatic use, call `client.check_swarm(**team)` and inspect the returned unreachable and no_reply lists. Council checks also return worst_case resource counts.
+
 ## Try the three-agent cutover review
 
 The example needs no model, credentials inside the guests or guest network access. Its decision concerns timing only. It makes no infrastructure changes.
