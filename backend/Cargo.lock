@@ -1142,25 +1142,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sentractl"
-version = "0.7.0"
-dependencies = [
- "anyhow",
- "base64 0.23.1",
- "clap",
- "clap_complete",
- "reqwest",
- "serde",
- "serde_json",
- "serde_yaml",
- "tabled",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "vm-model",
-]
-
-[[package]]
 name = "fallible-iterator"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1185,6 +1166,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "chrono",
+ "sentra-driver-core",
  "serde",
  "serde_json",
  "tempfile",
@@ -1193,7 +1175,6 @@ dependencies = [
  "tracing",
  "uuid",
  "vm-model",
- "sentra-driver-core",
 ]
 
 [[package]]
@@ -1510,6 +1491,8 @@ dependencies = [
  "clap",
  "hostname",
  "reqwest",
+ "sentra-driver-core",
+ "sentra-fluxvm-driver",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -1517,8 +1500,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
- "sentra-driver-core",
- "sentra-fluxvm-driver",
 ]
 
 [[package]]
@@ -2137,12 +2118,13 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "libsqlite3-sys"
-version = "0.40.0"
+version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215"
+checksum = "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"
 dependencies = [
  "cc",
  "pkg-config",
+ "sqlite-wasm-rs",
  "vcpkg",
 ]
 
@@ -2225,14 +2207,14 @@ version = "0.7.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "sentra-driver-core",
+ "sentra-fluxvm-client",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
  "uuid",
  "wiremock",
- "sentra-driver-core",
- "sentra-fluxvm-client",
 ]
 
 [[package]]
@@ -3339,9 +3321,9 @@ dependencies = [
 
 [[package]]
 name = "rusqlite"
-version = "0.43.0"
+version = "0.44.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f172c4812a19b26d1c23cdb0070e69db335503dfa378b910eb857386e5b8beba"
+checksum = "18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9"
 dependencies = [
  "bitflags",
  "fallible-iterator",
@@ -3349,7 +3331,6 @@ dependencies = [
  "hashlink",
  "libsqlite3-sys",
  "smallvec",
- "sqlite-wasm-rs",
 ]
 
 [[package]]
@@ -3618,6 +3599,255 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
+name = "sentra-cgroup"
+version = "0.7.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "sentra-dnsmasq-manager"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "input-guard",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "sentra-driver-core"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "futures",
+ "serde",
+ "serde_json",
+ "tokio",
+ "vm-model",
+]
+
+[[package]]
+name = "sentra-fluxvm-client"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "chrono",
+ "futures",
+ "http",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
+ "tokio-util",
+ "tracing",
+ "uuid",
+ "wiremock",
+]
+
+[[package]]
+name = "sentra-fluxvm-driver"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "base64 0.23.1",
+ "chrono",
+ "futures",
+ "rand 0.10.5",
+ "sentra-driver-core",
+ "sentra-fluxvm-client",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "vm-model",
+]
+
+[[package]]
+name = "sentra-lock-manager"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "sentra-sdk"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "eventsource-stream",
+ "futures-util",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "vm-model",
+]
+
+[[package]]
+name = "sentra-storage"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "input-guard",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-test",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "sentra-system"
+version = "0.1.0"
+dependencies = [
+ "sentra-cgroup",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "sentra-vm"
+version = "0.1.0"
+dependencies = [
+ "sentra-system",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "sentractl"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "clap",
+ "clap_complete",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "tabled",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "vm-model",
+]
+
+[[package]]
+name = "sentrad"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "api-error",
+ "async-stream",
+ "async-trait",
+ "axum",
+ "axum-server",
+ "base64 0.23.1",
+ "billing",
+ "certificate-manager",
+ "chrono",
+ "cloud-init",
+ "compliance",
+ "content-library",
+ "datacenter",
+ "distributed-storage",
+ "dns-policy",
+ "encryption",
+ "enterprise-identity",
+ "fault-tolerance",
+ "flate2",
+ "futures",
+ "input-guard",
+ "jsonwebtoken",
+ "k8s-pod-client",
+ "lettre",
+ "libc",
+ "lifecycle-manager",
+ "migration",
+ "nat-gateway",
+ "net-monitor",
+ "network-policy",
+ "networking",
+ "openraft",
+ "openstack-compat",
+ "ova-tools",
+ "packet-mirror",
+ "predictive-drs",
+ "prometheus-exporter",
+ "rand 0.10.5",
+ "rcgen",
+ "replication",
+ "reqwest",
+ "resource-pools",
+ "rustls",
+ "rustls-pemfile",
+ "secrets-manager",
+ "security",
+ "sentra-dnsmasq-manager",
+ "sentra-driver-core",
+ "sentra-fluxvm-client",
+ "sentra-fluxvm-driver",
+ "sentra-lock-manager",
+ "sentra-storage",
+ "sentra-system",
+ "sentra-vm",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "service-lb",
+ "service-mesh",
+ "sha2",
+ "site-recovery",
+ "state-store",
+ "subtle",
+ "tar",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-stream",
+ "tokio-tungstenite 0.30.0",
+ "tokio-util",
+ "toml",
+ "tower",
+ "tower-http 0.7.1",
+ "tpm-support",
+ "tracing",
+ "tracing-subscriber",
+ "traffic-shaping",
+ "uuid",
+ "vm-firewall",
+ "vm-model",
+ "vnc-proxy",
+ "vpn-mesh",
+]
+
+[[package]]
 name = "serde"
 version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3880,6 +4110,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "chrono",
+ "sentra-driver-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3887,7 +4118,6 @@ dependencies = [
  "tracing",
  "uuid",
  "vm-model",
- "sentra-driver-core",
 ]
 
 [[package]]
@@ -3920,9 +4150,9 @@ checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
 
 [[package]]
 name = "sqlite-wasm-rs"
-version = "0.6.3"
+version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
+checksum = "96a699020b511fe064f00451f05c8730f19da4d06a1c979e601737569e8ab468"
 dependencies = [
  "cc",
  "rsqlite-vfs",
@@ -4790,10 +5020,10 @@ dependencies = [
  "axum",
  "futures",
  "security",
+ "sentra-driver-core",
  "serde",
  "tokio",
  "tracing",
- "sentra-driver-core",
 ]
 
 [[package]]
@@ -5365,233 +5595,3 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
-
-[[package]]
-name = "sentra-cgroup"
-version = "0.7.0"
-dependencies = [
- "serde",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "sentra-dnsmasq-manager"
-version = "0.7.0"
-dependencies = [
- "anyhow",
- "input-guard",
- "tempfile",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "sentra-driver-core"
-version = "0.7.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "futures",
- "serde",
- "serde_json",
- "tokio",
- "vm-model",
-]
-
-[[package]]
-name = "sentra-fluxvm-client"
-version = "0.7.0"
-dependencies = [
- "anyhow",
- "async-stream",
- "chrono",
- "futures",
- "http",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
- "tokio-tungstenite 0.30.0",
- "tokio-util",
- "tracing",
- "uuid",
- "wiremock",
-]
-
-[[package]]
-name = "sentra-fluxvm-driver"
-version = "0.7.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "base64 0.23.1",
- "chrono",
- "futures",
- "rand 0.10.5",
- "serde_json",
- "tokio",
- "tracing",
- "vm-model",
- "sentra-driver-core",
- "sentra-fluxvm-client",
-]
-
-[[package]]
-name = "sentra-lock-manager"
-version = "0.7.0"
-dependencies = [
- "anyhow",
- "chrono",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "sentra-sdk"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "eventsource-stream",
- "futures-util",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
- "vm-model",
-]
-
-[[package]]
-name = "sentra-storage"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "input-guard",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-test",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "sentra-system"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tracing",
- "sentra-cgroup",
-]
-
-[[package]]
-name = "sentra-vm"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "uuid",
- "sentra-system",
-]
-
-[[package]]
-name = "sentrad"
-version = "0.7.0"
-dependencies = [
- "anyhow",
- "api-error",
- "async-stream",
- "async-trait",
- "axum",
- "axum-server",
- "base64 0.23.1",
- "billing",
- "certificate-manager",
- "chrono",
- "cloud-init",
- "compliance",
- "content-library",
- "datacenter",
- "distributed-storage",
- "dns-policy",
- "encryption",
- "enterprise-identity",
- "fault-tolerance",
- "flate2",
- "futures",
- "input-guard",
- "jsonwebtoken",
- "k8s-pod-client",
- "lettre",
- "libc",
- "lifecycle-manager",
- "migration",
- "nat-gateway",
- "net-monitor",
- "network-policy",
- "networking",
- "openraft",
- "openstack-compat",
- "ova-tools",
- "packet-mirror",
- "predictive-drs",
- "prometheus-exporter",
- "rand 0.10.5",
- "rcgen",
- "replication",
- "reqwest",
- "resource-pools",
- "rustls",
- "rustls-pemfile",
- "secrets-manager",
- "security",
- "serde",
- "serde_json",
- "serde_yaml",
- "service-lb",
- "service-mesh",
- "sha2",
- "site-recovery",
- "state-store",
- "subtle",
- "tar",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-stream",
- "tokio-tungstenite 0.30.0",
- "tokio-util",
- "toml",
- "tower",
- "tower-http 0.7.1",
- "tpm-support",
- "tracing",
- "tracing-subscriber",
- "traffic-shaping",
- "uuid",
- "vm-firewall",
- "vm-model",
- "vnc-proxy",
- "vpn-mesh",
- "sentra-dnsmasq-manager",
- "sentra-driver-core",
- "sentra-fluxvm-client",
- "sentra-fluxvm-driver",
- "sentra-lock-manager",
- "sentra-storage",
- "sentra-system",
- "sentra-vm",
-]
