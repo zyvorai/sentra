@@ -221,6 +221,11 @@ class Client:
         """Verify the signature. Compare the returned signer with your expected key."""
         return self._request("POST", "recordings/verify", recording)
 
+    def check_swarm(self, **options):
+        """Validate a team and its live deployments without creating sessions."""
+        from sentra_swarm import check_swarm
+        return check_swarm(self, **options)
+
     def run_swarm(self, run_id, leader, task, **options):
         """Route messages between pinned agents until the leader returns a final answer."""
         from sentra_swarm import run_swarm

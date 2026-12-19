@@ -104,16 +104,12 @@ def _route(outputs, inboxes, routes, leader, budget, trace, states):
     return pending, final, sent, next_states
 
 
-def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
-              max_rounds=8, max_sessions=32, max_messages=64, concurrency=4,
-              timeout=300, stop=None, council=None):
-    """Run a bounded conversation. Reuse the original configuration to recover recorded turns."""
+def _prepare(leader, deployments, routes, council, max_rounds, max_sessions,
+             max_messages, concurrency, timeout):
     limits = [(max_rounds, 32), (max_sessions, 128), (max_messages, 512),
               (concurrency, 16), (timeout, 86400)]
     if any(type(n) is not int or not 1 <= n <= limit for n, limit in limits):
         raise ValueError("invalid swarm limits")
-    if not _name(run_id, 48) or not _name(user_id, 32) or not _text(task, 4096):
-        raise ValueError("invalid swarm ID, user ID or task")
     if (not isinstance(deployments, dict) or not 2 <= len(deployments) <= 16
             or not _name(leader) or leader not in deployments
             or not isinstance(routes, dict) or routes.keys() != deployments.keys()):
@@ -130,6 +126,44 @@ def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
     panel = None
     if council is not None:
         panel = Council(leader, deployments, routes, council, max_rounds, max_sessions, max_messages)
+    return deployments, routes, panel
+
+
+def check_swarm(client, leader, *, deployments, routes, council=None, max_rounds=8,
+                max_sessions=32, max_messages=64, concurrency=4, timeout=300):
+    """Read the live deployment inventory without inspecting or starting any session."""
+    deployments, routes, panel = _prepare(leader, deployments, routes, council, max_rounds,
+                                          max_sessions, max_messages, concurrency, timeout)
+    try:
+        _check_routes(client, deployments, routes)
+    except SwarmError:
+        raise
+    except Exception:
+        raise SwarmError("cannot verify deployment inventory") from None
+    # Every descendant of the operator task carries the leader as an origin.
+    # Even an indirect delivery needs a leader-to-recipient route.
+    others = set(deployments) - {leader}
+    unreachable = others - routes[leader]
+    no_reply = sorted(name for name in others if leader not in routes[name])
+    summary = dict(mode="council" if panel else "swarm", agents=len(deployments),
+                   routes=sum(map(len, routes.values())), unreachable=sorted(unreachable),
+                   no_reply=no_reply, limits=dict(rounds=max_rounds, sessions=max_sessions,
+                   messages=max_messages, concurrency=concurrency, timeout=timeout))
+    if panel:
+        cycles = panel.policy["revisions"] + 1
+        summary["worst_case"] = dict(rounds=2 * cycles, sessions=len(deployments) * cycles,
+                                     messages=len(others) * (2 * cycles - 1))
+    return summary
+
+
+def run_swarm(client, run_id, leader, task, *, deployments, routes, user_id,
+              max_rounds=8, max_sessions=32, max_messages=64, concurrency=4,
+              timeout=300, stop=None, council=None):
+    """Run a bounded conversation. Reuse the original configuration to recover recorded turns."""
+    if not _name(run_id, 48) or not _name(user_id, 32) or not _text(task, 4096):
+        raise ValueError("invalid swarm ID, user ID or task")
+    deployments, routes, panel = _prepare(leader, deployments, routes, council, max_rounds,
+                                          max_sessions, max_messages, concurrency, timeout)
     deadline = time.monotonic() + timeout
     trace = []
     sent = 0
@@ -235,24 +269,42 @@ def main():
 
     parser = argparse.ArgumentParser(description="Route a bounded Sentra agent conversation")
     parser.add_argument("config", help="JSON file with leader, deployments, routes and optional limits")
-    parser.add_argument("--run-id", required=True, help="unique ID, reused only for recovery")
-    parser.add_argument("--user-id", required=True, help="runtime owner of every turn")
+    parser.add_argument("--run-id", help="unique ID, reused only for recovery")
+    parser.add_argument("--user-id", help="runtime owner of every turn")
     parser.add_argument("--counts-only", action="store_true",
                         help="council only: omit identifiers, proposals and ballot text")
+    parser.add_argument("--check", action="store_true",
+                        help="verify configuration and live deployment pins without starting sessions")
     args = parser.parse_args()
+    if args.check and (args.run_id or args.user_id or args.counts_only):
+        parser.error("--check accepts only the config file")
+    if not args.check and (not args.run_id or not args.user_id):
+        parser.error("provide --run-id and --user-id to start a swarm")
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate JSON field")
+            result[key] = value
+        return result
+
     try:
         with open(args.config, encoding="utf-8") as handle:
-            options = json.load(handle)
+            options = json.load(handle, object_pairs_hook=unique)
         valid = {"leader", "deployments", "routes", "max_rounds", "max_sessions",
                  "max_messages", "concurrency", "timeout", "council"}
         if not isinstance(options, dict) or set(options) - valid:
             raise ValueError("unexpected options")
         if args.counts_only and options.get("council") is None:
             parser.error("--counts-only requires council mode")
+        client = Client(os.environ["SENTRA_AGENT_URL"], token=os.environ["SENTRA_AGENT_TOKEN"])
+        if args.check:
+            summary = check_swarm(client, **options)
+            print(json.dumps(summary))
+            return 4 if summary["unreachable"] or summary["no_reply"] else 0
         task = sys.stdin.buffer.read(4097)
         if len(task) > 4096:
             raise ValueError("oversized task")
-        client = Client(os.environ["SENTRA_AGENT_URL"], token=os.environ["SENTRA_AGENT_TOKEN"])
         result = client.run_swarm(args.run_id, options.pop("leader"), task.decode("utf-8"),
                                   user_id=args.user_id, **options)
     except SwarmError as error:
