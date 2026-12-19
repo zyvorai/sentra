@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+import { councilPolicy } from './swarmCouncil'
 import type { SessionView } from '../api/agents'
 
 const name = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(v) && !v.includes('..')
@@ -29,7 +30,9 @@ function turn(run: SessionView, now: number) {
   const ended = ['failed', 'expired', 'cancelled', 'completed'].includes(run.status)
   const state = ended ? run.status : Date.parse(run.expires_at ?? '') <= now ? 'overdue' :
     run.waiting ? 'waiting' : run.status === 'running' && now - Date.parse(run.updated_at) >= 900000 ? 'quiet' : run.status
-  return { id: run.id, owner: run.user_id, runId: data.run_id, leader: data.leader,
+  const council = data.council === undefined ? undefined :
+    councilPolicy(data.council, data.leader, run.agent, run.agent_version, data.round)
+  return { council, id: run.id, owner: run.user_id, runId: data.run_id, leader: data.leader,
     round: data.round, agent: run.agent, version: run.agent_version, peers: data.peers, messages,
     updated: Date.parse(run.updated_at) || 0, state, ended }
 }
@@ -47,6 +50,9 @@ function describe(key: string, turns: Turn[]) {
   let updated = 0
   let count = 0
   for (const t of turns) {
+    if (t.council === null || JSON.stringify(t.council) !== JSON.stringify(turns[0].council)) {
+      warnings.add('Invalid or inconsistent council policy')
+    }
     updated = Math.max(updated, t.updated)
     const batch = rounds.get(t.round) ?? []
     if (seen.has(t.id) || batch.some(b => b.agent === t.agent)) warnings.add('Duplicate session or agent turn')
@@ -80,7 +86,7 @@ function describe(key: string, turns: Turn[]) {
   const blockers = turns.filter(t => ['failed', 'expired', 'cancelled', 'waiting', 'overdue', 'quiet', 'hibernated', 'hibernating'].includes(t.state))
   const active = turns.some(t => !t.ended)
   const status = warnings.size ? 'Check history' : blockers.length ? 'Needs attention' : active ? 'In progress' : 'Turns ended'
-  const candidate = !warnings.size && !blockers.length && !active
+  const candidate = !turns[0].council && !warnings.size && !blockers.length && !active
     ? rounds.get(latest)?.find(t => t.agent === leader) : undefined
   return { key, owner, runId, leader, updated, status, blockers, latest, candidate, count,
     warnings: [...warnings], rounds: [...rounds.entries()], routes: [...routes.values()], agents: [...versions.keys()], turns }

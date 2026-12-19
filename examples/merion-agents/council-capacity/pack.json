@@ -1,0 +1,10 @@
+{
+  "kind": "agent",
+  "name": "council-capacity",
+  "manifest": {
+    "template": "node22-agent",
+    "resources": { "vcpus": 1, "memory_mib": 512 },
+    "egress_mode": "deny",
+    "confinement": "strict"
+  }
+}

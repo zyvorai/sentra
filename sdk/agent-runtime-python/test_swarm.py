@@ -183,7 +183,10 @@ class Runtime(BaseHTTPRequestHandler):
         pin = self.server.opts["deployments"][name]
         if self.path != "/v1/sessions/verified" or body["expected_digest_sha256"] != pin:
             return self.send_error(412)
-        if request["input"]["round"] in (2, 3):
+        payload = request["input"]
+        concurrent = (payload["council"]["phase"] == "vote" if "council" in payload
+                      else payload["round"] in (2, 3))
+        if concurrent:
             self.server.parallel.wait(timeout=5)
         script = f'import agent from "./{name}.ts"; console.log(JSON.stringify(await agent.run({{input:JSON.parse(process.argv[1])}})))'
         raw = subprocess.check_output(["node", "--input-type=module", "-e", script,
@@ -198,13 +201,19 @@ class Runtime(BaseHTTPRequestHandler):
 @unittest.skipUnless(shutil.which("node"), "requires Node 22.18+")
 class GuestIntegration(unittest.TestCase):
     def test_live_guest_exchange_over_local_http_and_sse(self):
+        self.run_guests(("swarm-lead", "swarm-copy", "swarm-gate"))
+
+    def test_council_over_local_http_and_sse(self):
+        self.run_guests(("council-lead", "council-capacity", "council-risk"))
+
+    def run_guests(self, names):
         major, minor = map(int, subprocess.check_output(
             ["node", "-p", "process.versions.node"]).decode().split(".")[:2])
         if (major, minor) < (22, 18):
             self.skipTest("requires Node 22.18+")
         root = Path(__file__).resolve().parents[2]
         with tempfile.TemporaryDirectory() as directory, ThreadingHTTPServer(("127.0.0.1", 0), Runtime) as server:
-            server.opts = options(("swarm-lead", "swarm-copy", "swarm-gate"))
+            server.opts = options(names)
             server.sessions, server.results = {}, {}
             server.parallel = threading.Barrier(2)
             server.folder = directory
@@ -218,6 +227,8 @@ class GuestIntegration(unittest.TestCase):
             thread.start()
             try:
                 client = Client(f"http://127.0.0.1:{server.server_port}", timeout=10)
+                if names[0] == "council-lead":
+                    return self.check_council(client, server, folder)
                 task = json.dumps(dict(remainingMiB=92160, rateMiBs=128, budgetSeconds=300, overheadSeconds=60))
                 for _ in range(2):
                     result = client.run_swarm("cutover", "swarm-lead", task, **server.opts)
@@ -242,3 +253,31 @@ class GuestIntegration(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join()
+
+    def check_council(self, client, server, folder):
+        policy = {"quorum": 2, "must_support": ["council-risk"], "revisions": 1}
+        task = dict(replicas=100, spare=15, canary=20, limit=10)
+        for _ in range(2):
+            result = client.run_swarm("rollout", "council-lead", json.dumps(task),
+                                      council=policy, **server.opts)
+            self.assertEqual(result["decision"]["status"], "supported")
+            self.assertEqual(json.loads(result["final"])["canary"], 10)
+            self.assertEqual([row["tally"]["support"] for row in result["decision"]["history"]], [0, 2])
+            self.assertEqual((result["rounds"], result["messages"]), (4, 6))
+            self.assertEqual(len(server.sessions), 6)
+        config = folder / "team.json"
+        config.write_text(json.dumps(dict(leader="council-lead", council=policy,
+                                          deployments=server.opts["deployments"], routes=server.opts["routes"])))
+        command = [sys.executable, "-m", "sentra_swarm", str(config),
+                   "--run-id", "hold", "--user-id", "alex", "--counts-only"]
+        env = dict(os.environ, SENTRA_AGENT_TOKEN="loopback-only",
+                   SENTRA_AGENT_URL=f"http://127.0.0.1:{server.server_port}")
+        task["spare"] = 0
+        held = subprocess.run(command, env=env, timeout=20, input=json.dumps(task).encode(),
+                              capture_output=True)
+        self.assertEqual(held.returncode, 3, held.stderr)
+        summary = json.loads(held.stdout)
+        self.assertEqual(summary["status"], "human_review")
+        self.assertEqual(summary["history"][-1]["tally"]["challenge"], 2)
+        for hidden in ("canary", "council-risk", "alex", "maximum", "spare"):
+            self.assertNotIn(hidden, str(summary))
