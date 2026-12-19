@@ -6,6 +6,8 @@ import type { SessionView } from '../api/agents'
 import { monitor, swarmSummary } from '../lib/swarmMonitor'
 import { completeRounds, inspectDispatch, verificationCounts } from '../lib/dispatchBallots'
 import { VoteHistory } from './DispatchBallots'
+import { compareRuns, compareVotes } from '../lib/swarmComparison'
+import { VoteCounts } from './SwarmComparison'
 import SwarmMonitor from './SwarmMonitor'
 
 function fixture(verify = false) {
@@ -230,4 +232,25 @@ it('limits simultaneous event streams and withholds the whole tally on a single 
   expect(reports[0].approvals).toBe(9)
   await expect(inspectDispatch(swarm, id => id === names[8] ? Promise.reject(new Error('timeout')) :
     readMany(id))).rejects.toThrow('timeout')
+})
+
+it('compares verified dispatches without exposing reviewer text or reusing prior votes', async () => {
+  const first = history()
+  const second = history()
+  const baseline = view(first.rows.slice(0, 8))
+  const selected = view(second.rows)
+  selected.key = 'other'
+  selected.runId = 'other'
+  selected.turns.forEach(t => { t.id = 'other-' + t.id })
+  const report = compareRuns(baseline, selected)
+  expect(report.flags.selectionChanged).toBe(false)
+  expect(report.metrics.find(m => m.label === 'Corrections started')?.delta).toBe(1)
+  const counts = await compareVotes(baseline, selected, id => id.startsWith('other-') ?
+    second.read(id.slice(6)) : first.read(id))
+  expect(counts.before.map(r => r.outcome)).toEqual(['revise'])
+  expect(counts.after.map(r => r.outcome)).toEqual(['revise', 'approved'])
+  const html = renderToStaticMarkup(<VoteCounts counts={counts}/>)
+  expect(html).toContain('Round 8')
+  expect(html).not.toContain('private-')
+  expect(JSON.stringify(counts)).not.toContain('audit')
 })

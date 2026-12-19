@@ -143,3 +143,36 @@ is still running. A correction request does not prove another round started.
 A read has a 30-second deadline, at most four concurrent streams and a 2 MiB
 limit per stream. Session inputs and events are evidence of visible guest
 activity. Only the router can confirm the final run outcome.
+
+## Compare two runs
+
+Select a conversation, expand **Compare runs** and choose a baseline.
+The selector includes only other visible runs from the same owner and
+coordination mode with no history warnings. It disappears when no suitable
+baseline exists. Select a specific conversation to keep it in view while
+new runs arrive.
+
+Read the change column as selected minus baseline. A positive delivery count
+means the selected run received more messages. Expand **Changed delivery
+counts by route** to see which sender and recipient pairs account for the
+difference. A missing route contributes zero visible deliveries. Participant
+changes reflect agents that received turns, and version comparisons use the
+version labels recorded on those turns.
+
+For dispatch runs the view shows both worker selections, eligible offer
+counts when both awards are visible, reviewer counts and corrections started.
+It flags changes to selection policy or review rules. A missing award can
+reflect an incomplete run. Different tasks, retention and in-flight sessions
+can all affect the comparison.
+
+Choose **Compare completed votes** when both runs have completed ballots.
+The console reads result events for one run at a time with a shared 45-second
+deadline. Council rounds show support and challenge counts. Verified dispatch
+rounds show approvals, rejections and correction requests. If either read
+fails, the comparison displays no vote totals. Inspect each run to investigate
+the failure or confirm the final router decision.
+
+**Export comparison counts** downloads workload totals, signed differences,
+membership and route change counts, and flags for changed leaders, selections
+and policies. It omits individual route labels, participant names, version
+strings, run IDs, quotes, ballots, task text and answers.
