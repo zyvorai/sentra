@@ -72,7 +72,12 @@ class TeamCheck(unittest.TestCase):
           const agents = draft.members.map((name, i) => ({
             name, version: String(i).repeat(12), digest_sha256: String(i).repeat(64), manifest: {}
           }))
-          process.stdout.write(recheck(draft, agents, agents))
+          const { importTeam } = require(require('node:path').join(
+            require('node:path').dirname(process.argv[1]), 'swarmImport.ts'))
+          const saved = recheck(draft, agents, agents)
+          const restored = recheck(importTeam(saved), agents, agents)
+          if (saved !== restored) throw new Error('Team changed after import')
+          process.stdout.write(restored)
         """
         with ThreadingHTTPServer(("127.0.0.1", 0), Runtime) as server, tempfile.TemporaryDirectory() as folder:
             server.sessions = {}
