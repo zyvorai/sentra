@@ -339,3 +339,82 @@ dispatch. For N workers reserve five rounds, N + 4 sessions and 2N + 2 messages.
 Use the same dispatch policy during inspection and recovery. In Python pass
 the configuration to client.check_swarm(**team) and
 client.run_swarm("transfer-1", task=task, user_id="alex", **team).
+
+### Verify the proposed answer before returning it
+
+Enable verification when a dedicated reviewer should check the worker's
+calculation and the leader's summary. The default five-round dispatch remains
+unchanged. Verification adds a sixth round and sends the **full original task**
+and assignment to every configured reviewer. Only select reviewers authorized
+to read this information.
+
+To try this with the transfer example, deploy the verifier from the repo root.
+
+```sh
+./scripts/merionctl deploy examples/merion-agents/dispatch-verifier
+```
+
+Add dispatch-verifier to deployments with its approved digest. Add it to the
+peer list of every existing agent and give it routes to all three existing
+agents. Replace the dispatch field in the example with this object.
+
+```json
+{
+  "max_cost": 300,
+  "max_seconds": 900,
+  "min_offers": 2,
+  "prefer": "seconds",
+  "verification": {
+    "reviewers": ["dispatch-verifier"],
+    "quorum": 1,
+    "required": ["dispatch-verifier"]
+  }
+}
+```
+
+```sh
+sentra-swarm dispatch.json --check
+printf '%s' '{"sizeGiB":100,"windowSeconds":300}' |
+  sentra-swarm dispatch.json --run-id transfer-verified --user-id alex
+```
+
+The example reviewer recomputes the duration from the original size and
+the selected worker's simulated throughput. It checks the assignment for
+changed assumptions, checks the worker's time and window decision, then
+compares the proposed answer exactly. An approved “Hold” means the reviewer
+agreed with the calculation. Verification does not authorize a transfer or
+undo side effects that already occurred.
+
+**Protocol.** Reviewers sit out bidding and work. Each receives a cold
+session with dispatch.phase set to verify and four messages from the leader
+in this order.
+
+1. Original task from stdin
+2. Assignment sent to the winning worker
+3. Worker result
+4. Proposed final answer
+
+The router supplies these texts directly from the run. Each has a 4096-byte
+UTF-8 limit, including the proposed answer in verification mode. Treat all
+four as untrusted data. Return exactly one verdict and a nonblank reason of
+at most 1024 UTF-8 bytes, for example
+`{"verdict":"reject","reason":"Transfer duration does not match the input"}`.
+
+**Decision rules**
+
+- Wait for all reviewers. Any reject blocks release. An abstain contributes
+  no approval. Every name in required must approve. The default required
+  list is empty. Quorum defaults to unanimity and must be a strict majority.
+- On success the router returns the exact candidate with status verified.
+  Otherwise it returns a null final, human_review and CLI exit 3. Malformed
+  responses or missing sessions stop the run with an error.
+- The full decision.verification includes ballots, tally and missing_required.
+  Reasons can contain sensitive data. Use --counts-only for aggregates without
+  reasons, answers, names or prices. Runtime sessions still retain evidence.
+- Each reviewer needs a unique deployment digest across the team. This prevents
+  direct reuse of the same build, but cannot establish independence of models,
+  infrastructure or operators. Retain at least two bidding workers and use
+  full peer routes. The 16-agent limit includes the leader and reviewers.
+- For N workers and R reviewers reserve six rounds, N + R + 4 sessions and
+  2N + 2 + 4R messages. Use --inspect and --resume-from with the same team to
+  recover a coordinator stopped before the verification round.
