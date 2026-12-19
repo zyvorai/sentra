@@ -243,7 +243,8 @@ class GuestIntegration(unittest.TestCase):
 
         # A fresh run with a faulty leader must withhold the proposed answer.
         source = folder / "dispatch-lead.ts"
-        source.write_text(source.read_text().replace("Fits window.", "Unverified text."))
+        source.write_text(source.read_text().replace(
+            'fits ? "Fits window."', 'fits ? (initial ? "Unverified text." : "Fits window.")'))
         config = folder / "verify.json"
         team.pop("user_id")
         config.write_text(json.dumps(team))
@@ -265,6 +266,32 @@ class GuestIntegration(unittest.TestCase):
                 self.assertEqual(body["decision"]["status"], "human_review")
                 self.assertNotIn("Unverified text", str(body))
         self.assertEqual(len(server.sessions), 14)
+
+        # With explicit correction support, only the leader and reviewer run again.
+        policy["verification"]["revisions"] = 1
+        corrected = client.run_swarm("fix", task=task, user_id="alex", **team)
+        self.assertEqual(corrected["final"], result["final"])
+        self.assertEqual(corrected["decision"]["outcome"], "approved")
+        self.assertEqual((corrected["rounds"], corrected["messages"]), (8, 15))
+        self.assertEqual(len(server.sessions), 23)
+        turns = corrected["trace"]
+        payloads = [server.sessions[t["session_id"]]["input"] for t in turns]
+        self.assertEqual([p["dispatch"]["phase"] for p in payloads],
+                         ["brief", "quote", "quote", "award", "work", "review",
+                          "verify", "revise", "verify"])
+        self.assertEqual(payloads[-2]["state"], payloads[-3]["messages"][2]["text"])
+        self.assertEqual(payloads[-2]["messages"][0]["from"], "dispatch-verifier")
+        self.assertEqual(payloads[-1]["dispatch"]["revision"], 1)
+        self.assertEqual([m["text"] for m in payloads[-1]["messages"][:3]],
+                         [m["text"] for m in payloads[-3]["messages"][:3]])
+        for turn in turns[-2:]:
+            del server.sessions[turn["session_id"]]
+        plan = client.run_swarm("fix", task=task, user_id="alex", inspect=True, **team)
+        self.assertEqual(plan["next_agents"], ["dispatch-lead"])
+        self.assertNotIn("summary differs", str(plan))
+        recovered = client.run_swarm("fix", task=task, user_id="alex", resume_from=plan, **team)
+        self.assertEqual(recovered["decision"], corrected["decision"])
+        self.assertEqual(len(server.sessions), 23)
 
     def check_dispatch(self, client, server, folder):
         task = json.dumps(dict(sizeGiB=100, windowSeconds=300))
