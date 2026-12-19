@@ -4,6 +4,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { Link, useNavigate, useSearchParams } from 'react-router'
+import RunHandoffs from './RunHandoffs'
+import { usePermissions } from '../hooks/usePermissions'
+import { finished } from '../lib/operationsLab'
 import RunIncidents from './RunIncidents'
 import RunFamilies from './RunFamilies'
 import { Search } from 'lucide-react'
@@ -34,6 +37,8 @@ export default function Runs() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
+  const { canWrite } = usePermissions()
+  const handoff = params.get('view') === 'handoffs'
   const review = params.get('view') === 'incidents'
   const family = params.get('family')
   const [now, tick] = useState(Date.now)
@@ -88,11 +93,17 @@ export default function Runs() {
         {user?.role === "admin" && <Link className="auth-link" to="/app/runs/feedback">Review feedback</Link>}
       </header>
 
-      <Segmented label="View" value={review ? 'incidents' : family === null ? 'list' : 'families'}
-        onChange={(view: string) => setParams(view === 'incidents' ? { view } : view === 'list' ? {} : { family: '' })}
-        options={[{ value: 'list', label: 'Run list' }, { value: 'families', label: 'Run families' }, { value: 'incidents', label: 'Incidents' }]} />
+      <Segmented label="View" value={handoff ? 'handoffs' : review ? 'incidents' : family === null ? 'list' : 'families'}
+        onChange={(view: string) => setParams(view === 'incidents' || view === 'handoffs' ? { view } : view === 'list' ? {} : { family: '' })}
+        options={[{ value: 'list', label: 'Run list' }, { value: 'families', label: 'Run families' }, { value: 'incidents', label: 'Incidents' }, { value: 'handoffs', label: 'Handoffs' }]} />
 
-      {review ? error ? <Notice tone="error">Could not load runs: {error}</Notice> :
+      {handoff ? <>
+        {error && <Notice tone="error">Could not load runs: {error}</Notice>}
+        {loaded ? <fieldset hidden={!!error} disabled={!!error} className="min-w-0">
+          <RunHandoffs key={JSON.stringify([user?.id, user?.tenant])} sessions={sessions} now={now}
+            canWrite={canWrite} from={params.get('from') ?? ''}/>
+        </fieldset> : <p>Loading runs…</p>}
+      </> : review ? error ? <Notice tone="error">Could not load runs: {error}</Notice> :
         loaded ? <RunIncidents sessions={sessions} now={now} agents={agents}/> : <p>Loading runs…</p> : <>
       <div className="sn-filters">
         <Segmented
@@ -176,6 +187,7 @@ export default function Runs() {
                     {s.agent}
                   </Link>
                   <span className="sn-table-sub">v{s.agent_version.slice(0, 8)}</span>
+                  {canWrite && finished(s.status) && <Link className="auth-link" to={'/app/runs?view=handoffs&from=' + encodeURIComponent(s.id)}>Hand off</Link>}
                   {histories.get(s.agent) ? <OutcomeDots history={histories.get(s.agent)!} /> : null}
                 </td>
                 <td>
