@@ -15,7 +15,7 @@ FluxVM side (Phase 6 `security_profile`); Merion reads it and says so in the coc
 
 ## The attestation receipt
 
-The cockpit `attestation` object (console Merion view and `/keep/cockpit`) carries:
+The cockpit `attestation` object (console Merion view and `/merion/cockpit`) carries:
 
 | Field | Meaning |
 |---|---|

@@ -8,27 +8,27 @@ Presentation materials for client meetings, organized by audience and purpose. A
 
 | Document | Audience | Purpose |
 |----------|----------|---------|
-| [01 - Executive Overview](01-executive-overview.html) | C-suite, VPs, Directors | Business value, ROI |
+| [01 - Executive Overview](https://github.com/zyvorai/sentra/blob/main/docs/client-presentations/01-executive-overview.html) | C-suite, VPs, Directors | Business value, ROI |
 
 ## Technical Presentations
 
 | Document | Audience | Purpose |
 |----------|----------|---------|
-| [02 - Technical Architecture](02-technical-architecture.html) | Engineering leads, Architects | System design, technology stack, integration |
-| [03 - Feature Deep Dive](03-feature-deep-dive.html) | Engineers, DevOps, SREs | Detailed feature walkthrough with capabilities |
-| [04 - Security & Compliance](04-security-compliance.html) | Security teams, Compliance officers | Security architecture, audit results, hardening |
+| [02 - Technical Architecture](https://github.com/zyvorai/sentra/blob/main/docs/client-presentations/02-technical-architecture.html) | Engineering leads, Architects | System design, technology stack, integration |
+| [03 - Feature Deep Dive](https://github.com/zyvorai/sentra/blob/main/docs/client-presentations/03-feature-deep-dive.html) | Engineers, DevOps, SREs | Detailed feature walkthrough with capabilities |
+| [04 - Security & Compliance](https://github.com/zyvorai/sentra/blob/main/docs/client-presentations/04-security-compliance.html) | Security teams, Compliance officers | Security architecture, audit results, hardening |
 
 ## Sales Presentations
 
 | Document | Audience | Purpose |
 |----------|----------|---------|
-| [07 - Live Demo Script](07-live-demo-script.html) | All audiences | Guided demo walkthrough with talking points |
+| [07 - Live Demo Script](https://github.com/zyvorai/sentra/blob/main/docs/client-presentations/07-live-demo-script.html) | All audiences | Guided demo walkthrough with talking points |
 
 ## Operations Presentations
 
 | Document | Audience | Purpose |
 |----------|----------|---------|
-| [06 - Deployment Guide](06-deployment-guide.html) | Operations, Infrastructure teams | Deployment planning, Day 1/Day 2 operations |
+| [06 - Deployment Guide](https://github.com/zyvorai/sentra/blob/main/docs/client-presentations/06-deployment-guide.html) | Operations, Infrastructure teams | Deployment planning, Day 1/Day 2 operations |
 
 ---
 

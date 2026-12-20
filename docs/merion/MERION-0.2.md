@@ -20,7 +20,7 @@ These ship so the product never mislabels a measured VM:
 1. **Attestation receipt** — cockpit `attestation` object: profile, soft
    `image_hash`, `evidence_class`, `snp_launch_verified` /
    `tdx_launch_verified` (false until hardware), `host_recover_allowed`,
-   `operator_can_read`, honesty text. Console Merion view + `/keep/cockpit` show it.
+   `operator_can_read`, honesty text. Console Merion view + `/merion/cockpit` show it.
 2. **No host recover on confidential** — `POST /v1/sessions/{id}/host-recover`
    always 403 when the profile is confidential or confidential launch is active.
    On measured/standard, dual keys (`ZYVOR_AGENT_RECOVER_KEY_A` + `_B`) are

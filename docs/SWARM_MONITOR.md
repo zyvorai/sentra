@@ -1,6 +1,6 @@
 # Follow an agent conversation
 
-Start a conversation with the [Python swarm router](../sdk/agent-runtime-python/SWARMS.md). Open **Runs → Swarms** at `/app/runs?view=swarms` in the console connected to that runtime.
+Start a conversation with the [Python swarm router](https://github.com/zyvorai/sentra/blob/main/sdk/agent-runtime-python/SWARMS.md). Open **Runs → Swarms** at `/app/runs?view=swarms` in the console connected to that runtime.
 
 The view updates with the Runs poll. It follows the latest updated conversation until you select a specific conversation. The owner and run ID together distinguish conversations. Access follows the session list returned by the gateway.
 
@@ -24,7 +24,7 @@ This view does not start, resume or cancel sessions.
 ## Build a specialist dispatch team
 
 Open **Build a swarm team** and select **Transfer dispatch** to use the
-[three example agents](../sdk/agent-runtime-python/SWARMS.md#dispatch-one-task-to-a-specialist).
+[three example agents](https://github.com/zyvorai/sentra/blob/main/sdk/agent-runtime-python/SWARMS.md#dispatch-one-task-to-a-specialist).
 For a custom team, choose **Specialist dispatch** under **Coordination**.
 Select one leader and 2–15 workers. All peer routes must be available under
 the deployed manifests. The builder never changes those permissions.

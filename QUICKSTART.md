@@ -80,7 +80,7 @@ cd web && npm run dev -- --host 127.0.0.1 --port 3000
 ./backend/target/release/sentractl ceph create my-pool --monitors=10.0.0.1 --pool=rbd
 ./backend/target/release/sentractl ceph health my-pool
 
-# Open web UI at http://localhost:9095 (console: /app)
+# Open web UI at https://localhost:9095 (console: /app; self-signed certificate)
 ```
 
 ## Install System-Wide
@@ -142,12 +142,12 @@ When auth is enabled (default), Sentra creates an `admin` user on first startup:
 sudo cat /var/lib/sentrad/.admin_password
 
 # Login to get a JWT token
-TOKEN=$(curl -s -X POST http://localhost:9095/api/auth/login \
+TOKEN=$(curl -sk -X POST https://localhost:9095/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{"username": "admin", "password": "<password-from-file>"}' | jq -r .token)
 
 # Use the token for API calls
-curl -H "Authorization: Bearer $TOKEN" http://localhost:9095/api/vms
+curl -k -H "Authorization: Bearer $TOKEN" https://localhost:9095/api/vms
 ```
 
 To set a custom admin password, use the `SENTRAD_ADMIN_PASSWORD` environment variable before first startup.
@@ -170,19 +170,19 @@ sentractl --server https://sentra.example:9095 list
 ```
 
 A default install serves **HTTPS with a self-signed certificate**, so the `curl` examples below
-need `https://localhost:9095` and `-k` unless you use the Docker config, which serves plain HTTP.
+need `https://localhost:9095` and `-k` (the examples below use both). The Docker eval config and the Helm chart default serve plain HTTP: there, drop `-k` and use `http://`.
 
 ## Test the API
 
 ```bash
 # With auth disabled:
-curl http://localhost:9095/api/vms
+curl -k https://localhost:9095/api/vms
 
 # With auth enabled (see Authentication above):
-curl -H "Authorization: Bearer $TOKEN" http://localhost:9095/api/vms
+curl -k -H "Authorization: Bearer $TOKEN" https://localhost:9095/api/vms
 
 # Create a VM
-curl -X POST http://localhost:9095/api/vms \
+curl -k -X POST https://localhost:9095/api/vms \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -193,11 +193,11 @@ curl -X POST http://localhost:9095/api/vms \
   }'
 
 # Start a VM (basic)
-curl -X POST http://localhost:9095/api/vms/test-vm/start \
+curl -k -X POST https://localhost:9095/api/vms/test-vm/start \
   -H "Authorization: Bearer $TOKEN"
 
 # Start a VM with options (all fields optional)
-curl -X POST http://localhost:9095/api/vms/test-vm/start \
+curl -k -X POST https://localhost:9095/api/vms/test-vm/start \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{

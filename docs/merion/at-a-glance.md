@@ -5,7 +5,7 @@ The short version of the agent workstation; the full pitch is [README.md](https:
 ## Merion — agent workstation
 
 <p align="center">
-  <a href="README.md"><img src="../assets/merion/demo-static.svg" alt="Real output of ./scripts/merion-e2e.sh: 85 checks passed, 0 failed" width="640"></a>
+  <a href="https://github.com/zyvorai/sentra/blob/main/docs/merion/README.md"><img src="../assets/merion/demo-static.svg" alt="Real output of ./scripts/merion-e2e.sh: 85 checks passed, 0 failed" width="640"></a>
 </p>
 
 **Drop a file. Get answers. Nothing leaves the cell.** Merion reads your files, and runs your agents, inside a sealed cell: a throw-away microVM whose network policy the host sets, with secrets that never enter the cell and approvals signed on your own device.

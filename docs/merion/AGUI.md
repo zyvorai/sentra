@@ -90,7 +90,7 @@ runtime's message (`sandbox did not report a default gateway; use tap+netns or s
 
 ## State snapshot
 
-On each run, Keep emits one `STATE_SNAPSHOT` with the client-supplied `state` object (or skips when `state` is JSON null). It does **not** emit `STATE_DELTA` — `tools` / `context` remain accepted and ignored.
+On each run, Merion emits one `STATE_SNAPSHOT` with the client-supplied `state` object (or skips when `state` is JSON null). It does **not** emit `STATE_DELTA` — `tools` / `context` remain accepted and ignored.
 
 ## Tool calls
 

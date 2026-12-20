@@ -7,12 +7,12 @@ Operator surfaces shipped in Merion 0.1 / 0.2 soft scaffold:
 | `GET /v1/sessions/{id}/cockpit` | Taint, approvals, decisions, `attestation`, `egress_connects`, `drop_reasons`, browser links |
 | Console `/app/merion` | One-click PDF brief demo (no session yet) |
 | Console `/app/merion/:sessionId` | Goal → task → egress proof → honesty → browser |
-| `GET /keep/cockpit?session=` | Minimal HTML for phone/laptop (token in query or form) |
+| `GET /merion/cockpit?session=` | Minimal HTML for phone/laptop (token in query or form) |
 | `GET /v1/sessions/{id}/browser/view` | Sanitized open-tab titles/URLs |
 | `GET /v1/sessions/{id}/browser/screenshot` | One JPEG via host CDP bridge |
 | `WS /v1/sessions/{id}/browser/screencast` | Read-only frames (`?token=` or Bearer) |
 | sentrad `WS /ws/sessions/{id}/browser/screencast` | Same, JWT `?token=` for console |
-| `GET /keep/browser?session=` | HTML: tab listing + screencast button |
+| `GET /merion/browser?session=` | HTML: tab listing + screencast button |
 
 **Egress proof:** `egress_connects` counts Merion audit `egress.connect` / `ebpf.*`.
 FluxVM `drop_reasons` appears when the dataplane is attached. PacketWolf is
