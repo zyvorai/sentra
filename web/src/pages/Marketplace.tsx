@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+import CatalogPreview from './CatalogPreview'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { Activity, Braces, Database, RefreshCw, Search } from 'lucide-react'
@@ -171,6 +172,7 @@ export default function Marketplace() {
             <div className="market-kind"><Icon size={19} />{item.category}</div>
             <h2>{item.title}</h2><p>{item.summary}</p>
             <details><summary>Sample input</summary><pre>{item.sample}</pre></details>
+            <CatalogPreview item={item}/>
             <button className="zf-btn" disabled={!canDeploy || loading || !!error} onClick={() => configure(item)}>Configure</button>
           </article>
         })}
