@@ -27,3 +27,11 @@ it('reports a regression and exports a suite separately from rehearsal counts', 
   expect(html).toContain('route-tests.json')
   expect(html).toContain('rehearsal-counts.json')
 })
+
+it('shows coverage denominators for both permission states', () => {
+  const draft = preset(false)
+  const html = renderToStaticMarkup(<SwarmRehearsal draft={draft} ready suite={{ tests: [], update: () => {} }}/>)
+  expect(html).toContain('0 / 6 · 0%')
+  expect(html).toContain('No routes')
+  expect(html).toContain('Explore route coverage')
+})

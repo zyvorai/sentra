@@ -328,3 +328,50 @@ array lists one-based test positions in file order, omitting participant
 names and test IDs. This checks the saved routing configuration only.
 Run `sentra-swarm team.json --check` separately against the target runtime
 to verify deployed permissions and pins.
+
+## Find gaps in route tests
+
+Open **Explore route coverage** under **Route tests**. The summary counts
+each direction separately. A team with N participants has N × (N − 1)
+possible directions. The allowed and blocked totals reflect the draft
+matrix. A group with no possible routes shows **No routes**.
+
+A direction counts as covered when flipping that one permission would
+break a currently passing test. Failing tests earn no credit. One test can
+exercise several directions and several tests can exercise the same direction.
+
+- **Direct tests** lists test positions where that sender attempts delivery
+  to that recipient.
+- **Upstream tests** lists positions where another agent forwards information
+  originating from that sender, including origins retained in saved state.
+- **Upstream only** finds permissions exercised through forwarding but never
+  by the sender directly.
+
+For example, if B forwards a message from A to C, the router checks both
+B → C and A → C. A test expecting only A → C to block the delivery protects
+both directions. Allowing A → C removes the expected denial. Disabling B → C
+adds a second blocker and also fails the test.
+
+Choose **Load exchange** or **Load denial** to replace the rehearsal with a
+short example for a gap. Inspect the sequence and confirm it expresses the
+intended policy before giving it a test ID and saving it. Loading an example
+never edits permissions or saves a test automatically. **No short example**
+means the proposed path through the leader could not exercise that direction
+under the current limits and routes. A different plan may still work.
+
+**Export coverage counts** omits test IDs and participant names. To use the
+same measurements offline, add the following options to the repository's
+Node runner.
+
+```sh
+node scripts/check-swarm-routes.mjs team.json route-tests.json --coverage
+node scripts/check-swarm-routes.mjs team.json route-tests.json --min-coverage=90
+```
+
+The minimum is a whole percentage from 0 to 100 across all directions.
+It implies coverage reporting. The runner rounds percentages down and returns
+exit 1 if the overall percentage is below the minimum or any test fails.
+Invalid options return exit 2. Without options the existing output is unchanged.
+Full coverage only measures individual permission changes in this model.
+It cannot establish that the policy is correct or cover every combination
+of changes, guest behavior or live deployment constraints.

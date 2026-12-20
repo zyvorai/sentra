@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import SwarmCoverage from './SwarmCoverage'
+import { routeCoverage } from '../lib/swarmCoverage'
 import type { Draft } from '../lib/swarmBuilder'
 import { teamFileLimit } from '../lib/swarmImport'
 import type { Step } from '../lib/swarmRehearsal'
-import { capture, parseScenarios, runScenario, serializeScenarios, type Scenario } from '../lib/swarmScenarios'
+import { capture, parseScenarios, serializeScenarios, type Scenario } from '../lib/swarmScenarios'
 
 export type Suite = { tests: Scenario[]; update: (tests: Scenario[]) => void }
 
@@ -18,7 +20,8 @@ export default function SwarmScenarios({ draft, suite, steps, load }: {
   const [busy, lock] = useState(false)
   const [error, warn] = useState('')
   const [pending, preview] = useState<Scenario[]>([])
-  const rows = tests.map(test => ({ test, failure: runScenario(draft, test) }))
+  const report = useMemo(() => routeCoverage(draft, tests), [draft, tests])
+  const rows = tests.map((test, index) => ({ test, failure: report.failures[index] }))
   const failures = rows.filter(r => r.failure).length
   async function read(file: File) {
     lock(true)
@@ -47,6 +50,7 @@ export default function SwarmScenarios({ draft, suite, steps, load }: {
   }
   return <fieldset className="min-w-0 space-y-3" disabled={busy}>
     <legend className="font-semibold">Route tests · {rows.length - failures} of {rows.length} passing</legend>
+    <SwarmCoverage draft={draft} report={report} load={load}/>
     <p>Save a finished conversation or a single blocked delivery after a valid sequence.
       Each edit reruns the suite against the draft. Test files include agent names and routing choices.</p>
     <div className="flex flex-wrap gap-2">
@@ -67,8 +71,8 @@ export default function SwarmScenarios({ draft, suite, steps, load }: {
       <button className="zf-btn zf-btn-ghost" onClick={() => { update(pending); preview([]); warn('') }}>Replace tests</button>
       <button className="zf-btn zf-btn-ghost" onClick={() => preview([])}>Discard import</button>
     </div>}
-    {rows.map(({ test, failure }) => <div key={test.name} className="space-y-1 break-all">
-      <p><strong>{test.name} · {failure ? 'Failed' : 'Passed'}</strong> · {test.steps.length} rounds ·
+    {rows.map(({ test, failure }, index) => <div key={test.name} className="space-y-1 break-all">
+      <p><strong>{index + 1}. {test.name} · {failure ? 'Failed' : 'Passed'}</strong> · {test.steps.length} rounds ·
         {' '}{test.deniedBy.length ? 'Expect denial from ' + test.deniedBy.join(', ') : 'Expect completion'}</p>
       {failure && <p>{failure}</p>}
       <button className="zf-btn zf-btn-ghost" onClick={() => load(test)}
