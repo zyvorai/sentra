@@ -7,7 +7,7 @@ import {
   HeartPulse, Container, GitBranch, Zap, RefreshCw, Activity, ArrowRightLeft, CheckCircle, Clock,
   FileText, Power, Calendar, TrendingUp, Camera, Save, PackageCheck, Archive, Package, Bell, Terminal,
   BarChart3, AlertTriangle, Bug, HelpCircle, Radio, Lock, Key, Users, Settings, Globe, DollarSign,
-  Upload, Download, Disc, Workflow, FileUp, Map, Inbox, Boxes, Wrench, MoreHorizontal, Code, Bot, FlaskConical, BookOpen,
+  Upload, Download, Disc, Workflow, FileUp, Map, Inbox, Boxes, Wrench, MoreHorizontal, Code, Bot, FlaskConical, BookOpen, Cloud,
 } from 'lucide-react'
 
 export interface NavItem {
@@ -87,6 +87,7 @@ const INFRA_GROUPS: NavGroup[] = [
       { label: 'Resource Pools', path: '/app/resource-pools', icon: Layers },
       { label: 'System', path: '/app/system', icon: Cpu },
       { label: 'System Health', path: '/app/system-health', icon: HeartPulse },
+      { label: 'Cloud', path: '/app/cloud', icon: Cloud },
       { label: 'Containers', path: '/app/containers', icon: Container },
     ],
   },

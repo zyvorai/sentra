@@ -2,7 +2,7 @@
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 #
-# Tests scripts/lib/cloud-check.sh against the fixtures the Rust tests (backend/sentractl/src/cloud.rs) use (tests/fixtures/cloud): a fake root tree per
+# Tests scripts/lib/cloud-check.sh against the fixtures the Rust tests (backend/crates/cloud-check/src/lib.rs) use (tests/fixtures/cloud): a fake root tree per
 # provider plus a local mock metadata server that checks the provider-required headers. No network, no root.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"

@@ -48,6 +48,7 @@ rustls-pemfile = "2"
 networking = { path = "../networking" }
 api-error = { path = "../crates/api-error" }
 input-guard = { path = "../crates/input-guard" }
+sentra-cloud-check = { path = "../crates/cloud-check" }
 vm-model = { path = "../vm-model" }
 security = { path = "../security" }
 state-store = { path = "../state-store" }

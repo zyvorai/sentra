@@ -3608,6 +3608,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sentra-cloud-check"
+version = "0.7.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "sentra-dnsmasq-manager"
 version = "0.7.0"
 dependencies = [
@@ -3748,6 +3758,7 @@ dependencies = [
  "clap",
  "clap_complete",
  "reqwest",
+ "sentra-cloud-check",
  "serde",
  "serde_json",
  "serde_yaml",
@@ -3809,6 +3820,7 @@ dependencies = [
  "rustls-pemfile",
  "secrets-manager",
  "security",
+ "sentra-cloud-check",
  "sentra-dnsmasq-manager",
  "sentra-driver-core",
  "sentra-fluxvm-client",

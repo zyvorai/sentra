@@ -2981,7 +2981,7 @@ impl Cli {
             return Ok(());
         }
         if let Commands::Cloud(CloudCmd::Check) = &command {
-            let report = crate::cloud::detect_and_check().await;
+            let report = sentra_cloud_check::detect_and_check().await;
             if matches!(self.output, OutputFormat::Table) {
                 print!("{}", report.render());
             } else {

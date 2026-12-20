@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Cloud page in the console** (Infrastructure → Cloud, `/app/cloud`). Shows provider, region, zone, instance type and id, spot, KVM and nested virtualization, time sync, the default route's MTU and whether the metadata guard rule is loaded, with the preflight verdicts and their remediation, one card per federated host when peers exist, and honest states for "not a cloud host", "metadata unreachable" and "KVM missing". Backed by `GET /api/cloud` and `GET /api/cloud/hosts` in sentrad (read role, cached 30 s). The detection code moved from `sentractl` into the new `sentra-cloud-check` crate so the CLI and the console share it; `sentractl cloud check` output is unchanged. Read-only: no cloud API and no credentials, only the metadata request the check already makes. Unit-tested against the cloud fixtures, router-tested, vitest and a Puppeteer smoke (`web/cloud-smoke.mjs`: 1440/390/320 px, light and dark, axe contrast, keyboard). Not run on a real cloud instance; the page was checked against the mock API. Also fixes the console top bar being 12 px wider than a 320 px window.
+
 ## 0.7.0 - 2026-12-19
 
 ### Changed

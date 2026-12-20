@@ -559,6 +559,52 @@ const RECLAIM_REPORT = { generated_at: ago(0), stopped_days: 30, snapshot_age_ho
   summary: { candidates: 1, idle_vms: 1, expired_leases: 0, unowned_candidates: 1, reclaimable_disk_gb: 40, reclaimable_snapshot_bytes_candidates: 0, stale_snapshot_bytes_total: 1024 ** 3 },
   candidates: [ { vm: 'old-test', state: 'Stopped', reasons: ['Stopped with no recorded change for 90 days'], idle_basis: 'updated', idle_days: 90, disk_gb: 40, reclaimable_disk_gb: 40, reclaimable_snapshot_bytes: 0, owner: null, contact: null, lease_expires_at: null } ] }
 
+/** Cloud page: this host is a spot AWS instance with nested KVM and no metadata guard; one peer is a GCP host whose nested
+    virtualization is off, one is down. Together they exercise every state the page words. */
+const CLOUD_CHECKS_AWS = [
+  { name: 'provider', status: 'pass', detail: 'aws (virtual machine)' },
+  { name: 'metadata', status: 'pass', detail: 'i-0abc123def4567890 m8i.xlarge us-east-1a in us-east-1' },
+  { name: 'cpu_virt_flags', status: 'pass', detail: 'vmx exposed' },
+  { name: 'dev_kvm', status: 'pass', detail: '/dev/kvm present' },
+  { name: 'kernel_modules', status: 'pass', detail: 'kvm and kvm_intel loaded' },
+  { name: 'spot', status: 'warn', detail: 'spot / preemptible capacity: the provider can reclaim this machine at short notice', fix: 'Do not keep sentrad state or the only copy of an agent workspace here; the provider can stop this instance. Keep backups off-instance.' },
+  { name: 'time_sync', status: 'pass', detail: 'chronyd is running (sources: chronyc sources)' },
+  { name: 'disk', status: 'pass', detail: '212 GiB free for VM and agent images' },
+]
+const CLOUD_AWS = {
+  cloud: true, provider: 'aws', region: 'us-east-1', zone: 'us-east-1a', instance_type: 'm8i.xlarge', instance_id: 'i-0abc123def4567890', spot: true,
+  kvm: { dev_kvm: true, cpu_virt_flags: true, nested: true, bare_metal: false },
+  time_sync: CLOUD_CHECKS_AWS[6], mtu: { interface: 'ens5', mtu: 9001 },
+  imds_guard: { state: 'inactive', detail: 'table inet sentra_imds is not loaded', remediation: 'On a host that runs FluxVM guests: sudo scripts/cloud/imds-guard.sh install (not persistent across reboot; see docs/cloud/hardening.md). The host itself is unaffected: the rules sit in the forward hook only.' },
+  checks: CLOUD_CHECKS_AWS,
+  conditions: [{ kind: 'spot', title: 'Spot or preemptible capacity', detail: CLOUD_CHECKS_AWS[5].detail, remediation: CLOUD_CHECKS_AWS[5].fix }],
+  ok: true,
+}
+const CLOUD_GCP_NO_KVM = {
+  cloud: true, provider: 'gcp', region: 'europe-west1', zone: 'europe-west1-b', instance_type: 'e2-standard-4', instance_id: '4821937465011223344', spot: false,
+  kvm: { dev_kvm: false, cpu_virt_flags: false, nested: true, bare_metal: false },
+  time_sync: { name: 'time_sync', status: 'pass', detail: 'chronyd is running (sources: chronyc sources)' },
+  mtu: { interface: 'ens4', mtu: 1460 },
+  imds_guard: { state: 'active', detail: 'table inet sentra_imds is loaded and drops forwarded traffic to the metadata address', remediation: '' },
+  checks: [
+    { name: 'provider', status: 'pass', detail: 'gcp (virtual machine)' },
+    { name: 'metadata', status: 'pass', detail: '4821937465011223344 e2-standard-4 europe-west1-b in europe-west1' },
+    { name: 'cpu_virt_flags', status: 'fail', detail: 'neither vmx nor svm in /proc/cpuinfo: the CPU virtualization extensions are not visible', fix: 'GCP: create the VM with --enable-nested-virtualization (Intel needs Haswell or newer). Per Google\'s page it is not available on E2, most memory-optimized series (M4 and M4N excepted), Arm, or AMD other than N4D. Docs: https://docs.cloud.google.com/compute/docs/instances/nested-virtualization/overview' },
+    { name: 'dev_kvm', status: 'fail', detail: '/dev/kvm missing', fix: 'GCP: create the VM with --enable-nested-virtualization.' },
+    { name: 'time_sync', status: 'pass', detail: 'chronyd is running (sources: chronyc sources)' },
+    { name: 'disk', status: 'pass', detail: '96 GiB free for VM and agent images' },
+  ],
+  conditions: [{ kind: 'kvm_missing', title: 'KVM missing', detail: '/dev/kvm missing', remediation: 'GCP: create the VM with --enable-nested-virtualization.' }],
+  ok: false,
+}
+const CLOUD_HOSTS = {
+  local: { hostname: 'sentra-aws-1', view: CLOUD_AWS },
+  peers: [
+    { id: 'p1', name: 'gcp-eu', url: 'https://gcp-eu.example.net:8443', status: 'ok', view: CLOUD_GCP_NO_KVM },
+    { id: 'p2', name: 'lab-3', url: 'https://lab-3.example.net:8443', status: 'unreachable', message: 'connection failed' },
+  ],
+}
+
 /** The JSON body for an `/api/...` path (without the `/api` prefix and query), or undefined for the default. */
 export function mockBody(path) {
   const p = path.replace(/\/+$/, '')
@@ -652,6 +698,7 @@ export function mockBody(path) {
   if (p === '/certificates/attestations') return CERT_ATTESTATIONS
   if (p === '/certificates/security-baselines') return CERT_BASELINES
   if (p === '/certificates/health') return CERT_HEALTH
+  if (p === '/cloud/hosts') return CLOUD_HOSTS
   if (p === '/system/compliance') return COMPLIANCE
   if (p === '/drs/config/default') return DRS_CONFIG
   if (p === '/drs/balance/default') return DRS_BALANCE
@@ -817,3 +864,5 @@ export function mockBody(path) {
 }
 
 export const SEEDED_SESSION_ID = SESSIONS[0].id
+
+export { CLOUD_AWS, CLOUD_GCP_NO_KVM }

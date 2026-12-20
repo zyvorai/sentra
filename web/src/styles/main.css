@@ -847,6 +847,13 @@ a:hover {
     display: none;
   }
 }
+/* 320 px wide: the top bar was 12 px wider than the window (page-wide sideways scroll); tighter gaps fit it */
+@media (max-width: 359px) {
+  .console-topbar {
+    gap: 4px;
+    padding: 0 8px;
+  }
+}
 .console-brand {
   display: inline-flex;
   align-items: center;

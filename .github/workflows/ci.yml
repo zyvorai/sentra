@@ -110,6 +110,7 @@ jobs:
           cd web
           npx puppeteer browsers install chrome
           CI=1 npm run a11y
+          CI=1 npm run cloud-smoke
 
   website:
     runs-on: ubuntu-latest

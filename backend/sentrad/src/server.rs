@@ -845,6 +845,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/system/memory", get(api::system::get_system_memory))
         .route("/system/processes", get(api::processes::list_processes))
         .route("/system/process", get(api::processes::get_process))
+        .route("/cloud", get(api::cloud::get_cloud))
+        .route("/cloud/hosts", get(api::cloud::get_cloud_hosts))
         .route("/system/info", get(api::host_insight::get_system_info))
         .route(
             "/system/metrics",

@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! `sentractl cloud check`: which public cloud (if any) this machine is, and whether it can run KVM guests
+//! Behind `sentractl cloud check` and the console's Cloud page (`GET /api/cloud` in sentrad): which public cloud (if any) this machine is, and whether it can run KVM guests
 //! (FluxVM microVMs need `/dev/kvm`).
 //!
 //! Detection is two steps. The provider comes from DMI strings in sysfs, which needs no network. Only then is that
@@ -12,6 +12,8 @@
 //! and a local mock server. Shell twin: `scripts/lib/cloud-check.sh` (the installers run before any binary exists); both
 //! are tested against the same fixtures. Approach follows the sibling product Machina's `machinactl cloud check`.
 //! Provider remediation text comes from the providers' own documentation, retrieved 2026-12-20 (docs/cloud/readiness.md).
+
+pub mod view;
 
 use std::path::Path;
 use std::time::Duration;
@@ -594,7 +596,7 @@ pub async fn detect_and_check_at(root: &Path, imds_base: &str) -> Report {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::collections::HashMap;
     use std::path::PathBuf;
@@ -602,12 +604,12 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
-    fn fixture_root(name: &str) -> PathBuf {
+    pub(crate) fn fixture_root(name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/fixtures/cloud")
+            .join("../../../tests/fixtures/cloud")
             .join(name)
     }
-    fn fx(p: &str, f: &str) -> String {
+    pub(crate) fn fx(p: &str, f: &str) -> String {
         std::fs::read_to_string(fixture_root(p).join(f))
             .unwrap()
             .trim()
@@ -618,11 +620,11 @@ mod tests {
     }
 
     /// Minimal HTTP mock: serves the fixture files, enforces the provider-required headers, and records requests.
-    struct Mock {
-        base: String,
-        seen: Arc<Mutex<Vec<String>>>,
+    pub(crate) struct Mock {
+        pub(crate) base: String,
+        pub(crate) seen: Arc<Mutex<Vec<String>>>,
     }
-    async fn mock(token_status: u16) -> Mock {
+    pub(crate) async fn mock(token_status: u16) -> Mock {
         let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", l.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -714,7 +716,7 @@ mod tests {
     }
 
     /// A fake host root: DMI of `p`, a cpuinfo with `flags`, optional /dev/kvm and loaded modules.
-    fn mkroot(p: &str, flags: &str, kvm: bool, modules: &[&str]) -> tempdir::Dir {
+    pub(crate) fn mkroot(p: &str, flags: &str, kvm: bool, modules: &[&str]) -> tempdir::Dir {
         let d = tempdir::Dir::new();
         let r = d.path();
         std::fs::create_dir_all(r.join("proc")).unwrap();
@@ -747,7 +749,7 @@ mod tests {
     }
 
     /// Tiny temp-dir helper (no extra dev-dependency).
-    mod tempdir {
+    pub(crate) mod tempdir {
         use std::path::{Path, PathBuf};
         pub struct Dir(PathBuf);
         impl Dir {
