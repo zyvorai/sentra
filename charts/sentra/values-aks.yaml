@@ -1,0 +1,15 @@
+# Azure AKS overlay for charts/sentra. UNVERIFIED: not run on a real cluster (docs/cloud/kubernetes.md).
+#
+# Add a node pool with a VM size whose series page (learn.microsoft.com/azure/virtual-machines/sizes/...) lists Nested
+# Virtualization as Supported in its Feature support table, label it, and optionally taint it:
+#   az aks nodepool add ... --node-vm-size <size> --labels sentra.zyvor.dev/kvm=true --node-taints sentra.zyvor.dev/kvm=true:NoSchedule
+# No Microsoft AKS page listing nested-virtualization sizes was found (2026-12-20); an AKS blog post on KubeVirt says to check each
+# size's page, and calls KubeVirt on AKS unsupported by Microsoft. Treat this combination as untested.
+#   helm upgrade --install sentra charts/sentra -n sentra --create-namespace -f charts/sentra/values-aks.yaml
+nodeSelector:
+  sentra.zyvor.dev/kvm: "true"
+tolerations:
+  - key: sentra.zyvor.dev/kvm
+    operator: Equal
+    value: "true"
+    effect: NoSchedule
