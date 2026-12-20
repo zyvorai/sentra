@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+import GoalLearning from './GoalLearning'
 import { useState } from 'react'
 import { getKnowledgeNote, listKnowledge, putKnowledgeNote, type Goal } from '../api/agentGateway'
 import { businessDraft, lessonTag, playbooks, reflection } from '../lib/businessPlans'
 import { bytes, type Draft } from '../lib/goalBuilder'
 
-function Retrospective({ goal, saved, lock }: { goal: Goal; saved: (text: string) => void; lock: (value: boolean) => void }) {
-  const report = reflection(goal)
-  const [text, edit] = useState(report?.suggestion ?? '')
+function Retrospective({ report, saved, lock }: { report: NonNullable<ReturnType<typeof reflection>> | { phase: 'pattern'; suggestion: string }; saved: (text: string) => void; lock: (value: boolean) => void }) {
+  const [text, edit] = useState(report.suggestion)
   const [notice, tell] = useState('')
-  if (!report) return null
   async function save() {
-    if (!report) return
     lock(true)
     try {
       const title = 'Lesson ' + report.phase + ' ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC ' + crypto.randomUUID()
@@ -25,8 +23,8 @@ function Retrospective({ goal, saved, lock }: { goal: Goal; saved: (text: string
   }
   return <fieldset className="gb-step">
     <legend>Review a suggested lesson</legend>
-    <p>{report.phase === 'done' ? 'Completed' : 'Stopped'} · {report.approvals} approval steps ·
-      {' '}steps with retries {report.retries.join(', ') || 'none'}</p>
+    {report.phase !== 'pattern' && <p>{report.phase === 'done' ? 'Completed' : 'Stopped'} · {report.approvals} approval steps ·
+      {' '}steps with retries {report.retries.join(', ') || 'none'}</p>}
     <p>Suggestions use status and attempt counts. Verify the cause yourself. Only the edited text is saved.</p>
     <label>Lesson for future goals<textarea className="sn-input" rows={4} value={text}
       onChange={e => { edit(e.target.value); tell('') }}/></label>
@@ -42,6 +40,7 @@ export default function BusinessPlans({ goals, agent, load }: {
   const [index, choose] = useState(0)
   const [brief, write] = useState('')
   const [source, select] = useState('')
+  const [pattern, suggest] = useState('')
   const [lesson, edit] = useState('')
   const [approved, approve] = useState(false)
   const [titles, list] = useState<string[]>([])
@@ -80,7 +79,7 @@ export default function BusinessPlans({ goals, agent, load }: {
     <summary>Business playbooks and lessons</summary>
     <fieldset className="gb-body" disabled={busy}>
       <label>Business workflow<select className="sn-input" value={index} onChange={e => {
-        choose(Number(e.target.value)); write(''); preview(''); select('')
+        choose(Number(e.target.value)); write(''); preview(''); select(''); suggest('')
       }}>
         {playbooks.map((p,i) => <option key={p.area} value={i}>{p.area} · {p.title}</option>)}
       </select></label>
@@ -89,12 +88,18 @@ export default function BusinessPlans({ goals, agent, load }: {
         The final approval controls step completion. Instructions alone cannot restrict tool access.</p>
       <label>{book.brief}<textarea className="sn-input" rows={4} value={brief} onChange={e => write(e.target.value)}/></label>
       <p>{bytes(brief)} / 10,000 brief bytes</p>
+      <GoalLearning key={book.area} goals={goals} book={book} lesson={lesson}
+        propose={text => { select(''); suggest(text) }}/>
+      {pattern && <>
+        <Retrospective key={pattern} report={{ phase: 'pattern', suggestion: pattern }} saved={preview} lock={lock}/>
+        <button type="button" className="zf-btn" onClick={() => suggest('')}>Dismiss suggestion</button>
+      </>}
       {!!history.length && <label>Learn from a past goal<select className="sn-input" value={source}
-        onChange={e => select(e.target.value)}>
+        onChange={e => { suggest(''); select(e.target.value) }}>
         <option value="">Choose a completed or stopped goal</option>
         {history.map(g => <option key={g.id} value={g.id}>{g.title}</option>)}
       </select></label>}
-      {selected && <Retrospective key={selected.id} goal={selected} saved={preview} lock={lock}/>}
+      {selected && <Retrospective key={selected.id} report={reflection(selected)!} saved={preview} lock={lock}/>}
       <div className="gb-line">
         <button type="button" className="zf-btn" onClick={() => read()}>List personal lessons</button>
         {!!titles.length && <label>Preview a lesson<select className="sn-input" value=""
@@ -112,7 +117,7 @@ export default function BusinessPlans({ goals, agent, load }: {
       </>}
       {brief.trim() && !draft && <p role="alert">Shorten the brief to fit the input limits.</p>}
       <button type="button" className="zf-btn" disabled={!draft} onClick={() => {
-        if (draft) { load(draft); write(''); preview(''); select('') }
+        if (draft) { load(draft); write(''); preview(''); select(''); suggest('') }
       }}>Load editable plan</button>
     </fieldset>
   </details>
