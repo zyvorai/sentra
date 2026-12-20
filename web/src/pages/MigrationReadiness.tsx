@@ -113,10 +113,10 @@ export default function MigrationReadiness() {
               </div>
               <div>
                 {/* the banner background is a fixed pale tint in both themes, so its text is a fixed dark colour too */}
-                <div className="text-sm font-semibold text-slate-900">
+                <div className="text-sm font-semibold text-[var(--zf-ink)]">
                   {hasIssues ? 'Issues Found' : 'Ready for Migration'}
                 </div>
-                <div className="text-xs text-slate-700">
+                <div className="text-xs text-[var(--zf-secondary)]">
                   {hasIssues
                     ? `${errorCount} error${errorCount !== 1 ? 's' : ''}, ${warningCount} warning${warningCount !== 1 ? 's' : ''}`
                     : `All ${checks.length} checks passed`}

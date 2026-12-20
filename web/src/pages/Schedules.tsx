@@ -202,9 +202,9 @@ export default function Schedules() {
                   className="bg-[var(--zf-canvas)] rounded-lg border border-[var(--zf-hairline)] p-6"
                 >
                   {/* Header */}
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-3 mb-2">
+                  <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-3 mb-2">
                         <h3 className="text-lg font-bold">{schedule.name}</h3>
                         <span
                           className={`px-2 py-1 rounded text-xs font-medium border ${

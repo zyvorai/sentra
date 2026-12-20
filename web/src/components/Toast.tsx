@@ -35,25 +35,25 @@ export function ToastItem({ toast, onClose }: ToastProps) {
   const display = displayMessage(toast.type, toast.message)
 
   const config = {
-    success: { icon: CheckCircle, bg: 'bg-emerald-50', border: 'border-emerald-200', text: 'text-emerald-700' },
-    error: { icon: XCircle, bg: 'bg-red-50', border: 'border-red-200', text: 'text-red-700' },
-    warning: { icon: AlertCircle, bg: 'bg-amber-50', border: 'border-amber-200', text: 'text-amber-800' },
-    info: { icon: Info, bg: 'bg-sky-50', border: 'border-sky-200', text: 'text-sky-800' },
+    success: { icon: CheckCircle, bg: 'bg-[linear-gradient(var(--color-emerald-50),var(--color-emerald-50))]', border: 'border-emerald-200', text: 'text-emerald-700' },
+    error: { icon: XCircle, bg: 'bg-[linear-gradient(var(--color-red-50),var(--color-red-50))]', border: 'border-red-200', text: 'text-red-700' },
+    warning: { icon: AlertCircle, bg: 'bg-[linear-gradient(var(--color-amber-50),var(--color-amber-50))]', border: 'border-amber-200', text: 'text-amber-800' },
+    info: { icon: Info, bg: 'bg-[linear-gradient(var(--color-sky-50),var(--color-sky-50))]', border: 'border-sky-200', text: 'text-sky-800' },
   }[toast.type]
 
   const Icon = config.icon
 
-  // The tinted backgrounds stay pale in both themes, so the text colours are fixed dark ones.
-  // `--zf-ink` turns near-white in dark theme and made the message unreadable on the pale tint.
+  // The tint is a gradient layer over the solid surface, so a toast stays opaque over the page in both themes (the dark-theme tints are translucent).
+
   return (
     <div
       className={`flex items-center gap-3 px-4 py-3 rounded-xl border shadow-lg animate-slide-in bg-[var(--zf-surface)] ${config.bg} ${config.border}`}
     >
       <Icon className={`w-4 h-4 shrink-0 ${config.text}`} />
-      <span className="flex-1 text-sm text-slate-900 whitespace-pre-wrap break-words">{display}</span>
+      <span className="flex-1 text-sm text-[var(--zf-ink)] whitespace-pre-wrap break-words">{display}</span>
       <button
         onClick={() => onClose(toast.id)}
-        className="shrink-0 p-0.5 rounded-md text-slate-500 hover:text-slate-900 transition-colors" aria-label="Close" title="Close">
+        className="shrink-0 p-0.5 rounded-md text-[var(--zf-muted)] hover:text-[var(--zf-ink)] transition-colors" aria-label="Close" title="Close">
         <X className="w-3.5 h-3.5" />
       </button>
     </div>

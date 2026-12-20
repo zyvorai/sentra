@@ -614,6 +614,14 @@ export function mockBody(path) {
   if (p === '/ai/trace-policies') return [{ endpoint: 'assistant', sample_rate: 1, redact: false, capture_token_ids: true, auto_score: { kind: 'finish_stop' } }]
   if (p === '/ai/routers') return [AI_ROUTER]
   if (p === '/ai/routers/assistant/report') return AI_REPORT
+  if (p === '/schedules') return [
+    { id: 'vs-1', name: 'Nightly snapshot', vm_name: 'db-primary', action: 'snapshot', schedule_type: 'daily', time: '02:00', enabled: true, created: ago(864000), last_run: ago(40000), next_run: ago(-46000) },
+    { id: 'vs-2', name: 'Weekday stop', vm_name: 'ci-runner', action: 'stop', schedule_type: 'weekly', time: '19:30', days_of_week: [1, 2, 3, 4, 5], enabled: false, created: ago(1728000) },
+  ]
+  if (p === '/schedules/history') return [
+    { schedule_id: 'vs-1', schedule_name: 'Nightly snapshot', vm_name: 'db-primary', action: 'snapshot', executed_at: ago(40000), status: 'success' },
+    { schedule_id: 'vs-2', schedule_name: 'Weekday stop', vm_name: 'ci-runner', action: 'stop', executed_at: ago(120000), status: 'failed', error: 'VM is not running' },
+  ]
   if (p === '/vms') return VMS
   if (p === '/storage/pools') return STORAGE_POOLS
   if (/^\/storage\/pools\/[^/]+\/volumes$/.test(p)) return STORAGE_VOLUMES
