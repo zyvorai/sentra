@@ -13,6 +13,8 @@ Guides for new users to install, configure, and begin using Sentra.
 | [Getting Started Overview](getting-started/README.md) | Section overview and reading order |
 | [Installation Guide](getting-started/01-Installation.md) | System requirements, packages, building from source |
 | [Quick Start](getting-started/02-Quick-Start.md) | Create your first VM in 5 minutes |
+| [Start here: install and deploy](start-here.md) | The README quick start: one-command install, the daemon's ports and the ways to deploy (mirrored) |
+| [Quick start for developers](quickstart.md) | Build and run from source, the CLI and the API (mirrored from `QUICKSTART.md`) |
 | [Configuration Reference](getting-started/03-Configuration.md) | Config file, environment variables, all sections |
 | [Web UI Guide](getting-started/04-Web-UI.md) | Dashboard access, login, VM management through browser |
 
@@ -498,7 +500,7 @@ optional Janus stand-in when the host has no NVIDIA GPU. Console: `/app/ai`.
 | [terraform-provider/examples/ai-workloads](https://github.com/zyvorai/sentra/tree/main/terraform-provider/examples/ai-workloads) | Terraform model/profile/deployment/endpoint |
 | [operator/examples/ai-inference-deployment.yaml](https://github.com/zyvorai/sentra/blob/main/operator/examples/ai-inference-deployment.yaml) | ModelArtifact + InferenceDeployment CRs |
 | [operator chart admissionWebhook](https://github.com/zyvorai/sentra/blob/main/operator/charts/sentra-operator/values.yaml) | Opt-in ValidatingWebhook for InferenceDeployment |
-| [Agent Runtime ↔ Sentra](https://github.com/zyvorai/sentra/blob/main/agent-runtime/README.md#sentra-managed-inference-phase-6) | `kind: fabric` credentials for on-prem models |
+| [Agent Runtime ↔ Sentra](agents/operator/runtime-reference.md#sentra-managed-inference-phase-6) | `kind: fabric` credentials for on-prem models |
 
 ---
 
@@ -509,7 +511,7 @@ Standalone component: durable agent sessions in a FluxVM sandbox, or on a GitHub
 | Document | Description |
 |----------|-------------|
 | [Agent platform guides](agents/index.md) | Install, first agent, triggers, tokens, evals, approvals, auditing: one guide per role, plus the generated [API reference](agents/developer/api-reference.md) and [environment variables](agents/operator/environment.md) |
-| [agent-runtime/README.md](https://github.com/zyvorai/sentra/blob/main/agent-runtime/README.md) | Deploy/run, harness, schedules, MCP, HTTP API, warm pools, session CI |
+| [Runtime reference](agents/operator/runtime-reference.md) | Deploy/run, harness, schedules, MCP, HTTP API, warm pools, session CI |
 | [Tutorial 11](tutorials/11-agent-runtime-quickstart.md) | Build a Node.js FluxVM template and drive a session |
 | [Tutorial 13](tutorials/13-deploy-agent-from-console.md) | Build a bundle and deploy it from the web console |
 | [Tutorial 14](tutorials/14-interacting-with-agents.md) | Use cases: ops, coding, research, cron, webhook, loop, approval, handoff, IDE chat, fan-out |

@@ -35,7 +35,7 @@ sentractl create web-01 --image fedora-41 --cpus 2 --memory 4096 --tenant acme
 | Terraform | [terraform-provider/](https://github.com/zyvorai/sentra/tree/main/terraform-provider) |
 | K8s operator (CRDs → API) | [operator/](https://github.com/zyvorai/sentra/tree/main/operator) |
 | Ansible | [ansible/](https://github.com/zyvorai/sentra/tree/main/ansible) |
-| Dev on a laptop | [QUICKSTART.md](https://github.com/zyvorai/sentra/blob/main/QUICKSTART.md) |
+| Dev on a laptop | [QUICKSTART.md](quickstart.md) |
 
 Default ports: **9095** (API + UI), **7788** (FluxVM on localhost).
 

@@ -205,6 +205,11 @@ jobs:
         run: ./scripts/generate-project-stats.sh
       - name: Fail if stats drifted
         run: git diff --exit-code -- docs/generated/project-stats.md
+      - name: Fail if generated agent docs drifted
+        run: |
+          python3 scripts/docs/agent_env.py --check
+          python3 scripts/docs/agent_routes.py --check
+          python3 scripts/docs/sync_entry_docs.py --check
 
   proven-infra:
     runs-on: ubuntu-latest

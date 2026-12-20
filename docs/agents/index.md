@@ -12,14 +12,14 @@ Sentra's agent platform runs agents (JavaScript or TypeScript, or a coding-agent
 
 | You are | You want to | Start here |
 |---|---|---|
-| **Platform operator** | install it, set secrets and model keys, connect the sandbox host, back up and restore, check what each setting does | [Install on one Linux host](operator/install.md), then [Environment variables](operator/environment.md) |
+| **Platform operator** | install it, set secrets and model keys, connect the sandbox host, back up and restore, check what each setting does | [Install on one Linux host](operator/install.md), then [Environment variables](operator/environment.md) and the [Runtime reference](operator/runtime-reference.md) (containment, egress modes, skills, credentials, warm pools, hibernation) |
 | **Agent developer or integrator** | write and deploy an agent, start it from a schedule, webhook, GitHub event or email, call the API, limit what a caller can do | [First agent](developer/first-agent.md), [Triggers](developer/triggers.md), [Tokens and roles](developer/tokens-and-roles.md), [API reference](developer/api-reference.md) |
 | **Agent developer or integrator** | connect an agent to a model and check prompts for personal data; send approvals, runs and the audit journal to other systems; test an agent and stop a bad release | [Model socket and guardrails](developer/model-socket-and-guardrails.md), [Outbound integrations](developer/integrations.md), [Evals and the CI gate](developer/evals-and-ci.md) |
 | **Approver** | decide what an agent asks to do | [Deciding approvals](approver/deciding-approvals.md) |
 | **Console user** | launch and watch runs, read traces and cost, find your way around the agent pages | [Console tour](console/tour.md) |
 | **Auditor or security reviewer** | check the record and evidence, know what it proves | [Verifying the record](auditor/verifying-the-record.md) |
 
-Two pages are generated from the source and stay current by construction: the [API reference](developer/api-reference.md) (every route, who may call it) and the [environment variables](operator/environment.md) (every setting, default and meaning).
+Two pages are generated from the source and stay current by construction: the [API reference](developer/api-reference.md) (every route, who may call it) and the [environment variables](operator/environment.md) (every setting, default and meaning). The [runtime overview](runtime-readme.md) is the mirrored `agent-runtime/README.md`.
 
 ## How the parts fit
 

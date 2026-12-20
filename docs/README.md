@@ -14,7 +14,7 @@ Private cloud control plane driving VM lifecycle over FluxVM's REST API — no l
 | **Kubernetes** (DaemonSets, Helm, lab deploy) | [KUBERNETES.md](KUBERNETES.md) |
 | **Public cloud** (KVM readiness, provider notes) | [cloud/README.md](cloud/README.md) |
 | **Docker / Podman** | [DOCKER.md](DOCKER.md) |
-| **Quick start** (dev build) | [QUICKSTART.md](https://github.com/zyvorai/sentra/blob/main/QUICKSTART.md) |
+| **Quick start** (dev build) | [QUICKSTART.md](quickstart.md) |
 | **Web UX** (marketing + `/app` console) | [web-ui.md](web-ui.md) · [ux.md](ux.md) |
 | **User journeys & acceptance criteria** | [USER_STORIES.md](USER_STORIES.md) |
 | **FluxVM VM driver** — config, capability matrix, gaps | [guides/vm-drivers/fluxvm.md](guides/vm-drivers/fluxvm.md) |
@@ -26,7 +26,7 @@ Private cloud control plane driving VM lifecycle over FluxVM's REST API — no l
 | **Host maintenance evacuation** | [host-lifecycle.md](host-lifecycle.md) |
 | **VM configuration history** | [config-history.md](config-history.md) |
 | **Container Groups** (FluxVM Secure Containers workloads) | [container-groups.md](container-groups.md) |
-| **Agent Runtime** (sandboxed sessions, harness, schedules, session CI) | [agent-runtime/README.md](https://github.com/zyvorai/sentra/blob/main/agent-runtime/README.md) |
+| **Agent Runtime** (sandboxed sessions, harness, schedules, session CI) | [Runtime reference](agents/operator/runtime-reference.md) |
 | **Merion approvals and telemetry** (Slack/Teams, OpenTelemetry, Android) | [chatops-approvals](merion/design/chatops-approvals.md) · [otlp-export](merion/design/otlp-export.md) · [Android app](https://github.com/zyvorai/sentra/blob/main/integrations/android-merion/README.md) |
 | **Federation** (one view across Sentra daemons) | [federation.md](federation.md) |
 | User page index | [user/PAGE_INDEX.md](user/PAGE_INDEX.md) |

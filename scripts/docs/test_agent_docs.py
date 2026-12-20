@@ -190,6 +190,10 @@ class CommittedOutput(unittest.TestCase):
         r = self.run_check("agent_env.py")
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_entry_doc_mirrors_are_current(self):
+        r = self.run_check("sync_entry_docs.py")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
