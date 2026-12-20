@@ -239,3 +239,40 @@ the sender's live manifest.
 
 The editor keeps history in memory. Downloading team.json leaves the
 baseline unchanged. Apply the downloaded team to use it as a new baseline.
+
+## Rehearse a conversation before launch
+
+In **Build a swarm team**, select **Conversation** and at least two agents.
+Open **Rehearse message routes** below the execution limits. This local
+exercise uses the draft route matrix. It sends no requests, runs no agents
+and accepts no task or message text. The council and dispatch protocols have
+their own decision previews.
+
+1. Start with the leader's operator task. It uses one session and does not
+   count toward the peer message budget. Enter the number of messages from
+   each active agent to each recipient. Zero means no delivery.
+2. Choose **Keep state for the next turn** for any sender that will retain
+   information. The preview combines the sender, upstream origins of all
+   its incoming messages and origins from its saved state. Every origin
+   must allow the destination, except when the destination is that origin.
+   Saved origins persist while the agent is idle. Clearing state takes effect
+   after the current turn's outgoing messages.
+3. Check the projected recipients and cumulative usage. Each recipient gets
+   one session in the next round. All senders together can deliver at most
+   16 messages to one inbox per round. A single invalid delivery blocks the
+   whole round. Choose **Advance round** to record a valid step.
+4. When the leader is active again, leave all outgoing counts at zero and
+   choose **Finish with a leader answer**. For a worked example, choose the
+   cutover preset and **Try cutover exchange**. The four rounds require six
+   sessions and six peer messages.
+
+**Edit previous round** reopens the last step. Editing routes or limits
+replays recorded steps and identifies the first blocked round. Restarting,
+changing participants or leader, undoing draft changes or closing the
+builder discards the rehearsal. The team configuration never includes it.
+**Export recorded round counts** omits names, routes and the uncommitted
+next step.
+
+Use the deployment checks separately. A successful rehearsal only covers
+the proposed deliveries, origin rules, inbox capacity and workload limits.
+It cannot predict guest output, execution time or live deployment permissions.

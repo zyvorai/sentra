@@ -2,6 +2,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { listAgents, type AgentRecord } from '../api/agents'
 import { draftHistory, initialHistory, type Action } from '../lib/swarmDraft'
+import SwarmRehearsal from './SwarmRehearsal'
 import SwarmDraftReview from './SwarmDraftReview'
 import SwarmImport, { PinReview } from './SwarmImport'
 import VerificationEditor from './VerificationEditor'
@@ -192,6 +193,8 @@ function Editor() {
           Size for {forecast.max_rounds} rounds · {forecast.max_sessions} sessions · {forecast.max_messages} messages
         </button>}
     </section>
+    {!draft.council && !draft.dispatch && members.length > 1 &&
+      <SwarmRehearsal key={JSON.stringify([generation, leader, members])} draft={draft} ready={!!config}/>}
     {!!errors.length && <div className="max-h-44 overflow-auto"><h3 className="font-semibold">Resolve before export</h3>
       {errors.map((message, i) => <p key={i}>{message}</p>)}</div>}
     {warnings.map(w => <p key={w}>{w}</p>)}
