@@ -257,6 +257,10 @@ crate = "sentra-system"
 allow = ["LicenseRef-Zyvor-Production-2.0"]
 
 [[licenses.exceptions]]
+crate = "sentra-cloud-check"
+allow = ["LicenseRef-Zyvor-Production-2.0"]
+
+[[licenses.exceptions]]
 crate = "sentra-vm"
 allow = ["LicenseRef-Zyvor-Production-2.0"]
 

@@ -52,6 +52,7 @@ resource "aws_route_table_association" "this" {
   route_table_id = aws_route_table.this.id
 }
 
+#trivy:ignore:AWS-0104 egress is limited to HTTPS, HTTP, DNS and NTP for package, source and release downloads; the destinations are CDNs and mirrors with no fixed address range
 resource "aws_security_group" "this" {
   name_prefix = "${var.name}-"
   description = "Sentra: SSH from allowed_cidrs only; the console is loopback-only on the instance"
