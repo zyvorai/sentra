@@ -14,6 +14,7 @@ Sentra's agent platform runs agents (JavaScript or TypeScript, or a coding-agent
 | **Developer** | write and deploy an agent, start it from a schedule, webhook, GitHub event or email | [First agent](developer/first-agent.md), then [Triggers](developer/triggers.md) |
 | **Developer or integrator** | let a person or another system use the API with limited access | [Tokens and roles](developer/tokens-and-roles.md), then the [API reference](developer/api-reference.md) |
 | **Operator or developer** | send approvals, runs and the audit journal to other systems | [Outbound integrations](developer/integrations.md) |
+| **Operator or developer** | connect an agent to a model, check prompts for personal data | [Model socket and guardrails](developer/model-socket-and-guardrails.md) |
 | **Developer** | test an agent and stop a bad release | [Evals and the CI gate](developer/evals-and-ci.md) |
 | **Anyone using the console** | find your way around the agent pages | [Console tour](console/tour.md) |
 | **Approver** | decide what an agent asks to do | [Deciding approvals](approver/deciding-approvals.md) |

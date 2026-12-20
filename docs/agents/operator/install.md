@@ -87,24 +87,23 @@ export SENTRA_PROXY_LISTEN=127.0.0.1:18183
 It prints `runtime: running`, `fabricd: running` and the console's HTTP status (`fabricd` is the script's old label for the gateway `sentrad`). The script waits three seconds and re-checks: a service that died, for example on a busy port, makes it exit with status 1 and name its log in `$SENTRA_HOME/logs/`.
 
 ```bash
-curl http://127.0.0.1:9096/healthz                      # 200, no token
+P=${SENTRA_RUNTIME_PORT:-9096}      # 9096 is only the default
+curl http://127.0.0.1:$P/healthz                        # 200, no token
 curl -s -o /dev/null -w '%{http_code}\n' \
   -H "Authorization: Bearer $(cat $SENTRA_HOME/secrets/runtime_token)" \
-  http://127.0.0.1:9096/v1/agents                       # 200 with the token
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:9096/v1/agents   # 401 without it
+  http://127.0.0.1:$P/v1/agents                         # 200 with the token
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:$P/v1/agents     # 401 without it
 ```
-
-Use your own `SENTRA_RUNTIME_PORT` in place of 9096.
 
 ## 6. Sign in to the console
 
 Both services listen on loopback only. From your own machine:
 
 ```bash
-ssh -L 9195:127.0.0.1:9195 user@host
+ssh -L ${SENTRA_PORT:-9195}:127.0.0.1:${SENTRA_PORT:-9195} user@host
 ```
 
-Open `https://127.0.0.1:9195`. The certificate is self-signed, so the browser warns once. The user is `admin`; the password is in `$SENTRA_HOME/secrets/admin_password`.
+Open `https://127.0.0.1:<SENTRA_PORT>` (9195 by default). The certificate is self-signed, so the browser warns once. The user is `admin`; the password is in `$SENTRA_HOME/secrets/admin_password`.
 
 ## 7. Deploy and run a first agent
 
@@ -112,7 +111,7 @@ The SDK command is run from the repository (it is not installed anywhere):
 
 ```bash
 cd sdk/agent-runtime && npm install
-export SENTRA_AGENT_URL=http://127.0.0.1:9096
+export SENTRA_AGENT_URL=http://127.0.0.1:${SENTRA_RUNTIME_PORT:-9096}
 export SENTRA_AGENT_TOKEN="$(cat $SENTRA_HOME/secrets/runtime_token)"
 node src/cli.js deploy ../../examples/agent-runtime/ops-agent.ts \
   --name ops-healthcheck --template node22-agent
@@ -161,7 +160,13 @@ The runtime's state is a directory of files. A plain archive of it worked: stop,
 ```bash
 ./scripts/sentra-userland.sh stop
 tar -C $SENTRA_HOME -czf backup.tgz state secrets/runtime.env data/auth.db
-# restore: stop, remove $SENTRA_HOME/state, extract, start
+```
+
+To restore, remove the state directory first, then extract. Do not skip the `rm -rf`: a start creates files in `state/`, and extracting over a state directory that already exists merges the old and new files instead of replacing them, which can leave a mix of two points in time. (The merge was seen as a risk when reading the steps; its effect on the audit chain was not tested.)
+
+```bash
+./scripts/sentra-userland.sh stop
+rm -rf "$SENTRA_HOME/state"
 tar -C $SENTRA_HOME -xzf backup.tgz
 ./scripts/sentra-userland.sh start
 ```
@@ -191,8 +196,22 @@ Tried on a lab host in a throwaway home with two builds from the same day: an ag
 rm -rf "$SENTRA_HOME"
 ```
 
-## What this guide was checked against
+## Verified on 2026-12-20, lab host, what ran
 
-Run on 2026-12-18 on a Linux lab host with FluxVM and KVM: a clone made without credentials, a separate home and ports, steps 1 to 9 except where marked. A signed webhook trigger was also checked (valid signature accepted, bad or missing one refused with 401); see the developer guides.
+A clean-room run on a Linux lab host with its own `SENTRA_HOME` and ports (9295, 9296, 18182, 18183), using copies of already built binaries and console, not a fresh build:
 
-Not checked: a FluxVM that requires a token, a template built from scratch (tutorial 11 steps 1 and 2), an upgrade across a format change, other Linux distributions, running as a system service.
+- `install` and `start`, `/healthz` 200, `/v1/agents` 200 with the token and 401 without, console login through the login API, and the egress broker on `10.42.0.1` reachable from a sandbox.
+- A first agent deployed and run (see the [first agent guide](../developer/first-agent.md)).
+- Evidence key, `GET /v1/evidence`, a recording and `POST /v1/recordings/verify` (valid, and invalid after an edit).
+- Backup, wipe, restore and start: agents came back, `chain_ok: true`.
+- Upgrade and roll back with `install`, using the same `SENTRA_*` settings: agents, evals and the chain were unchanged and the token files kept.
+
+Earlier, on 2026-12-18, a first run covered steps 1 to 9 from a fresh clone.
+
+## Not verified
+
+- The build in step 1 (`cargo build`, `npm ci`, the web build) was not run in the clean-room pass, and a `git clone`. The `cp` in step 2 needs all three binaries, so build `sentractl` too or drop it from the list.
+- The Rust version: sources disagree on the minimum (see the other guides); check `cargo --version` against the repository.
+- A FluxVM that requires a token, a template built from scratch (tutorial 11 steps 1 and 2), hibernation, a session running across an upgrade, a browser sign-in, an upgrade across a format change, other Linux distributions, running as a system service.
+- `sentractl` subcommands (the binary was not built on the host).
+- Upgrading without re-passing the `SENTRA_*` settings: from reading the script, `install` rewrites `fabricd.toml` from the defaults, which would silently return the gateway to the default ports. This was deliberately not run, because it could collide with another deployment.
