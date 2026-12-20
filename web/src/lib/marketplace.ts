@@ -7,6 +7,15 @@ import lines from '../catalog/unique-lines.mjs?raw'
 import checklist from '../catalog/checklist.mjs?raw'
 import commits from '../catalog/commits.mjs?raw'
 
+import migration from '../catalog/migration-waves.mjs?raw'
+import gpu from '../catalog/gpu-queue.mjs?raw'
+import disruption from '../catalog/disruption.mjs?raw'
+import restore from '../catalog/restore-window.mjs?raw'
+import access from '../catalog/access-review.mjs?raw'
+import flows from '../catalog/flow-drift.mjs?raw'
+import meter from '../catalog/tenant-meter.mjs?raw'
+import headroom from '../catalog/vm-headroom.mjs?raw'
+
 export interface Starter {
   id: string
   title: string
@@ -35,6 +44,30 @@ export const catalog: Starter[] = [
   { id: 'commits', title: 'Release digest', category: 'Engineering', source: commits,
     summary: 'Group conventional commit subjects and flag breaking change markers.',
     sample: 'feat: add search\nfix(ui): focus input\nfeat(api)!: change schema' },
+  { id:'migration-waves', title:'Migration window planner', category:'Infrastructure', source:migration,
+    summary:'Pack guest sizes into transfer windows by shared throughput and parallelism. Flag oversized guests.',
+    sample:'{"sizesGiB":[80,40,20,125],"throughputGiBPerHour":50,"windowHours":2,"parallel":2}' },
+  { id:'gpu-queue', title:'GPU queue placement', category:'Infrastructure', source:gpu,
+    summary:'Fit whole-GPU jobs on single hosts in queue order and distinguish fragmentation from exhaustion.',
+    sample:'{"free":[4,2],"requests":[1,4,2]}' },
+  { id:'disruption', title:'Kubernetes disruption budget review', category:'Infrastructure', source:disruption,
+    summary:'Check reported PodDisruptionBudget headroom and flag missing or stale generations.',
+    sample:'{"items":[{"metadata":{"generation":2},"status":{"observedGeneration":2,"disruptionsAllowed":0}}]}' },
+  { id:'restore-window', title:'Recovery point selector', category:'Infrastructure', source:restore,
+    summary:'Compare tested backups against RPO, RTO and rollback time in minutes.',
+    sample:'{"rpo":30,"rto":20,"window":40,"points":[{"age":5,"restore":10,"verify":5,"rollback":15,"tested":true}]}' },
+  { id:'access-review', title:'Access recertification', category:'Governance', source:access,
+    summary:'Find active grants missing ownership, review or a valid expiry. Use matching epoch units.',
+    sample:'{"asOf":1000,"grants":[{"expires":900,"owner":true,"reviewed":false,"active":true}]}' },
+  { id:'flow-drift', title:'Network denial trends', category:'Governance', source:flows,
+    summary:'Compare denied flow percentages across two samples and flag increases above a minimum sample size.',
+    sample:'{"previous":{"allowed":99,"denied":1},"current":{"allowed":91,"denied":9},"minEvents":50,"increasePoints":5}' },
+  { id:'tenant-meter', title:'Subscription usage estimate', category:'Business', source:meter,
+    summary:'Estimate per-tenant base and excess charges using integer minor units for one billing period.',
+    sample:'{"baseMinor":5000,"included":100,"extraMinor":5,"usage":[95,150]}' },
+  { id:'vm-headroom', title:'VM fleet headroom', category:'Infrastructure', source:headroom,
+    summary:'Estimate new guest slots after CPU and memory reserves and loss of the largest spare host.',
+    sample:'{"hosts":[{"cpu":32,"memoryMiB":65536,"usedCpu":10,"usedMiB":16000}],"reservePercent":20,"guest":{"cpu":2,"memoryMiB":4096}}' },
 ]
 
 export function matches(query: string, ...fields: string[]) {
