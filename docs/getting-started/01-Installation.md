@@ -22,7 +22,7 @@ This guide covers installing Sentra on a Linux system, along with QEMU/KVM for v
 | Linux kernel | 5.15+ | x86_64 architecture |
 | FluxVM | latest | See [FluxVM's README](https://github.com/zyvorai/fluxvm#readme) for running `fluxvm serve` |
 | QEMU | 8.0+ | KVM acceleration recommended |
-| Rust | 1.95+ | Only for building from source |
+| Rust | 1.95+ (1.100 for `setup.sh` and Docker) | Only for building from source |
 
 ### Supported Distributions
 
@@ -159,7 +159,7 @@ rustc --version
 cargo --version
 ```
 
-Use Rust 1.95 or newer. Neither Cargo manifest sets `rust-version`; 1.95 is the highest `rust-version` declared by a locked dependency that was checked (`kube` 5.3.0), so older toolchains fail to build. CI uses the current stable release.
+Minimum Rust 1.95 to build by hand. No Cargo manifest sets `rust-version`; 1.95 is the highest `rust-version` declared by a locked dependency (`kube` 5.3.0, used by `sentrad` and the operator; the agent runtime alone needs 1.89), so older toolchains fail to build. `setup.sh` is stricter and requires 1.100, the version the Dockerfiles build with. CI uses the current stable release.
 
 ### 2. Clone the Repository
 

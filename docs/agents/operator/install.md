@@ -18,7 +18,7 @@ Nothing here is downloadable as a ready-made package. There is no runtime binary
 | You need | Notes |
 |---|---|
 | Linux x86-64, 4 GB RAM or more | Tested on a 12-core, 30 GB host. |
-| Rust (stable, recent) | `cargo --version`. The docs elsewhere give a lower bound of 1.95; the host used had 1.100. |
+| Rust 1.95 or newer | `cargo --version`. Minimum 1.95 to build by hand; `setup.sh` and the Dockerfiles use 1.100, and the host used here had 1.100. |
 | Node.js 22 and npm | The console build and the SDK. Ubuntu 24.04's packaged Node 18 is too old. |
 | `git`, `curl`, `openssl`, `jq`, a C compiler, `pkg-config` | |
 | FluxVM running and answering | Agents run in FluxVM sandboxes. Without it you can log in and look around, but no session can start. `curl http://127.0.0.1:7788/readyz` should print `200`. FluxVM is a separate project. |

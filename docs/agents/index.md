@@ -8,17 +8,18 @@ slug: /agents
 
 Sentra's agent platform runs agents (JavaScript or TypeScript, or a coding-agent CLI) in sandboxes, holds their model keys on the host, asks people before risky steps, and keeps a signed record. Pick the guide for your role.
 
+## Which guide is for me
+
 | You are | You want to | Start here |
 |---|---|---|
-| **Operator** | install it, set secrets and model keys, back up, check what each setting does | [Install on one Linux host](operator/install.md), then [Environment variables](operator/environment.md) |
-| **Developer** | write and deploy an agent, start it from a schedule, webhook, GitHub event or email | [First agent](developer/first-agent.md), then [Triggers](developer/triggers.md) |
-| **Developer or integrator** | let a person or another system use the API with limited access | [Tokens and roles](developer/tokens-and-roles.md), then the [API reference](developer/api-reference.md) |
-| **Operator or developer** | send approvals, runs and the audit journal to other systems | [Outbound integrations](developer/integrations.md) |
-| **Operator or developer** | connect an agent to a model, check prompts for personal data | [Model socket and guardrails](developer/model-socket-and-guardrails.md) |
-| **Developer** | test an agent and stop a bad release | [Evals and the CI gate](developer/evals-and-ci.md) |
-| **Anyone using the console** | find your way around the agent pages | [Console tour](console/tour.md) |
+| **Platform operator** | install it, set secrets and model keys, connect the sandbox host, back up and restore, check what each setting does | [Install on one Linux host](operator/install.md), then [Environment variables](operator/environment.md) |
+| **Agent developer or integrator** | write and deploy an agent, start it from a schedule, webhook, GitHub event or email, call the API, limit what a caller can do | [First agent](developer/first-agent.md), [Triggers](developer/triggers.md), [Tokens and roles](developer/tokens-and-roles.md), [API reference](developer/api-reference.md) |
+| **Agent developer or integrator** | connect an agent to a model and check prompts for personal data; send approvals, runs and the audit journal to other systems; test an agent and stop a bad release | [Model socket and guardrails](developer/model-socket-and-guardrails.md), [Outbound integrations](developer/integrations.md), [Evals and the CI gate](developer/evals-and-ci.md) |
 | **Approver** | decide what an agent asks to do | [Deciding approvals](approver/deciding-approvals.md) |
+| **Console user** | launch and watch runs, read traces and cost, find your way around the agent pages | [Console tour](console/tour.md) |
 | **Auditor or security reviewer** | check the record and evidence, know what it proves | [Verifying the record](auditor/verifying-the-record.md) |
+
+Two pages are generated from the source and stay current by construction: the [API reference](developer/api-reference.md) (every route, who may call it) and the [environment variables](operator/environment.md) (every setting, default and meaning).
 
 ## How the parts fit
 

@@ -41,7 +41,7 @@ hardening, backup strategy, and monitoring setup.
 | Linux Kernel        | 5.15+           | 6.x recommended for best KVM support    |
 | QEMU                | 7.0+            | 8.x+ recommended                        |
 | KVM                 | Kernel built-in | Verify with `lsmod | grep kvm`          |
-| Rust                | 1.95+           | For building from source                 |
+| Rust                | 1.95+ (1.100 for `setup.sh` and Docker) | For building from source |
 | PAM                 | System default  | Required for PAM authentication          |
 | SQLite              | 3.35+           | Bundled via rusqlite                     |
 
