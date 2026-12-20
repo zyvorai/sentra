@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { useCallback, useEffect, useState } from 'react'
+import TeamLessons from './agents/TeamLessons'
 import SkillPublisher from './agents/SkillPublisher'
 import SkillUsage from './agents/SkillUsage'
 import { listSkills, type SkillRecord } from '../api/agents'
@@ -138,6 +139,7 @@ export default function Tools() {
         )}
       </section>
       {isAdmin && <SkillPublisher catalog={skills} refresh={load} />}
+      {isAdmin && catalogReady && <TeamLessons key={user?.username} catalog={skills} refresh={load} />}
       {catalogReady && <SkillUsage catalog={skills} />}
     </div>
   )

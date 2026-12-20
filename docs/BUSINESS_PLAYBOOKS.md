@@ -46,3 +46,36 @@ Notes first. Selection alone does not include text in a plan. Loading an
 approved lesson copies its text into the draft. Editing or deleting the note
 later does not change existing copies. No organization-wide sharing,
 background training or automatic policy updates occur.
+
+## Share reviewed excerpts with a team of agents
+
+An administrator can promote selected text from their own notes into a
+versioned skill. This requires the existing skill publication permission,
+access to personal knowledge notes and HTTPS or localhost for versioning.
+The source notes remain personal. The published copy has a separate lifetime.
+
+1. Open **Tools → Share reviewed lessons** and choose a short identifier
+   and a required skill scope. The catalog name starts with `lessons-`.
+   Use non-sensitive names and scopes because catalog metadata can be visible
+   to other operators.
+2. Select **List my goal lessons**. Choose up to 12 notes tagged
+   `goal-lesson`, each up to 2,000 UTF-8 bytes. Remove customer data,
+   credentials, unsafe instructions and context that only applies to one run.
+   Edits only change the excerpt. To reload a note, remove it and select it again.
+3. Review the complete file, destination scope and version. Only the edited
+   excerpts and a fixed heading and guidance go into the read-only
+   `SKILL.md`. Check every line. An agent may follow instructions in text
+   even when the file is non-executable.
+4. Confirm and publish. The console rechecks notes and the catalog before
+   sending the reviewed bundle, then verifies the returned scope and digest.
+   These checks are separate requests. Coordinate concurrent edits because
+   the server does not provide an atomic compare-and-swap here.
+5. In Registry, pin the published name and version to the intended agents.
+   The operator's `ZYVOR_AGENT_SKILL_SCOPES_FILE` determines which agent
+   scopes may mount the skill. Check the policy before deployment. Agents
+   must read the file under `/opt/zyvor/skills-scoped/<name>/SKILL.md` to use it.
+
+Publishing again under the same name and scope replaces the complete current
+bundle. Include every excerpt that should remain. Existing pins continue to
+use the prior version. Deleting a personal note does not revoke a published
+copy. To withdraw a lesson, review the affected deployments and their pins.
