@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { useMemo, useRef, useState } from 'react'
+import BusinessPlans from './BusinessPlans'
 import { createGoal, type Goal } from '../api/agentGateway'
 import {
   blank, bytes, copyGoal, decodeTemplate, encodeTemplate, inspect, maxFile, maxSteps, rearrange,
@@ -111,6 +112,8 @@ export default function GoalBuilder({goals,agents,saved}:{
     {notice && <p role="status">{notice}</p>}
     <fieldset disabled={busy} className="gb-body">
       {!review && <>
+        <BusinessPlans goals={goals} agent={draft.agent} load={next => replace(next,
+          'Business plan loaded. Choose a compatible agent and verify each JSON input. These inputs take precedence over step instructions.')}/>
         <div className="gb-line">
           <label>Starter plan<select className="sn-input" value={preset} onChange={e => choose(e.target.value)}>
             {templates.map((t,i) => <option key={i} value={i}>{t.title}</option>)}
