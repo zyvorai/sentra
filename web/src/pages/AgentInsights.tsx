@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+import TeamPerformance from './TeamPerformance'
 import RunObjective from './RunObjective'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
@@ -186,6 +187,7 @@ export default function AgentInsights() {
         </div>)}
       </div>
       <p>Success excludes {report.current.active} active and {report.current.cancelled} cancelled sessions.</p>
+      {data && <TeamPerformance key={JSON.stringify([user?.id,user?.tenant,user?.role])} rows={data.rows} now={data.now} days={days} agent={agent} />}
       {data && <RunObjective rows={data.rows} now={data.now} days={days} agent={agent} />}
       {report.current.runs === 0 ? <p className="sn-empty">No runs started in this window.</p> : <>
         <Volume key={days} report={report} />

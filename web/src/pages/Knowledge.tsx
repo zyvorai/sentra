@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+import KnowledgeAudit from './KnowledgeAudit'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { FileText, Lock, Search, Upload } from 'lucide-react'
@@ -195,6 +196,7 @@ function Collection() {
           {error && <p role="alert">{error}</p>}
         </fieldset>
         <section className="kb-panel glass-panel">
+          <KnowledgeAudit docs={docs} focus={name => { select(name); setQuery(''); setFocus(undefined); show(10) }}/>
           <label className="sn-search"><Search size={16} /><input type="search" placeholder="Search passages"
             aria-label="Search passages" maxLength={256} value={query} onChange={e => { setQuery(e.target.value); setFocus(undefined); show(10) }} /></label>
           <div className="kb-line">
