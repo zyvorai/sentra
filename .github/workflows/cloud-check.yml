@@ -1,7 +1,8 @@
-name: cloud-check
+name: cloud
 
-# Shell side of `sentractl cloud check`: scripts/lib/cloud-check.sh and the installer preflight, tested against the
-# fixtures in tests/fixtures/cloud (no network, no root). The Rust side runs in sentractl.yml and ci.yml.
+# Offline checks of the cloud support: the shell readiness check and installer preflight, the OpenTofu modules (fmt, init, validate
+# and the allowed_cidrs rules), the bootstrap dry run, qualify.sh against a mock runtime, and the Helm overlays for managed
+# Kubernetes. No cloud account, no credentials, nothing is created. The Rust side of `sentractl cloud check` runs in sentractl.yml.
 
 on:
   push:
@@ -11,6 +12,8 @@ on:
       - "scripts/cloud/**"
       - "tests/cloud/**"
       - "tests/fixtures/cloud/**"
+      - "deploy/terraform/cloud/**"
+      - "charts/sentra/**"
       - ".github/workflows/cloud-check.yml"
   pull_request:
     branches: [main]
@@ -19,7 +22,8 @@ on:
       - "scripts/cloud/**"
       - "tests/cloud/**"
       - "tests/fixtures/cloud/**"
-      - "backend/sentractl/src/cloud.rs"
+      - "deploy/terraform/cloud/**"
+      - "charts/sentra/**"
       - ".github/workflows/cloud-check.yml"
 
 jobs:
@@ -28,6 +32,30 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: shellcheck
-        run: shellcheck -x --severity=warning scripts/lib/cloud-check.sh scripts/cloud/*.sh
-      - name: fixture tests
+        run: shellcheck -x --severity=warning scripts/lib/cloud-check.sh scripts/cloud/*.sh tests/cloud/*.sh
+      - name: readiness fixtures
         run: bash tests/cloud/test-cloud-check.sh
+      - name: qualify.sh against a mock runtime
+        run: bash tests/cloud/test-qualify.sh
+      - name: IMDS guard ruleset
+        run: bash tests/cloud/test-imds-guard.sh
+      - name: Identity trust-config generator
+        run: python3 -I tests/cloud/test_identity_config.py
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v2
+      - name: modules and bootstrap
+        run: bash tests/cloud/test-provisioning.sh
+
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: "3.14.4"
+      - name: overlays
+        run: bash tests/cloud/test-helm-overlays.sh

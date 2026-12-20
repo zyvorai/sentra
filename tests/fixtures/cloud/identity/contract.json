@@ -1,0 +1,9 @@
+{
+  "_comment": "What the agent runtime's ES256 identity token, key set and discovery document must contain. Checked on the Rust side by agent-runtime/src/identity.rs (cloud_contract test) and on the generator side by tests/cloud/test_identity_config.py. Change both together.",
+  "token_header": ["alg", "kid", "typ"],
+  "token_claims": ["agent", "aud", "exp", "iat", "iss", "jti", "sub", "version"],
+  "jwk": ["alg", "crv", "kid", "kty", "use", "x", "y"],
+  "discovery": ["claims_supported", "id_token_signing_alg_values_supported", "issuer", "jwks_uri", "response_types_supported", "subject_types_supported"],
+  "discovery_alg": ["ES256"],
+  "subject_prefix": "agent:"
+}

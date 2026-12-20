@@ -386,14 +386,19 @@ pub(crate) async fn openid_configuration(
             "agent identity federation is not enabled",
         ));
     };
-    Ok(Json(json!({
+    Ok(Json(discovery_document(issuer)))
+}
+
+/// The discovery document for `issuer`. A function of its own so the shared contract test can check it.
+fn discovery_document(issuer: &str) -> Value {
+    json!({
         "issuer": issuer,
         "jwks_uri": format!("{issuer}/.well-known/jwks.json"),
         "id_token_signing_alg_values_supported": ["ES256"],
         "subject_types_supported": ["public"],
         "response_types_supported": ["id_token"],
         "claims_supported": ["iss", "sub", "aud", "exp", "iat", "jti", "agent", "version"],
-    })))
+    })
 }
 
 /// `GET /.well-known/jwks.json`: the ES256 public key of every agent. Public keys only.
@@ -587,5 +592,64 @@ mod tests {
             verify(&parts.join("."), &public_key(&SEED, "a"), "x", 1001),
             Err("unsupported algorithm")
         );
+    }
+    /// The fields a cloud's trust configuration relies on, shared with `tests/cloud/test_identity_config.py` through
+    /// `tests/fixtures/cloud/identity/contract.json`: change the runtime's token, key or discovery shape and both sides must move.
+    #[test]
+    fn cloud_contract_matches_the_shared_fixture() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tests/fixtures/cloud/identity/contract.json"
+        );
+        let contract: Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let keys = |v: &Value| -> Vec<String> {
+            let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
+            k.sort();
+            k
+        };
+        let want = |name: &str| -> Vec<String> {
+            let mut w: Vec<String> = contract[name]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s.as_str().unwrap().to_string())
+                .collect();
+            w.sort();
+            w
+        };
+        let issuer = "https://sentra.example.com";
+        let t = issue_es256(
+            &SEED,
+            0,
+            issuer,
+            "invoice-bot",
+            "v1",
+            "sts.amazonaws.com",
+            60,
+            1000,
+            Uuid::nil(),
+        );
+        let parts: Vec<&str> = t.split('.').collect();
+        let header: Value = serde_json::from_slice(&B64.decode(parts[0]).unwrap()).unwrap();
+        let claims: Value = serde_json::from_slice(&B64.decode(parts[1]).unwrap()).unwrap();
+        assert_eq!(keys(&header), want("token_header"));
+        assert_eq!(keys(&claims), want("token_claims"));
+        assert_eq!(
+            claims["sub"].as_str().unwrap(),
+            format!(
+                "{}invoice-bot",
+                contract["subject_prefix"].as_str().unwrap()
+            )
+        );
+        assert_eq!(keys(&es256_jwk(&SEED, "invoice-bot", 0)), want("jwk"));
+        let disc = discovery_document(issuer);
+        assert_eq!(keys(&disc), want("discovery"));
+        assert_eq!(
+            disc["id_token_signing_alg_values_supported"],
+            contract["discovery_alg"]
+        );
+        // an EC key set never carries the private scalar
+        assert!(es256_jwk(&SEED, "invoice-bot", 0).get("d").is_none());
     }
 }

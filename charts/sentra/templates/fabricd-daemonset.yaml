@@ -115,6 +115,10 @@ spec:
       - name: config
         configMap:
           name: {{ include "sentra.fullname" . }}-config
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       tolerations:
-      - operator: Exists
+        {{- toYaml .Values.tolerations | nindent 6 }}
 {{- end }}

@@ -1,0 +1,21 @@
+#cloud-config
+# Rendered by the Sentra cloud modules. Holds NO secrets: the admin password, JWT secret and runtime token are generated on
+# the instance by scripts/sentra-userland.sh (mode 600) and are never in Terraform state or user-data.
+write_files:
+  - path: /usr/local/sbin/sentra-bootstrap
+    owner: root:root
+    permissions: "0750"
+    encoding: gz+b64
+    content: ${bootstrap_gz_b64}
+  - path: /etc/sentra-bootstrap.env
+    owner: root:root
+    permissions: "0640"
+    content: |
+      SENTRA_REF=${sentra_ref}
+      SENTRA_REPO=${sentra_repo}
+      FLUXVM_VERSION=${fluxvm_version}
+      FLUXVM_SHA256=${fluxvm_sha256}
+      SENTRA_CLOUD_PREFLIGHT=${preflight}
+      SENTRA_IMDS_GUARD=${imds_guard}
+runcmd:
+  - [ bash, -c, "set -a; . /etc/sentra-bootstrap.env; set +a; /usr/local/sbin/sentra-bootstrap >> /var/log/sentra-bootstrap.log 2>&1 || echo 'sentra-bootstrap failed: see /var/log/sentra-bootstrap.log' >&2" ]
