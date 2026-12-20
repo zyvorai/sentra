@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+import AgentRoundtable from './AgentRoundtable'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { admit, type Seat, type Ticket } from '../api/operationsLab'
@@ -268,6 +269,7 @@ export default function OperationsLab() {
         </section>
       </div>
     </fieldset>
+    <AgentRoundtable team={team} seats={seats} disabled={busy || !!pending.length || !!source} review={preview}/>
     <ArenaTrials team={team} history={history} update={setHistory} review={prepare}
       disabled={busy || !!pending.length || !!source}/>
     <CutoverRehearsal disabled={!team.length || busy || !!pending.length || !!source}
