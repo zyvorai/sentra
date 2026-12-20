@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { useMemo, useState } from 'react'
+import SwarmImpact from './SwarmImpact'
 import SwarmCoverage from './SwarmCoverage'
 import { routeCoverage } from '../lib/swarmCoverage'
 import { appendTests } from '../lib/swarmCapture'
@@ -51,6 +52,7 @@ export default function SwarmScenarios({ draft, suite, steps, load }: {
   }
   return <fieldset className="min-w-0 space-y-3" disabled={busy}>
     <legend className="font-semibold">Route tests · {rows.length - failures} of {rows.length} passing</legend>
+    <SwarmImpact draft={draft} tests={tests} report={report} load={load}/>
     <SwarmCoverage draft={draft} report={report} load={load}/>
     <p>Save a finished conversation or a single blocked delivery after a valid sequence.
       Each edit reruns the suite against the draft. Test files include agent names and routing choices.</p>
