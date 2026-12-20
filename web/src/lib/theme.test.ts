@@ -10,11 +10,11 @@ describe('parsePreference', () => {
     expect(parsePreference('dark')).toBe('dark')
     expect(parsePreference('system')).toBe('system')
   })
-  it('treats a missing or unknown value as system, so first visits follow the OS', () => {
-    expect(parsePreference(null)).toBe('system')
-    expect(parsePreference(undefined)).toBe('system')
-    expect(parsePreference('')).toBe('system')
-    expect(parsePreference('midnight')).toBe('system')
+  it('treats a missing or unknown value as dark, so first visits are dark', () => {
+    expect(parsePreference(null)).toBe('dark')
+    expect(parsePreference(undefined)).toBe('dark')
+    expect(parsePreference('')).toBe('dark')
+    expect(parsePreference('midnight')).toBe('dark')
   })
 })
 
@@ -30,9 +30,9 @@ describe('resolveTheme', () => {
 })
 
 describe('nextPreference', () => {
-  it('cycles system, light, dark and back', () => {
-    expect(nextPreference('system')).toBe('light')
-    expect(nextPreference('light')).toBe('dark')
-    expect(nextPreference('dark')).toBe('system')
+  it('cycles dark, light, system and back', () => {
+    expect(nextPreference('dark')).toBe('light')
+    expect(nextPreference('light')).toBe('system')
+    expect(nextPreference('system')).toBe('dark')
   })
 })

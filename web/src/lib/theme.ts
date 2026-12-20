@@ -1,16 +1,19 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-/** What the person chose: follow the operating system, or force light or dark. */
+/** What the person chose: dark (the default), light, or follow the operating system. */
 export type ThemePreference = 'system' | 'light' | 'dark'
 /** What is actually painted. */
 export type ResolvedTheme = 'light' | 'dark'
 
 export const THEME_STORAGE_KEY = 'sentrad-theme'
 
-/** A stored value is trusted only if it is one of the three choices; anything else means "system". */
+/** What a first visit (nothing saved, or an unknown value) gets. */
+export const DEFAULT_PREFERENCE: ThemePreference = 'dark'
+
+/** A stored value is trusted only if it is one of the three choices; anything else means the dark default. */
 export function parsePreference(raw: string | null | undefined): ThemePreference {
-  return raw === 'light' || raw === 'dark' || raw === 'system' ? raw : 'system'
+  return raw === 'light' || raw === 'dark' || raw === 'system' ? raw : DEFAULT_PREFERENCE
 }
 
 export function resolveTheme(pref: ThemePreference, systemPrefersDark: boolean): ResolvedTheme {
@@ -18,15 +21,15 @@ export function resolveTheme(pref: ThemePreference, systemPrefersDark: boolean):
   return pref
 }
 
-/** Order used by the compact top-bar button: System, then Light, then Dark, then back. */
+/** Order used by the compact top-bar button: Dark, then Light, then System, then back. */
 export function nextPreference(pref: ThemePreference): ThemePreference {
-  if (pref === 'system') return 'light'
-  if (pref === 'light') return 'dark'
-  return 'system'
+  if (pref === 'dark') return 'light'
+  if (pref === 'light') return 'system'
+  return 'dark'
 }
 
 export const THEME_LABELS: Record<ThemePreference, string> = {
-  system: 'System',
-  light: 'Light',
   dark: 'Dark',
+  light: 'Light',
+  system: 'System',
 }

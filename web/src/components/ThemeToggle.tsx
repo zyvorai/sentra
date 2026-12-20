@@ -5,7 +5,7 @@ import { Monitor, Moon, Sun } from 'lucide-react'
 import { useTheme } from '../contexts/ThemeContext'
 import { THEME_LABELS, nextPreference } from '../lib/theme'
 
-/** Compact top-bar control: each press moves System, Light, Dark, System. */
+/** Compact top-bar control: each press moves Dark, Light, System, Dark. */
 export default function ThemeToggle({ className = '' }: { className?: string }) {
   const { preference, cyclePreference } = useTheme()
   const Icon = preference === 'system' ? Monitor : preference === 'light' ? Sun : Moon

@@ -31,8 +31,8 @@ Apple-hybrid React UI for Sentra: public marketing pages plus a light authentica
   LB (drain/health/ads/GC/flows/EDT/HA deltas/policy); see [ebpf-service-fabric.md](ebpf-service-fabric.md)
 - Command palette (`Ctrl+K` / `Cmd+K`) and `g` sequence shortcuts
 - Toast notifications and structured API error banners
-- Light Apple visual system (SF Pro / system UI font; no dark/steel/aurora themes)
-- High-contrast tokens aligned with apple.com (`#1d1d1f` / `#333336` / `#6e6e73` on `#f5f5f7`)
+- Apple-style visual system (SF Pro / system UI font) with three theme choices in the top bar: **Dark** (the default on a first visit), **Light**, and **System** (follows `prefers-color-scheme`). A saved choice always wins; the theme is set by `/theme-init.js` before first paint, so there is no flash
+- High-contrast tokens in both themes (light: `#1d1d1f` / `#333336` / `#6e6e73` on `#f5f5f7`), checked with axe in `npm run a11y`
 - Responsive console with collapsible mobile nav
 
 Human UI is **web only**. CLI (`sentractl`), Kubernetes operator, and Terraform remain. Terminal UI (`zyvorctl-tui`) removed.
