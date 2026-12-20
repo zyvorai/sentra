@@ -39,6 +39,15 @@ Sentra does not execute VMs itself. Combinations without a reachable FluxVM cann
 | k3s / kubeadm 1.29–1.33 | Helm `charts/sentra` hostNetwork DaemonSets, NodePort 30095 | Helm `operator/charts/sentra-operator` | **Lab** |
 | OpenShift / managed EKS/GKE/AKS | not packaged | Unverified | **Unverified** |
 
+## Public cloud
+
+| Provider | Detection and readiness check | Real instance |
+|----------|-------------------------------|---------------|
+| AWS / GCP / Azure | `sentractl cloud check`, `sentrad-ctl cloud check`, installer preflight: **CI** (unit + fixture; fixtures derived from provider docs, not recorded) | **Unverified** — not run on a real cloud |
+| DigitalOcean / OCI | DMI detection only: **CI** (fixture) | **Unverified** — not run on a real cloud |
+
+Details and the provider documentation relied on: [`../cloud/readiness.md`](../cloud/readiness.md).
+
 ## Auth / identity
 
 | Provider | Status |
