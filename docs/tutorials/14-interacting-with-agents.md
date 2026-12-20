@@ -11,7 +11,7 @@ This tutorial walks each door with the agents that ship in the repo.
 deploy) and a running `sentra-agent-runtime`. A FluxVM template is
 required for a real sandbox. Without one, the same calls still work
 against the session stand-in described in
-[agent-runtime/README.md](https://github.com/zyvorai/sentra/blob/main/agent-runtime/README.md#continuous-integration).
+[Runtime reference](../agents/operator/runtime-reference.md#continuous-integration).
 
 ```bash
 export SENTRA_HOST="https://127.0.0.1:9095"    # sentrad, console API
@@ -373,7 +373,7 @@ reason.
 
 ## Next Steps
 
-1. [agent-runtime/README.md](https://github.com/zyvorai/sentra/blob/main/agent-runtime/README.md) — full HTTP
+1. [Runtime reference](../agents/operator/runtime-reference.md) — full HTTP
    API, warm pools, and the security model
 2. [Tutorial 11](11-agent-runtime-quickstart.md) — build the FluxVM
    template these sessions boot
