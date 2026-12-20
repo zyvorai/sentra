@@ -96,6 +96,45 @@
   color-scheme: dark;
 }
 
+/* The pages were written against the light theme and use Tailwind's pale tints (bg-emerald-50 + border-emerald-200 + text-emerald-700 for
+   an OK chip, the same for red and amber). Left alone they are bright patches on the near-black canvas with dark-green text, so in dark
+   theme the palette variables those utilities read are redefined: 50/100 become translucent washes of the hue (opacity modifiers such as
+   bg-red-50/60 keep working), 200/300 borders a visible hairline of it, 700-900 the light text shade. Solid fills (500-600) and their
+   white text are not touched. */
+:root[data-theme='dark'] {
+  --color-emerald-50: rgba(50, 215, 75, 0.14);
+  --color-emerald-100: rgba(50, 215, 75, 0.22);
+  --color-emerald-200: rgba(50, 215, 75, 0.4);
+  --color-emerald-300: rgba(50, 215, 75, 0.55);
+  --color-emerald-700: #32d74b;
+  --color-emerald-800: #5be070;
+  --color-green-50: rgba(50, 215, 75, 0.14);
+  --color-green-200: rgba(50, 215, 75, 0.4);
+  --color-green-800: #5be070;
+  --color-red-50: rgba(255, 69, 58, 0.14);
+  --color-red-100: rgba(255, 69, 58, 0.22);
+  --color-red-200: rgba(255, 69, 58, 0.4);
+  --color-red-700: #ff6961;
+  --color-red-800: #ff8a82;
+  --color-red-900: #ffa49e;
+  --color-amber-50: rgba(255, 159, 10, 0.14);
+  --color-amber-100: rgba(255, 159, 10, 0.22);
+  --color-amber-200: rgba(255, 159, 10, 0.4);
+  --color-amber-700: #ffb340;
+  --color-amber-800: #ffb340;
+  --color-amber-900: #ffc56b;
+  --color-yellow-200: rgba(255, 214, 10, 0.4);
+  --color-blue-50: rgba(41, 151, 255, 0.14);
+  --color-blue-100: rgba(41, 151, 255, 0.22);
+  --color-blue-800: #6cb6ff;
+  --color-sky-50: rgba(41, 151, 255, 0.14);
+  --color-sky-200: rgba(41, 151, 255, 0.4);
+  --color-sky-800: #6cb6ff;
+  --color-violet-50: rgba(175, 130, 255, 0.14);
+  --color-violet-200: rgba(175, 130, 255, 0.4);
+  --color-violet-700: #c4a6ff;
+}
+
 *,
 *::before,
 *::after {

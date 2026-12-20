@@ -18,7 +18,7 @@ export function RiskBadge({ risk }: { risk?: FieldChange['risk'] }) {
       ? 'bg-red-100 text-red-900'
       : risk.level === 'medium'
         ? 'bg-amber-100 text-amber-900'
-        : 'bg-slate-100 text-slate-800'
+        : 'bg-[var(--zf-hover-tint)] text-[var(--zf-ink)]'
   return <span className={`mr-2 rounded px-2 py-0.5 text-xs font-medium ${tone}`}>{riskText(risk.level)}</span>
 }
 

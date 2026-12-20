@@ -20,6 +20,8 @@
   --sn-glass: rgba(28, 28, 30, 0.62);
   --sn-glass-border: rgba(255, 255, 255, 0.1);
   --sn-glass-shadow: 0 18px 60px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.06) inset;
+  /* The light-theme blues are 3.6-4.4:1 on the black canvas, dim for a 70px headline and a 44px number; lighter stops of the same hues. */
+  --sn-grad: linear-gradient(120deg, #2997ff 0%, #7d7aff 55%, #d68cff 100%);
 }
 
 .console-shell {
