@@ -1,0 +1,43 @@
+{
+  "leader": "incident-lead",
+  "deployments": {
+    "incident-lead": "<approved digest>",
+    "incident-capacity": "<approved digest>",
+    "incident-continuity": "<approved digest>",
+    "incident-policy": "<approved digest>"
+  },
+  "routes": {
+    "incident-lead": [
+      "incident-capacity",
+      "incident-continuity",
+      "incident-policy"
+    ],
+    "incident-capacity": [
+      "incident-lead",
+      "incident-continuity",
+      "incident-policy"
+    ],
+    "incident-continuity": [
+      "incident-lead",
+      "incident-capacity",
+      "incident-policy"
+    ],
+    "incident-policy": [
+      "incident-lead",
+      "incident-capacity",
+      "incident-continuity"
+    ]
+  },
+  "council": {
+    "quorum": 3,
+    "must_support": [
+      "incident-capacity",
+      "incident-continuity",
+      "incident-policy"
+    ],
+    "revisions": 1
+  },
+  "max_rounds": 4,
+  "max_sessions": 8,
+  "max_messages": 9
+}

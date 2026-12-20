@@ -1,0 +1,67 @@
+{
+  "replicas": 3,
+  "unit": {
+    "cpu": 2,
+    "memoryMiB": 4096,
+    "gpu": 1
+  },
+  "rpoMin": 10,
+  "rtoMin": 15,
+  "windowMin": 25,
+  "maxAgeMin": 5,
+  "options": [
+    {
+      "target": "primary",
+      "hosts": [
+        {
+          "cpu": 8,
+          "memoryMiB": 32768,
+          "gpu": 3
+        },
+        {
+          "cpu": 8,
+          "memoryMiB": 32768,
+          "gpu": 1
+        }
+      ],
+      "snapshotAgeMin": 5,
+      "restoreMin": 8,
+      "verifyMin": 4,
+      "rollbackMin": 10,
+      "restoreTested": true,
+      "networkReady": true,
+      "accessReviewed": true,
+      "compatible": true,
+      "evidenceAgeMin": 2
+    },
+    {
+      "target": "reserve",
+      "hosts": [
+        {
+          "cpu": 8,
+          "memoryMiB": 32768,
+          "gpu": 2
+        },
+        {
+          "cpu": 8,
+          "memoryMiB": 32768,
+          "gpu": 2
+        },
+        {
+          "cpu": 8,
+          "memoryMiB": 32768,
+          "gpu": 2
+        }
+      ],
+      "snapshotAgeMin": 5,
+      "restoreMin": 8,
+      "verifyMin": 4,
+      "rollbackMin": 10,
+      "restoreTested": true,
+      "networkReady": true,
+      "accessReviewed": true,
+      "compatible": true,
+      "evidenceAgeMin": 2
+    }
+  ]
+}

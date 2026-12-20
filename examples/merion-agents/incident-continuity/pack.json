@@ -1,0 +1,18 @@
+{
+  "kind": "agent",
+  "name": "incident-continuity",
+  "manifest": {
+    "template": "node22-agent",
+    "resources": {
+      "vcpus": 1,
+      "memory_mib": 512
+    },
+    "egress_mode": "deny",
+    "confinement": "strict",
+    "may_call": [
+      "incident-lead",
+      "incident-capacity",
+      "incident-policy"
+    ]
+  }
+}
