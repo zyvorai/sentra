@@ -47,6 +47,7 @@ Regenerate: `node scripts/user-docs/generate-page-index.mjs`
 | Resource Pools | `/app/resource-pools` | Resource Pools — Infrastructure surface. | [Open](pages/infrastructure/resource-pools.md) |
 | System | `/app/system` | System — Infrastructure surface. | [Open](pages/infrastructure/system.md) |
 | System Health | `/app/system-health` | System Health — Infrastructure surface. | [Open](pages/infrastructure/system-health.md) |
+| Cloud | `/app/cloud` | Cloud — where this host runs and whether it can start FluxVM microVMs. | [Open](pages/infrastructure/cloud.md) |
 | Containers | `/app/containers` | Containers — Infrastructure surface. | [Open](pages/infrastructure/containers.md) |
 | Zones | `/app/zones` | Zones — Infrastructure surface for placement domains. | [Open](pages/infrastructure/zones.md) |
 | VM Pools | `/app/vm-pools` | VM Pools — warm / capacity pools for fast provisioning. | [Open](pages/infrastructure/vm-pools.md) |

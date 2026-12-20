@@ -245,6 +245,48 @@ pub async fn peer_view(peer: &Peer, token: Option<String>) -> Value {
     )
 }
 
+/// One peer's cloud facts (`GET /api/cloud` on the peer). Never fails: trouble becomes the row's `status`. A peer built before
+/// the Cloud page existed answers 404, which shows as `error` with the peer's HTTP status.
+pub async fn peer_cloud(peer: &Peer, token: Option<String>) -> Value {
+    let base = json!({"id": peer.id, "name": peer.name, "url": peer.url});
+    let row = |status: &str, message: Option<String>, view: Option<Value>| {
+        let mut v = base.clone();
+        v["status"] = json!(status);
+        if let Some(m) = message {
+            v["message"] = json!(m);
+        }
+        if let Some(view) = view {
+            v["view"] = view;
+        }
+        v
+    };
+    if peer.token_secret_id.is_some() && token.is_none() {
+        return row(
+            "token_missing",
+            Some("set this peer's token again (it is kept in memory)".into()),
+            None,
+        );
+    }
+    match get_json(format!("{}/api/cloud", peer.url), token.as_deref()).await {
+        Err((status, message)) => row(status, message, None),
+        // Only a body that parses as the documented shape is passed on.
+        Ok(v) => match serde_json::from_value::<sentra_cloud_check::view::CloudView>(v) {
+            Ok(view) => row("ok", None, serde_json::to_value(view).ok()),
+            Err(_) => row(
+                "error",
+                Some("the peer's cloud answer had an unexpected shape".into()),
+                None,
+            ),
+        },
+    }
+}
+
+/// Every registered peer's cloud facts, asked in parallel.
+pub async fn peers_cloud(state: &AppState) -> Vec<Value> {
+    let peers = load_peers(state);
+    futures::future::join_all(peers.iter().map(|p| peer_cloud(p, peer_token(state, p)))).await
+}
+
 /// Add up the rows `peer_view` made.
 pub fn overview_totals(peers: &[Value]) -> Value {
     let ok = |p: &&Value| p["status"] == "ok";

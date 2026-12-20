@@ -10,7 +10,7 @@ sentractl -o json cloud check      # same facts for scripts
 ./sentrad-ctl cloud check [--json] # pure shell, no built binary needed (what the installers use)
 ```
 
-Both commands implement the same rules and are tested against the same fixtures: `backend/sentractl/src/cloud.rs` (Rust, unit tests) and `scripts/lib/cloud-check.sh` (shell, `tests/cloud/test-cloud-check.sh`). The shell version exists because the installers run before any Sentra binary does.
+Both commands implement the same rules and are tested against the same fixtures: `backend/crates/cloud-check/src/lib.rs` (Rust, unit tests) and `scripts/lib/cloud-check.sh` (shell, `tests/cloud/test-cloud-check.sh`). The shell version exists because the installers run before any Sentra binary does.
 
 The installers run it for you. `scripts/install.sh` and `setup.sh` call `scripts/cloud/preflight.sh` before building anything:
 
@@ -19,6 +19,10 @@ The installers run it for you. `scripts/install.sh` and `setup.sh` call `scripts
 | `warn` (default) | print the report and carry on, even when KVM is missing |
 | `strict` | stop the install (exit 1) when a check fails |
 | `skip` | do nothing |
+
+## In the console
+
+**Infrastructure → Cloud** (`/app/cloud`) shows the same facts and verdicts for the host sentrad runs on, from `GET /api/cloud` (and `GET /api/cloud/hosts`, which adds each federation peer's own answer). It calls the same code as `sentractl cloud check` (`backend/crates/cloud-check`), adds the MTU of the default route and whether the `sentra_imds` nftables table holds the metadata drop rule (`Unknown` when sentrad lacks `CAP_NET_ADMIN`), and is read-only: no request beyond the instance metadata one, no credentials. Answers are cached for 30 seconds. Not a cloud host, metadata unreachable and KVM missing each have their own state with the remediation text. See `docs/user/pages/infrastructure/cloud.md`.
 
 ## What it does
 

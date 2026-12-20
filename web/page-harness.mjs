@@ -13,7 +13,7 @@ import { mockBody, SEEDED_SESSION_ID } from './mock-data.mjs'
 /** Pages the mock feeds with data (see mock-data.mjs): they render populated, so tables, cards and charts are checked too. */
 export const SEEDED_PAGES = ['', 'infrastructure', 'runs', 'agent-insights', `runs/${SEEDED_SESSION_ID}`, 'runs/compare?a=2b1f9d60-7c3a-4e55-9a10-5d2a9b7c1e01&b=4d8b6f23-1e55-4c9f-9a4b-7b2d3eaf8003', 'approvals', 'agent-audit', 'governance', 'projects', 'notes', 'org', 'import', 'usage', 'model-access', 'tools', 'triggers', 'memory', 'knowledge', 'goals', 'studio', 'marketplace', 'threads', 'evals', 'launch', 'vms', 'create', 'logs', 'network', 'storage', 'templates', 'agents', 'agents/alerts', 'agents/remotes', 'agents/email', 'sessions', 'merion',
   'schedules', 'settings', 'alerts', 'security-dashboard', 'access-control',
-  'backups', 'analytics', 'audit', 'system', 'migrations',
+  'backups', 'analytics', 'audit', 'system', 'cloud', 'migrations',
   'certificates', 'compliance', 'drs', 'federation', 'lifecycle', 'migration-report', 'replication', 'site-recovery', `merion/${SEEDED_SESSION_ID}`, 'merion/history', 'vms/web-01', 'vms/staging-api', 'vms/ci-runner', 'storage-pools', 'storage-manager', 'ui-kit', 'ai/improve']
 /** Pages that render fine against the mock's empty answers but have no seed data yet. They are checked as empty states (structure,
     labels, contrast of what is drawn), not populated. Seed one in mock-data.mjs and move it to SEEDED_PAGES to check it with data. */

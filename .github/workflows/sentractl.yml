@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - "backend/sentractl/**"
+      - "backend/crates/cloud-check/**"
       - "tests/fixtures/cloud/**"
       - "backend/vm-model/**"
       - "backend/Cargo.toml"
@@ -18,6 +19,7 @@ on:
     branches: [main]
     paths:
       - "backend/sentractl/**"
+      - "backend/crates/cloud-check/**"
       - "tests/fixtures/cloud/**"
       - "backend/vm-model/**"
       - "backend/Cargo.toml"
@@ -38,13 +40,13 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
 
       - name: Check formatting
-        run: cd backend && cargo fmt -p sentractl -- --check
+        run: cd backend && cargo fmt -p sentractl -p sentra-cloud-check -- --check
 
       - name: Lint
-        run: cd backend && cargo clippy -p sentractl --all-targets -- -D warnings
+        run: cd backend && cargo clippy -p sentractl -p sentra-cloud-check --all-targets -- -D warnings
 
       - name: Test
-        run: cd backend && cargo test -p sentractl
+        run: cd backend && cargo test -p sentractl -p sentra-cloud-check
 
       - name: Build
         run: cd backend && cargo build -p sentractl

@@ -40,6 +40,7 @@ members = [
     "crates/cgroup",
     "crates/api-error",
     "crates/input-guard",
+    "crates/cloud-check",
     "crates/k8s-pod-client",
     "network-policy",
     "service-mesh",

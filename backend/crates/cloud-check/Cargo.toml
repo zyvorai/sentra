@@ -1,0 +1,15 @@
+[package]
+name = "sentra-cloud-check"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Cloud provider detection and KVM readiness, shared by sentractl and sentrad"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+reqwest = { version = "0.13", features = ["json"] }
+tokio.workspace = true
+
+[lib]
+doctest = false

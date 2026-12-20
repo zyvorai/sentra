@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 #
 # Cloud detection and KVM readiness for `sentrad-ctl cloud check` and the installers' preflight (scripts/install.sh, setup.sh).
-# Shell twin of backend/sentractl/src/cloud.rs (`sentractl cloud check`): same DMI rules, same metadata paths and headers, same
+# Shell twin of backend/crates/cloud-check/src/lib.rs (`sentractl cloud check`): same DMI rules, same metadata paths and headers, same
 # checks, both tested against the same fixtures (tests/fixtures/cloud; shell side: tests/cloud/test-cloud-check.sh).
 # It exists because the installers run before any Sentra binary does. Approach and fixtures follow the sibling product
 # Machina's `machinactl cloud check` (zyvorai/zyvor-machina).
