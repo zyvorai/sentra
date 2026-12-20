@@ -34,7 +34,7 @@ function turn(run: SessionView, now: number) {
   const council = data.council === undefined ? undefined :
     councilPolicy(data.council, data.leader, run.agent, run.agent_version, data.round)
   return { council, dispatch: data.dispatch, id: run.id, owner: run.user_id, runId: data.run_id, leader: data.leader,
-    round: data.round, agent: run.agent, version: run.agent_version, peers: data.peers, messages,
+    hasState: data.state != null, round: data.round, agent: run.agent, version: run.agent_version, peers: data.peers, messages,
     updated: Date.parse(run.updated_at) || 0, state, ended }
 }
 type Turn = NonNullable<ReturnType<typeof turn>>

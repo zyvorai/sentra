@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+import SwarmCapture from './SwarmCapture'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import type { SessionView } from '../api/agents'
@@ -85,6 +86,7 @@ function Timeline({ swarm }: { swarm: Conversation }) {
         href={'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(swarmSummary(swarm), null, 2))}>
         Export full conversation counts
       </a>
+      <SwarmCapture swarm={swarm}/>
     </div>
     <div className="sn-filters">
       <select className="sn-select" value={agent} aria-label="Participant" onChange={e => filter(e.target.value)}>

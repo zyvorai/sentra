@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react'
 import SwarmCoverage from './SwarmCoverage'
 import { routeCoverage } from '../lib/swarmCoverage'
+import { appendTests } from '../lib/swarmCapture'
 import type { Draft } from '../lib/swarmBuilder'
 import { teamFileLimit } from '../lib/swarmImport'
 import type { Step } from '../lib/swarmRehearsal'
@@ -67,7 +68,16 @@ export default function SwarmScenarios({ draft, suite, steps, load }: {
     {busy && <p role="status">Checking tests…</p>}
     {error && <p role="alert">{error}</p>}
     {!!pending.length && <div className="space-y-2">
-      <p className="break-all">Replace the current suite with {pending.map(t => t.name).join(', ')}?</p>
+      <p className="break-all">Import {pending.map(t => t.name).join(', ')}?</p>
+      {!!tests.length && <button className="zf-btn zf-btn-ghost" onClick={() => {
+        try {
+          update(appendTests(tests, pending))
+          preview([])
+          warn('')
+        } catch {
+          warn('Cannot append. Check for duplicate IDs or a combined suite over 32 tests or 128 KiB.')
+        }
+      }}>Append tests</button>}
       <button className="zf-btn zf-btn-ghost" onClick={() => { update(pending); preview([]); warn('') }}>Replace tests</button>
       <button className="zf-btn zf-btn-ghost" onClick={() => preview([])}>Discard import</button>
     </div>}

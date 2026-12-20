@@ -375,3 +375,26 @@ Invalid options return exit 2. Without options the existing output is unchanged.
 Full coverage only measures individual permission changes in this model.
 It cannot establish that the policy is correct or cover every combination
 of changes, guest behavior or live deployment constraints.
+
+## Turn a conversation into a routing regression test
+
+1. Select a completed conversation with at least two active participants and
+   a leader turn in the last round. Dispatch and council runs are excluded.
+2. Choose **Capture routing test** to read every visible turn, even when a
+   participant filter is active. This opens up to four event streams at a
+   time with a 45 second overall timeout and a 2 MiB limit per stream.
+   Cancel or switch conversations to stop the reads.
+3. Give the test a unique, non-sensitive ID and download `route-tests.json`.
+   In the team builder, import the file and choose **Append tests** to
+   keep existing cases. Duplicate IDs or a combined suite beyond 32 tests
+   or 128 KiB leave the original suite intact. Download the combined suite
+   to run it against a team file with the CLI above.
+
+Capture checks the leader's final reply, reconciles each sender's messages
+with the next round in order per recipient, and replays peer permissions,
+origin propagation and state retention. Missing results or inconsistent
+deliveries prevent export. The test records agent names, routes, counts,
+retention decisions and completion. It omits prompts, message bodies,
+answers, private state values, session identifiers and deployment pins.
+Review the agent names and test ID before sharing. Replay checks routing
+behavior. It does not compare private state values or verify answer quality.
