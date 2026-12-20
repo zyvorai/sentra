@@ -22,6 +22,7 @@ import SecurityPage from './pages/marketing/Security'
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const OperationsLab = lazy(() => import('./pages/OperationsLab'))
 const CloudReadiness = lazy(() => import('./pages/CloudReadiness'))
+const AgentWorkspace = lazy(() => import('./pages/AgentWorkspace'))
 const AgentsOverview = lazy(() => import('./pages/AgentsOverview'))
 const Runs = lazy(() => import('./pages/Runs'))
 const FeedbackReview = lazy(() => import('./pages/FeedbackReview'))
@@ -191,6 +192,7 @@ function ConsoleRoutes() {
         <Suspense fallback={<PageSkeleton />}>
           <Routes>
             <Route index element={<AgentsOverview />} />
+            <Route path="workspace" element={<AgentWorkspace />} />
             <Route path="operations-lab" element={<OperationsLab />} />
             <Route path="infrastructure" element={<Dashboard />} />
             <Route path="runs" element={<Runs />} />
