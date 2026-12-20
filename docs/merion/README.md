@@ -35,7 +35,7 @@ Checked on a real host after the Keep → Merion rename, and every line has a co
 
 | | |
 |---|---|
-| **533** runtime tests (run 2026-10-16; about 920 test functions in the source now), **85/85** end-to-end checks | `cargo test` · `./scripts/merion-e2e.sh` |
+| **533** runtime tests (run 2026-10-16; 923 are listed by `cargo test --lib -- --list` now, not all re-run), **85/85** end-to-end checks | `cargo test` · `./scripts/merion-e2e.sh` |
 | **0 outbound connections** from a sealed cell on the redeployed host | the CSV cleanup smoke test in `deploy-merion.sh` |
 | **Unsigned, flipped or forged approvals: refused.** Valid ones: accepted once | 14 of 14 live signing checks, both signature formats |
 | **The agent can't approve its own work** | speculate holds a diff until a person decides; a deny is never applied |
@@ -189,7 +189,7 @@ When the agent needs the web, a brokered Chromium does the browsing. The agent w
 
 ### Cockpit
 
-The console shows a session as a chain: goal, current task, egress proof, honesty badge, browser, pending approvals and outcome. The same data is a plain API (`GET /v1/sessions/{id}/cockpit`) and a minimal HTML page for a phone (`/keep/cockpit`). More: [cockpit/README.md](cockpit/README.md).
+The console shows a session as a chain: goal, current task, egress proof, honesty badge, browser, pending approvals and outcome. The same data is a plain API (`GET /v1/sessions/{id}/cockpit`) and a minimal HTML page for a phone (`/merion/cockpit`). More: [cockpit/README.md](cockpit/README.md).
 
 ### A PDF brief, step by step
 

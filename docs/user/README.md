@@ -18,7 +18,7 @@ Private cloud control plane with no systemd dependency — vCenter-style VM ops,
 node scripts/user-docs/build-user-pdfs.mjs
 ```
 
-Output lands in [`pdf/`](pdf/):
+Output lands in [`pdf/`](https://github.com/zyvorai/sentra/tree/main/docs/user/pdf):
 
 | PDF | Contents |
 |-----|----------|

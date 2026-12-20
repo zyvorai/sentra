@@ -38,7 +38,7 @@ Firecracker appends `root=/dev/vda`, which panics on a partitioned disk. Bake wi
 
 The pilot gate prefers `node22-fc` when that template exists.
 
-Latest FC archive: [20260924T182930Z](20260924T182930Z/) (`template=node22-fc`,
+Latest FC archive: [20260924T182930Z](https://github.com/zyvorai/sentra/tree/main/docs/merion/pilot-runs/20260924T182930Z) (`template=node22-fc`,
 `cell_backend=flux-vm`, happy+deny PASS, `guest_worker=ok`).
 
 ## Honesty

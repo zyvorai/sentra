@@ -62,10 +62,10 @@ MERION_E2E_TEMPLATE=node22-agent ./scripts/merion-pilot-gate.sh
 | Console Merion view | `/app/merion/:sessionId` — goal, task, evidence, approval, outcome |
 | infra-ops pack | `./scripts/merion-pack-demo.sh infra-ops` |
 
-Latest archived run: [pilot-runs/20260924T182930Z](pilot-runs/20260924T182930Z/)
+Latest archived run: [pilot-runs/20260924T182930Z](https://github.com/zyvorai/sentra/tree/main/docs/merion/pilot-runs/20260924T182930Z)
 (**Firecracker** `node22-fc` / `flux-vm`, `guest_worker=ok`). Prior QEMU:
-[20260924T141927Z](pilot-runs/20260924T141927Z/),
-[20260924T154950Z](pilot-runs/20260924T154950Z/). Bake FC with
+[20260924T141927Z](https://github.com/zyvorai/sentra/tree/main/docs/merion/pilot-runs/20260924T141927Z),
+[20260924T154950Z](https://github.com/zyvorai/sentra/tree/main/docs/merion/pilot-runs/20260924T154950Z). Bake FC with
 [`scripts/merion-bake-fc-rootfs.sh`](https://github.com/zyvorai/sentra/blob/main/scripts/merion-bake-fc-rootfs.sh);
 pilot gate prefers `node22-fc` when registered.
 
