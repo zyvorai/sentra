@@ -143,6 +143,10 @@ class Client:
             raise RuntimeError("unexpected verified session deployment")
         return session
 
+    def fork_session(self, session_id):
+        """Request one live FluxVM fork. Never retry automatically on a lost response."""
+        return self._request("POST", f"sessions/{UUID(str(session_id))}/fork")
+
     def get_session(self, session_id):
         return self._request("GET", f"sessions/{UUID(str(session_id))}")
 
