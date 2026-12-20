@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- A current stable Rust toolchain (`rustup`; CI builds on stable and the workspace pins no minimum version)
+- Rust via `rustup`: minimum 1.95 to build by hand (no manifest pins a version; 1.95 is the highest `rust-version` of a locked dependency, `kube` 5.3.0). `setup.sh` requires 1.100 and the Dockerfiles build with 1.100; CI uses stable
 - Node.js 22 or later and npm (CI builds the web UI with Node 24)
 - On Linux: `make`, a C/C++ compiler, `pkg-config`, libclang, and the OpenSSL and PAM development headers (`setup.sh` installs these)
 - [FluxVM](https://github.com/zyvorai/fluxvm) running (`fluxvm serve`, or the `fluxvm.service` unit) for actual VM management — optional for building/running the daemon itself, but needed to create/manage VMs

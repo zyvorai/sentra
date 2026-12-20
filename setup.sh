@@ -18,6 +18,7 @@ set -euo pipefail
 # Configuration
 # ---------------------------------------------------------------------------
 SENTRAD_VERSION="0.1.0"
+# setup.sh is stricter than the true floor (1.95, set by the kube crates) so it matches the Dockerfiles.
 RUST_MIN_VERSION="1.100"
 INSTALL_PREFIX="/usr"
 START_DAEMON=true

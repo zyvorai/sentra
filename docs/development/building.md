@@ -29,7 +29,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 source $HOME/.cargo/env
 
 # Verify installation
-rustc --version   # Must be 1.95+ (setup.sh and the Dockerfile use 1.100)
+rustc --version   # Minimum 1.95 by hand; setup.sh and the Dockerfiles use 1.100
 cargo --version
 ```
 
