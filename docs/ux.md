@@ -9,7 +9,7 @@ Visual reference: [apple.com/airpods](https://www.apple.com/airpods/) — SF Pro
 | Surface | Routes | Shell |
 |---------|--------|--------|
 | Marketing | `/`, `/product`, `/platform`, `/security` | [`MarketingLayout`](https://github.com/zyvorai/sentra/blob/main/web/src/components/MarketingLayout.tsx) |
-| Sign-in | `/sign-in` (legacy `/login` redirects here) | Standalone card on an aurora and grid backdrop; follows the light and dark theme |
+| Sign-in | `/sign-in` (legacy `/login` redirects here) | Standalone card on an aurora and grid backdrop; follows the theme choice (Dark by default, Light, or System) |
 | Console | `/app/*` | [`ConsoleLayout`](https://github.com/zyvorai/sentra/blob/main/web/src/components/ConsoleLayout.tsx) — top bar + left nav |
 
 ## Visual system

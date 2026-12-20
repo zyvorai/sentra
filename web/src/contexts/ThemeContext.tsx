@@ -3,6 +3,7 @@
 
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react'
 import {
+  DEFAULT_PREFERENCE,
   THEME_STORAGE_KEY,
   nextPreference,
   parsePreference,
@@ -20,7 +21,7 @@ interface ThemeContextType {
   /** What is painted right now (system resolved against the OS). */
   theme: ResolvedTheme
   setPreference: (p: ThemePreference) => void
-  /** Advance system, light, dark, system. */
+  /** Advance dark, light, system, dark. */
   cyclePreference: () => void
   /** Flip the painted theme to an explicit light or dark choice. */
   toggleTheme: () => void
@@ -28,8 +29,8 @@ interface ThemeContextType {
 }
 
 const ThemeContext = createContext<ThemeContextType>({
-  preference: 'system',
-  theme: 'light',
+  preference: DEFAULT_PREFERENCE,
+  theme: 'dark',
   setPreference: () => {},
   cyclePreference: () => {},
   toggleTheme: () => {},
@@ -46,7 +47,7 @@ function storedPreference(): ThemePreference {
   try {
     return parsePreference(localStorage.getItem(THEME_STORAGE_KEY))
   } catch {
-    return 'system'
+    return DEFAULT_PREFERENCE
   }
 }
 
@@ -74,18 +75,18 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   }, [theme])
 
-  useEffect(() => {
+  // Only an explicit choice is saved, so a first visit stays on the default until the person picks something.
+  const setPreference = useCallback((p: ThemePreference) => {
+    setPreferenceState(p)
     try {
-      localStorage.setItem(THEME_STORAGE_KEY, preference)
+      localStorage.setItem(THEME_STORAGE_KEY, p)
     } catch {
       // localStorage unavailable (private mode, etc.): the choice just won't persist
     }
-  }, [preference])
-
-  const setPreference = useCallback((p: ThemePreference) => setPreferenceState(p), [])
-  const cyclePreference = useCallback(() => setPreferenceState((p) => nextPreference(p)), [])
-  const setTheme = useCallback((t: ResolvedTheme) => setPreferenceState(t), [])
-  const toggleTheme = useCallback(() => setPreferenceState(theme === 'dark' ? 'light' : 'dark'), [theme])
+  }, [])
+  const cyclePreference = useCallback(() => setPreference(nextPreference(preference)), [setPreference, preference])
+  const setTheme = useCallback((t: ResolvedTheme) => setPreference(t), [setPreference])
+  const toggleTheme = useCallback(() => setPreference(theme === 'dark' ? 'light' : 'dark'), [setPreference, theme])
 
   const value = useMemo(
     () => ({ preference, theme, setPreference, cyclePreference, toggleTheme, setTheme }),
