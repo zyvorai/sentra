@@ -276,3 +276,55 @@ next step.
 Use the deployment checks separately. A successful rehearsal only covers
 the proposed deliveries, origin rules, inbox capacity and workload limits.
 It cannot predict guest output, execution time or live deployment permissions.
+
+## Save and automate routing regression tests
+
+Under **Rehearse message routes**, use **Route tests** to retain a set of
+expected outcomes while editing a conversation team. Every draft change
+replays the suite locally. Tests are advisory and do not block team export.
+
+- **Expected completion**. Finish a rehearsal involving at least one peer.
+  Enter a unique lowercase test ID such as `cutover-check` and choose
+  **Save route test**. The same conversation must still reach the leader's
+  final answer within the draft limits.
+- **Expected denial**. Advance through the allowed rounds, then plan exactly
+  one blocked sender and recipient pair. Leave state retention off for this
+  last step. Save the test without advancing. It records every origin missing
+  permission to send to that recipient. The same set must block that delivery.
+  Opening the route, adding a new blocker, losing a participant or failing
+  in an earlier round all fail the test.
+
+For example, start with the cutover team and choose **Leader and peers only**.
+Send one message from swarm-lead to swarm-copy and advance. Plan one message
+from swarm-copy to swarm-gate. Save this denial as `no-direct-handoff`.
+Choose **All peer pairs** to see the regression, then restore the hub routes.
+
+Use **Load into rehearsal** to examine a test. Imported suites replace the
+current list only after confirmation. Tests stay separate from team.json
+and draft undo history. Resetting the team or closing the builder clears
+them. Save a copy with **Download route tests**. Files contain test IDs,
+participant names, message counts, routing choices and state retention
+flags. They exclude message contents, agent results, deployment pins and
+credentials. The limit is 32 tests and 128 KiB per suite.
+
+### Run from the repository root
+
+Use Node 22.18+ with a conversation team exported by the builder. The runner
+uses the same TypeScript logic as the console and needs no web build,
+runtime connection or credentials.
+
+```sh
+node scripts/check-swarm-routes.mjs team.json route-tests.json
+```
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Every expected outcome matched |
+| 1 | One or more routing expectations changed |
+| 2 | Invalid arguments, team or suite, or unreadable input |
+
+For valid inputs, stdout contains total, passed and failures. The failures
+array lists one-based test positions in file order, omitting participant
+names and test IDs. This checks the saved routing configuration only.
+Run `sentra-swarm team.json --check` separately against the target runtime
+to verify deployed permissions and pins.

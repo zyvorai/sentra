@@ -2,6 +2,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { listAgents, type AgentRecord } from '../api/agents'
 import { draftHistory, initialHistory, type Action } from '../lib/swarmDraft'
+import type { Scenario } from '../lib/swarmScenarios'
 import SwarmRehearsal from './SwarmRehearsal'
 import SwarmDraftReview from './SwarmDraftReview'
 import SwarmImport, { PinReview } from './SwarmImport'
@@ -18,6 +19,7 @@ function toggle(values: string[], name: string) {
 const number = (n: number) => Number.isFinite(n) ? n : ''
 
 function Editor() {
+  const [tests, update] = useState<Scenario[]>([])
   const [inventory, store] = useState<AgentRecord[]>([])
   const [history, dispatch] = useReducer(draftHistory, initialHistory)
   const { draft, baseline } = history.present
@@ -41,6 +43,7 @@ function Editor() {
     (!draft.verification || (draft.verification.reviewers.length > 0 && draft.verification.revisions >= 0 &&
       draft.verification.revisions <= 5 && bidders.length >= 2))
   function act(action: Action) {
+    if (action.type === 'reset') update([])
     if (action.type !== 'edit') {
       search('')
       reset(n => n + 1)
@@ -194,7 +197,7 @@ function Editor() {
         </button>}
     </section>
     {!draft.council && !draft.dispatch && members.length > 1 &&
-      <SwarmRehearsal key={JSON.stringify([generation, leader, members])} draft={draft} ready={!!config}/>}
+      <SwarmRehearsal key={JSON.stringify([generation, leader, members])} draft={draft} ready={!!config} suite={{ tests, update }}/>}
     {!!errors.length && <div className="max-h-44 overflow-auto"><h3 className="font-semibold">Resolve before export</h3>
       {errors.map((message, i) => <p key={i}>{message}</p>)}</div>}
     {warnings.map(w => <p key={w}>{w}</p>)}
