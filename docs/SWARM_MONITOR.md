@@ -398,3 +398,40 @@ retention decisions and completion. It omits prompts, message bodies,
 answers, private state values, session identifiers and deployment pins.
 Review the agent names and test ID before sharing. Replay checks routing
 behavior. It does not compare private state values or verify answer quality.
+
+## Compare a proposed routing policy with a baseline
+
+Open **Compare routing policies** in Route tests and select a previously
+exported conversation team. Edit the draft or the suite to refresh both
+sides of the comparison. The baseline stays in memory until cleared,
+replaced or the panel unmounts. Neither team is deployed.
+
+Inspect new failures first. Expand a group to see each test's previous
+and current result. Rehearse a case with the current leader to investigate
+a failure. The panel also lists roster, leadership and budget changes.
+Timeout and concurrency settings are displayed but rehearsal only enforces
+round, session and message limits. Deployment pins and live permissions
+are outside this comparison.
+
+For a CI check, run the same suite on both team files.
+
+```sh
+node scripts/check-swarm-routes.mjs proposed.json route-tests.json \
+  --baseline=previous.json --require-change-coverage
+```
+
+The optional baseline adds an `impact` object to stdout. The console
+download contains that object alone. Test positions start at one in file
+order. The four groups are `regressions`, `fixes`, `stillFailing` and
+`passing`. The summary omits names and failure messages. Compare covered
+and total permissions together when the roster changes.
+
+- All candidate failures still return exit 1, including existing failures.
+  A baseline failure alone does not fail the check.
+- With `--require-change-coverage`, exit 1 also applies when any newly
+  enabled or disabled permission lacks a passing candidate test. Direct
+  and upstream checks both count, including expected denials. An enabled
+  edge involving a new member counts as a change. Previously enabled
+  routes to or from departed members count as retired and are excluded.
+- Use `--min-coverage` as well to enforce overall candidate coverage.
+  Invalid inputs or a change gate without a baseline return exit 2.

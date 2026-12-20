@@ -29,6 +29,18 @@ test('CI runner accepts browser exports and distinguishes regressions from input
   writeFileSync(suite, serializeScenarios([success]))
   assert.equal(run().status, 0)
   assert.equal(run('--min-coverage=100').status, 0)
+  const baseline = join(folder, 'baseline.json')
+  const flag = '--baseline=' + baseline
+  const strict = '--require-change-coverage'
+  writeFileSync(baseline, recheck(restricted, agents, agents))
+  const improved = run(flag, strict, '--min-coverage=100')
+  assert.equal(improved.status, 0)
+  assert.deepEqual(JSON.parse(improved.stdout).impact.fixes, [1])
+  assert.doesNotMatch(improved.stdout, /private|swarm-|baseline.json/)
+  for (const flags of [[strict], ['--baseline='], [flag, flag], [flag, '--baseline=' + team]]) {
+    assert.equal(run(...flags).status, 2)
+  }
+  writeFileSync(baseline, recheck(draft, agents, agents))
   const covered = run('--coverage')
   assert.equal(covered.status, 0)
   assert.equal(JSON.parse(covered.stdout).coverage.all.percent, 100)
@@ -44,6 +56,14 @@ test('CI runner accepts browser exports and distinguishes regressions from input
   writeFileSync(team, recheck(restricted, agents, agents))
   assert.deepEqual(JSON.parse(run().stdout), { total: 2, passed: 1, failures: [1] })
   writeFileSync(suite, serializeScenarios([denial]))
+  const changed = run(flag)
+  assert.equal(changed.status, 0)
+  assert.equal(JSON.parse(changed.stdout).impact.uncovered, 1)
+  assert.equal(run(flag, strict).status, 1)
+  assert.equal(run('--baseline=' + team, strict).status, 0)
+  writeFileSync(baseline, 'private-malformed')
+  assert.equal(run(flag).status, 2)
+  assert.doesNotMatch(run(flag).stderr, /private|swarm-(lead|copy|gate)|baseline[.]json/)
   const gated = run('--coverage', '--min-coverage=51')
   assert.equal(gated.status, 1)
   assert.deepEqual(JSON.parse(gated.stdout).failures, [])
