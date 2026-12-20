@@ -9,7 +9,7 @@ function check(ok: unknown, message = 'Invalid team configuration.'): asserts ok
 
 // JSON.parse keeps only the last occurrence of a key. Inspect the tokens of
 // syntactically valid JSON before using it, including escaped spellings of keys.
-function parse(text: string): unknown {
+export function parseTeamJson(text: string): unknown {
   check(new TextEncoder().encode(text).length <= teamFileLimit, 'Team files must fit in 128 KiB.')
   const data: unknown = JSON.parse(text)
   const scopes: Set<string>[] = []
@@ -50,7 +50,7 @@ function integer(value: unknown, fallback?: number) {
 }
 
 export function importTeam(text: string): Draft {
-  const data = fields(parse(text), ['leader', 'deployments', 'routes', 'council', 'dispatch', ...Object.keys(limits)])
+  const data = fields(parseTeamJson(text), ['leader', 'deployments', 'routes', 'council', 'dispatch', ...Object.keys(limits)])
   const deployments = fields(data.deployments)
   const members = Object.keys(deployments).sort()
   check(members.length >= 2 && members.length <= 16 && typeof data.leader === 'string' &&

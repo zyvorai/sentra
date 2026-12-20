@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { useState } from 'react'
+import SwarmScenarios, { type Suite } from './SwarmScenarios'
 import type { Draft } from '../lib/swarmBuilder'
 import { cutoverSteps, emptyStep, missingRoutes, rehearse, rehearsalCounts, type Step } from '../lib/swarmRehearsal'
 
-export default function SwarmRehearsal({ draft, ready }: { draft: Draft; ready: boolean }) {
+export default function SwarmRehearsal({ draft, ready, suite }: { draft: Draft; ready: boolean; suite: Suite }) {
   const [steps, store] = useState<Step[]>([])
   const [step, edit] = useState<Step>(emptyStep)
   const run = rehearse(draft, steps)
@@ -82,6 +83,13 @@ export default function SwarmRehearsal({ draft, ready }: { draft: Draft; ready: 
         {step.finish ? 'Finish rehearsal' : 'Advance round'}
       </button>
     </>}
+    <SwarmScenarios draft={draft} suite={suite} steps={run.finished || run.errors.length ? steps : [...steps, step]}
+      load={test => {
+        if (test.deniedBy.length) {
+          store(test.steps.slice(0, -1))
+          edit(test.steps.at(-1)!)
+        } else replace(test.steps)
+      }}/>
     <a className="zf-btn zf-btn-ghost" download="rehearsal-counts.json"
       href={'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(rehearsalCounts(run)))}>
       Export recorded round counts
