@@ -1,0 +1,13 @@
+.aw-stack { display:grid; gap:1rem; min-width:0; align-content:start; overflow-wrap:anywhere; }
+.aw-grid { display:grid; grid-template-columns:minmax(15rem, 32%) minmax(0,1fr); gap:1rem; align-items:start; }
+.aw-actions { display:flex; flex-wrap:wrap; gap:.65rem; align-items:center; }
+.aw-actions .sn-input { width:auto; max-width:100%; min-width:0; }
+.aw-actions button { white-space:normal; height:auto; max-width:100%; }
+.aw-detail,.aw-list { padding:1rem; min-width:0; }
+.aw-list { max-height:65vh; overflow:auto; }
+.aw-list button { display:grid; width:100%; text-align:left; gap:.2rem; padding:.8rem; border-radius:.65rem; overflow-wrap:anywhere; }
+.aw-list small,.aw-list span,.aw-list p { color:var(--zf-secondary); }
+.aw-actions [aria-pressed=true],.aw-list [aria-pressed=true] { box-shadow:inset 0 0 0 2px var(--zf-link); }
+.aw-detail pre { white-space:pre-wrap; max-height:24rem; overflow:auto; }
+.aw-detail textarea { height:auto; }
+@media(max-width:800px) { .aw-grid { grid-template-columns:minmax(0,1fr); } .aw-list { max-height:32vh; } }
