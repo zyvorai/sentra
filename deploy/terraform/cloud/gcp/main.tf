@@ -9,6 +9,7 @@ locals {
     fluxvm_version   = var.fluxvm_version
     fluxvm_sha256    = var.fluxvm_sha256
     preflight        = var.preflight
+    imds_guard       = var.imds_guard ? 1 : 0
   })
   v4_cidrs = [for c in var.allowed_cidrs : c if !strcontains(c, ":")]
   v6_cidrs = [for c in var.allowed_cidrs : c if strcontains(c, ":")]

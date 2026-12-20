@@ -48,6 +48,12 @@ variable "preflight" {
   }
 }
 
+variable "imds_guard" {
+  description = "Install the nftables rule that stops microVM guests reaching the cloud metadata endpoints through the host (scripts/cloud/imds-guard.sh)."
+  type        = bool
+  default     = true
+}
+
 variable "ssh_public_key" {
   description = "Public key for the azureuser account (a public key is not a secret). Password login is disabled."
   type        = string

@@ -16,5 +16,6 @@ write_files:
       FLUXVM_VERSION=${fluxvm_version}
       FLUXVM_SHA256=${fluxvm_sha256}
       SENTRA_CLOUD_PREFLIGHT=${preflight}
+      SENTRA_IMDS_GUARD=${imds_guard}
 runcmd:
   - [ bash, -c, "set -a; . /etc/sentra-bootstrap.env; set +a; /usr/local/sbin/sentra-bootstrap >> /var/log/sentra-bootstrap.log 2>&1 || echo 'sentra-bootstrap failed: see /var/log/sentra-bootstrap.log' >&2" ]

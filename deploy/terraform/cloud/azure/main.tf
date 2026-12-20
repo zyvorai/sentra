@@ -8,6 +8,7 @@ locals {
     fluxvm_version   = var.fluxvm_version
     fluxvm_sha256    = var.fluxvm_sha256
     preflight        = var.preflight
+    imds_guard       = var.imds_guard ? 1 : 0
   })
   tags = merge({ app = "sentra", "managed-by" = "opentofu" }, var.tags)
 }

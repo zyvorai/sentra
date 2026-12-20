@@ -7,6 +7,8 @@ Sentra runs agents in FluxVM microVMs on your Linux servers, and those need KVM.
 | [readiness.md](readiness.md) | `sentractl cloud check`, the installer preflight, and what each provider documents |
 | [provisioning.md](provisioning.md) | OpenTofu / Terraform modules, the bootstrap, secrets, `scripts/cloud/qualify.sh` |
 | [aws.md](aws.md) · [gcp.md](gcp.md) · [azure.md](azure.md) | per-provider notes and what is unverified |
+| [identity.md](identity.md) | trust configuration for AWS, Entra and GCP, key-set checks, secret stores |
+| [hardening.md](hardening.md) | keeping guests off the metadata service, TLS, backup and restore |
 | [kubernetes.md](kubernetes.md) | Helm overlays for KVM node pools on EKS, GKE and AKS (unverified) |
 
 ## Support matrix
@@ -23,6 +25,8 @@ Sentra runs agents in FluxVM microVMs on your Linux servers, and those need KVM.
 | Cloud-init / bootstrap | dry run + shellcheck | dry run + shellcheck | dry run + shellcheck | n/a | n/a |
 | Managed Kubernetes overlay | `helm template` + lint | `helm template` + lint | `helm template` + lint | n/a | n/a |
 | `qualify.sh` | mock runtime only | mock runtime only | mock runtime only | n/a | n/a |
+| Identity trust config generator and checks | unit-tested offline | unit-tested offline | unit-tested offline | n/a | n/a |
+| Metadata guard for guests (`imds-guard.sh`) | ruleset text only | ruleset text only | ruleset text only | n/a | n/a |
 | **Real instance, real build, microVM session** | **not run** | **not run** | **not run** | **not run** | **not run** |
 
-Stage 3 adds identity federation, metadata hardening for guests, and backup/TLS notes, and keeps the same rule.
+

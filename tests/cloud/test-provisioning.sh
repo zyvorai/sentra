@@ -13,7 +13,7 @@ fail=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=1; }
 # --- bootstrap-node.sh -------------------------------------------------------------------------------------------------
 out="$(BOOTSTRAP_DRY_RUN=1 SENTRA_REF=v0.7.0 bash "$BOOT" 2>&1)"; rc=$?
 [ "$rc" = 0 ] && ok "dry run succeeds" || bad "dry run exit $rc"
-for needle in "git clone" "preflight.sh" "sha256" "share/install.sh" "sentra-userland.sh install" "sentra-userland.service"; do
+for needle in "git clone" "preflight.sh" "sha256" "share/install.sh" "sentra-userland.sh install" "sentra-userland.service" "imds-guard.sh"; do
     case "$out" in *"$needle"*) ok "dry run mentions $needle" ;; *) bad "dry run lacks $needle" ;; esac
 done
 BOOTSTRAP_DRY_RUN=1 bash "$BOOT" >/dev/null 2>&1 && bad "missing SENTRA_REF accepted" || ok "missing SENTRA_REF refused"

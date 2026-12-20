@@ -16,6 +16,8 @@
 #                        tarball is used, which protects against a corrupt download but not against a swapped release
 #   SENTRA_RUN_USER      unprivileged user that owns the install (default sentra)
 #   SENTRA_CLOUD_PREFLIGHT  strict (default here: stop when /dev/kvm is missing) | warn | skip
+#   SENTRA_IMDS_GUARD    1 (default) installs scripts/cloud/imds-guard.sh as a boot-time unit: guests cannot reach the cloud metadata
+#                        endpoints through this host. 0 skips it.
 #   BOOTSTRAP_DRY_RUN=1  print the steps and change nothing
 #
 # Secrets: none are read or written by this script. sentra-userland.sh generates the runtime token, JWT secret and admin password
@@ -30,6 +32,7 @@ FLUXVM_SHA256="${FLUXVM_SHA256:-}"
 RUN_USER="${SENTRA_RUN_USER:-sentra}"
 PREFLIGHT="${SENTRA_CLOUD_PREFLIGHT:-strict}"
 DRY="${BOOTSTRAP_DRY_RUN:-0}"
+IMDS_GUARD="${SENTRA_IMDS_GUARD:-1}"
 SRC=/opt/sentra-src
 
 log() { printf '[bootstrap] %s\n' "$*"; }
@@ -155,6 +158,30 @@ UNIT
     systemctl daemon-reload
     systemctl enable --now fluxvm.service || true
     systemctl enable --now sentra-userland.service
+fi
+if [ "$IMDS_GUARD" = 1 ]; then
+    log "    metadata guard for guests (imds-guard.sh)"
+    if [ "$DRY" = 1 ]; then
+        echo "  would write /etc/systemd/system/sentra-imds-guard.service (runs $SRC/scripts/cloud/imds-guard.sh install at boot) and enable --now it"
+    else
+        command -v nft >/dev/null 2>&1 || { command -v apt-get >/dev/null 2>&1 && apt-get install -y nftables || dnf install -y nftables; }
+        cat >/etc/systemd/system/sentra-imds-guard.service <<GUARD
+[Unit]
+Description=Block forwarded traffic to cloud metadata endpoints (Sentra)
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$SRC/scripts/cloud/imds-guard.sh install
+ExecStop=$SRC/scripts/cloud/imds-guard.sh remove
+
+[Install]
+WantedBy=multi-user.target
+GUARD
+        systemctl daemon-reload
+        if [ -x "$SRC/scripts/cloud/imds-guard.sh" ]; then systemctl enable --now sentra-imds-guard.service || log "    imds guard did not start; see docs/cloud/hardening.md"; else log "    this ref has no scripts/cloud/imds-guard.sh; skipped"; rm -f /etc/systemd/system/sentra-imds-guard.service; fi
+    fi
 fi
 log "done. Console: ssh -L 9195:127.0.0.1:9195 <host>, then https://127.0.0.1:9195 ; admin password: sudo cat ~$RUN_USER/sentra-run/secrets/admin_password"
 log "next: build a FluxVM template with Node.js (docs/tutorials/11-agent-runtime-quickstart.md step 1), then run scripts/cloud/qualify.sh"

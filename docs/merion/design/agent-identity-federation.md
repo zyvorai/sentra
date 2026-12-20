@@ -1,5 +1,7 @@
 # Agent identity federation: trust policies and key rotation
 
+> Generator, checks and the provider facts re-read on 2026-12-20: [cloud/identity.md](../../cloud/identity.md). That page corrects two statements below: AWS lists ES256 for OIDC providers (and caps the key set at 100 EC keys), and Google documents RS256 and ES256.
+
 Companion to [agent-identity.md](agent-identity.md). It shows how a cloud is told to trust a Sentra agent's ES256 token, and how to rotate the signing key. **None of the cloud snippets below has been run against a real AWS, Entra or Google account.** They follow each provider's published workload-identity-federation model; check the field names and the accepted signing algorithms in the provider's current documentation before relying on them.
 
 ## What the token looks like
@@ -63,7 +65,7 @@ gcloud iam service-accounts add-iam-policy-binding <sa>@<project>.iam.gserviceac
   --member "principal://iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<pool>/subject/agent:invoice-bot"
 ```
 
-3. The agent exchanges the token at Google's STS endpoint, then impersonates the service account. Whether Google accepts ES256 from an OIDC provider is not confirmed here; check before use.
+3. The agent exchanges the token at Google's STS endpoint, then impersonates the service account. Google's page says OIDC tokens are signed with RS256 or ES256 (re-read 2026-12-20; see [cloud/identity.md](../../cloud/identity.md)).
 
 ## Rotating the signing key
 
