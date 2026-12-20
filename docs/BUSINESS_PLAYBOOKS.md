@@ -79,3 +79,32 @@ Publishing again under the same name and scope replaces the complete current
 bundle. Include every excerpt that should remain. Existing pins continue to
 use the prior version. Deleting a personal note does not revoke a published
 copy. To withdraw a lesson, review the affected deployments and their pins.
+
+## Learn from repeated execution problems
+
+In **Goals → Business playbooks and lessons**, choose a workflow and expand
+**Recurring problems and lesson outcomes**. The console recomputes the
+report as the visible page refreshes. It uses the loaded goals (100 by
+default across all workflows) and makes no extra requests for run data.
+It cannot reconstruct past states of a goal after an operator edits it.
+
+Groups separate owners, agent names and attempt limits. A goal must match
+the current playbook's ordered task strings and approval flags and have
+consistent lesson text on every step. The report requires worker attempts
+and a completed plan or a step blocked by execution failure. A pending
+approval, refused approval, skipped step or cancelled goal does not count.
+
+- A step appears when at least two distinct goals failed there or completed
+  that step after retries. The denominator excludes goals blocked earlier.
+  A recovered step can still be followed by a failure on another step.
+- Choose **Review step lesson** to edit a rule-based checklist. The console
+  uses the playbook task and counts. It does not diagnose the underlying
+  failure or copy error logs, goal inputs or past agent output. Saving and
+  including a lesson in a future plan remain separate, explicit actions.
+- Preview a personal lesson to compare goals containing that exact text
+  (ignoring surrounding whitespace) with goals created before its first
+  observed use that had no lesson. Other lessons are excluded. The report
+  shows the difference in completion rates, rounded to percentage points,
+  only with at least three observations per group. This is a display
+  threshold, not a significance test. Inputs, deployments and conditions
+  can differ, and completion does not establish output quality.
