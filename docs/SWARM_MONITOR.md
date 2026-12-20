@@ -205,3 +205,37 @@ whole-number limits. Duplicate JSON fields, unknown options, invalid rosters
 and incomplete budgets for the configured protocol fail before the draft
 changes. Use a team configuration file without runtime credentials, tasks,
 recovery snapshots or session records.
+
+## Review draft edits before export
+
+Open **Build a swarm team** and apply a saved team or choose a preset.
+That starting configuration becomes the baseline. A new team starts with
+an empty roster and the default execution limits.
+
+**Review changes** compares the current draft with its baseline. It shows
+the original and proposed participant roles, leader, accepted pins, directed
+routes, voting rules, dispatch settings and execution limits. Reordering
+participants or routes does not count as a change. An empty numeric input
+appears as unset while you edit it.
+
+Use **Highlights only** to focus on newly enabled routes, new reviewers,
+leadership changes, accepted deployment pins, reduced approval requirements
+and increased limits. Highlights are prompts for review. Check the complete
+list before exporting. A newly selected route still needs permission in
+the sender's live manifest.
+
+- **Undo** and **Redo** retain up to 50 edits in this open editor. Loading a
+  preset or applying a file can also be undone. The previous draft and its
+  baseline return together. Editing after undo clears the redo list.
+- **Restore** returns to the starting configuration, including its saved
+  digests. You can undo a restore. Live deployment inventory stays current,
+  so restoring an old pin can block export again.
+- **Export all change counts** downloads category totals, including enabled
+  and disabled route counts, even when the list is filtered. It excludes
+  participant names, digest values, route labels and configuration values.
+- **Reset team and clear history** or close the editor to discard the draft
+  and its history. Undo and redo do not recover sample votes, quotes or
+  unapplied file previews.
+
+The editor keeps history in memory. Downloading team.json leaves the
+baseline unchanged. Apply the downloaded team to use it as a new baseline.
