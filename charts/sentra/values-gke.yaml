@@ -1,0 +1,14 @@
+# Google GKE overlay for charts/sentra (Standard clusters). UNVERIFIED: not run on a real cluster (docs/cloud/kubernetes.md).
+#
+# Per Google's page (docs.cloud.google.com/kubernetes-engine/docs/how-to/nested-virtualization, read 2026-12-20) a node pool created
+# with `--enable-nested-virtualization --node-labels=nested-virtualization=enabled` carries that label. The setting is immutable
+# and cannot be turned on for an existing pool; pods that use nested VMs must be privileged (this chart's DaemonSets are). Autopilot
+# needs a ComputeClass with enableNestedVirtualization and privileged pods are restricted there, so this overlay targets Standard.
+#   helm upgrade --install sentra charts/sentra -n sentra --create-namespace -f charts/sentra/values-gke.yaml
+nodeSelector:
+  nested-virtualization: "enabled"
+tolerations:
+  - key: sentra.zyvor.dev/kvm
+    operator: Equal
+    value: "true"
+    effect: NoSchedule

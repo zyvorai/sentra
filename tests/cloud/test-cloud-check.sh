@@ -7,7 +7,7 @@
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 FX="$REPO/tests/fixtures/cloud"; LIB="$REPO/scripts/lib/cloud-check.sh"
-T="$(mktemp -d)"; trap 'kill "${MOCK:-0}" 2>/dev/null; rm -rf "$T"' EXIT
+T="$(mktemp -d)"; trap '[ -n "${MOCK:-}" ] && kill "$MOCK" 2>/dev/null; rm -rf "$T"' EXIT
 fail=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=1; }
 eq() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (want '$3', got '$2')"; fi; }
 

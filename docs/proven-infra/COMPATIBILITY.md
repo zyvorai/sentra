@@ -46,6 +46,10 @@ Sentra does not execute VMs itself. Combinations without a reachable FluxVM cann
 | AWS / GCP / Azure | `sentractl cloud check`, `sentrad-ctl cloud check`, installer preflight: **CI** (unit + fixture; fixtures derived from provider docs, not recorded) | **Unverified** — not run on a real cloud |
 | DigitalOcean / OCI | DMI detection only: **CI** (fixture) | **Unverified** — not run on a real cloud |
 
+| AWS / GCP / Azure OpenTofu modules (`deploy/terraform/cloud`) | `tofu validate` + offline rule tests: **CI** | **Unverified** — no `plan`/`apply` |
+| EKS / GKE / AKS (`charts/sentra/values-{eks,gke,aks}.yaml`) | `helm lint` + `helm template`: **CI** | **Unverified** — no real node pool |
+| `scripts/cloud/qualify.sh` | mock runtime: **CI** | **Unverified** — the script is how to change that |
+
 Details and the provider documentation relied on: [`../cloud/readiness.md`](../cloud/readiness.md).
 
 ## Auth / identity

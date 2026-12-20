@@ -11,6 +11,13 @@ fullnameOverride: ""
 podSecurity:
   enforce: privileged
 
+## Where the sentrad and FluxVM DaemonSets run. FluxVM needs /dev/kvm, so on a cluster where only some nodes have it (managed
+## EKS/GKE/AKS node pools) select those nodes and tolerate their taint; see values-eks.yaml, values-gke.yaml, values-aks.yaml and
+## docs/cloud/kubernetes.md. The defaults keep the old behaviour: every node, every taint.
+nodeSelector: {}
+tolerations:
+  - operator: Exists
+
 ## Secrets — Kubernetes Secret only (not systemd .admin_password files).
 ## adminPassword empty → chart generates a random password (randAlphaNum).
 ## Do not set Admin@321 (install fails). Lab convenience: FABRIC_LAB_DEFAULTS=1

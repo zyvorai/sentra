@@ -1,0 +1,17 @@
+# Amazon EKS overlay for charts/sentra. UNVERIFIED: not run on a real cluster (docs/cloud/kubernetes.md).
+#
+# Only schedule on nodes that have /dev/kvm. You label (and optionally taint) that node group yourself:
+#   label  sentra.zyvor.dev/kvm=true
+#   taint  sentra.zyvor.dev/kvm=true:NoSchedule        (optional, keeps other workloads off the KVM nodes)
+# Which nodes have KVM on EKS: bare-metal (.metal) instance types. AWS documents nested virtualization for some virtual types
+# (docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nested-virtualization.html), but an AWS containers-roadmap issue
+# (aws/containers-roadmap#2784, read 2026-12-20) says it is not exposed through EKS managed node groups, and no EKS doc read
+# confirmed .metal in managed node groups. Verify both before relying on them.
+#   helm upgrade --install sentra charts/sentra -n sentra --create-namespace -f charts/sentra/values-eks.yaml
+nodeSelector:
+  sentra.zyvor.dev/kvm: "true"
+tolerations:
+  - key: sentra.zyvor.dev/kvm
+    operator: Equal
+    value: "true"
+    effect: NoSchedule
