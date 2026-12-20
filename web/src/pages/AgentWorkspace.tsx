@@ -6,6 +6,8 @@ import { getKnowledgeNote, listGoals, listKnowledge, listThreads, type Thread } 
 import { getSession, listApprovals, listSessions, sessionAction } from '../api/agents'
 import { canSteer, filterRows, labels, relatedRows, reviewedInstruction, workspaceRows, type Row, type Sources } from '../lib/agentWorkspace'
 import { stepProgress } from '../lib/goals'
+import LiveBoard, { Dictate } from './LiveBoard'
+import { mention } from '../lib/liveBoard'
 import ApprovalReview from './ApprovalReview'
 import GoalControls from './GoalControls'
 import Transcript from './Transcript'
@@ -63,6 +65,7 @@ function Instruction({ thread, refresh }: { thread: Thread; refresh: () => Promi
         <button className="zf-btn zf-btn-primary" onClick={send}>Send instruction</button>
       </div>
     </> : <>
+      <Dictate append={phrase => { edit(old => [old, phrase].filter(Boolean).join(' ')); tell('') }}/>
       <textarea className="sn-input" rows={3} aria-label="Instruction" value={text} onChange={e => { edit(e.target.value); tell('') }}/>
       <button className="zf-btn" disabled={!size || size > 4096} onClick={() => show(true)}>Review instruction · {size}/4096 bytes</button>
     </>}
@@ -111,7 +114,9 @@ function Workspace() {
     return () => { generation.current = null }
   }, [refresh])
   const rows = useMemo(() => workspaceRows(data), [data])
-  const visible = filterRows(rows, kind, agent, query, attention)
+  const names = [...new Set([...rows.map(r => r.agent), ...data.sessions.map(s => s.agent), agent].filter(Boolean))].sort()
+  const target = mention(query, names)
+  const visible = filterRows(rows, kind, target || agent, target ? query.trim().slice(target.length + 1) : query, attention)
   const current = rows.find(r => r.key === key)
   const related = current ? relatedRows(rows, current) : []
   const [count, expand] = useState(30)
@@ -130,6 +135,7 @@ function Workspace() {
       <Link className="auth-link" to="/app/goals">Build a goal</Link>
       <Link className="auth-link" to="/app/tools">Team skills</Link>
     </header>
+    <LiveBoard initial={data.sessions} focus={name => { reset(); filter(name) }}/>
     {errors.length > 0 && <p role="alert">Unavailable · {errors.join(', ')}. Counts cover loaded items only.</p>}
     <div className="aw-actions">
       <button className="zf-btn" aria-pressed={!kind} onClick={() => choose('')}>All · {rows.length}</button>
@@ -137,10 +143,10 @@ function Workspace() {
         onClick={() => choose(id)}>{label} · {rows.filter(r => r.kind === id).length}</button>)}
     </div>
     <div className="aw-actions">
-      <input className="sn-input" type="search" aria-label="Search workspace" placeholder="Title, tag, status or agent" value={query} onChange={e => search(e.target.value)}/>
-      <select className="sn-input" aria-label="Agent" value={agent} onChange={e => filter(e.target.value)}>
+      <input className="sn-input" type="search" aria-label="Search workspace" placeholder="@agent, title, tag or status" value={query} onChange={e => search(e.target.value)}/>
+      <select className="sn-input" aria-label="Agent" disabled={!!target} value={target || agent} onChange={e => filter(e.target.value)}>
         <option value="">All agents and personal notes</option>
-        {[...new Set(rows.map(r => r.agent).filter(Boolean))].sort().map(a => <option key={a}>{a}</option>)}
+        {names.map(a => <option key={a}>{a}</option>)}
       </select>
       <label><input type="checkbox" checked={attention} onChange={e => restrict(e.target.checked)}/> Needs attention</label>
       <button className="zf-btn" onClick={reset}>Clear filters</button>

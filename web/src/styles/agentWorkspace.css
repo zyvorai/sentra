@@ -11,3 +11,7 @@
 .aw-detail pre { white-space:pre-wrap; max-height:24rem; overflow:auto; }
 .aw-detail textarea { height:auto; }
 @media(max-width:800px) { .aw-grid { grid-template-columns:minmax(0,1fr); } .aw-list { max-height:32vh; } }
+.aw-presence { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap:.75rem; }
+.aw-presence button { text-align:left; border:1px solid var(--zf-hairline); border-radius:1rem; display:grid; gap:.3rem; padding:1rem; }
+.aw-presence button:hover { border-color:var(--zf-link); }
+.aw-presence meter { width:100%; }
