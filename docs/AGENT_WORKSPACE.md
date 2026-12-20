@@ -42,3 +42,20 @@ take effect. This does not create a message in the chat transcript.
 The instruction is recorded in run events. Keep secrets out. If delivery
 is unconfirmed, inspect the run events before retrying. The console does
 not automatically resend.
+
+## Presence, briefing and voice
+
+Expand **Live agent board and daily briefing**. The initial board uses
+the workspace sample. Optional polling refreshes only the board every
+15 seconds while the tab is visible. Turn it off to return to the workspace
+sample. Completed, failed and expired counts use the last 24 hours by
+update time. Running and waiting sessions include older sessions.
+Choose a card or type an exact leading `@agent` in search to focus the
+inbox. Mentions filter locally and do not notify anyone.
+
+Read counts aloud uses browser speech synthesis and omits names. In an
+eligible conversation, open **Voice input** to dictate one instruction
+into the editable draft. Some browsers send audio to a remote service.
+Use typing where policy prohibits this. Language support depends on the
+browser. Review the transcript and explicitly send it. There is no
+continuous recording, automatic sending or full-duplex voice call.
