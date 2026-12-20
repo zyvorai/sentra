@@ -14,7 +14,7 @@ The SDK is not published to a registry. Use it from a clone of the repository:
 ```bash
 cd sentra/sdk/agent-runtime
 npm install
-export SENTRA_AGENT_URL=http://127.0.0.1:9096          # your runtime API
+export SENTRA_AGENT_URL=http://127.0.0.1:${SENTRA_RUNTIME_PORT:-9096}   # your runtime API port (9096 is only the default)
 export SENTRA_AGENT_TOKEN="$(cat $SENTRA_HOME/secrets/runtime_token)"
 node src/cli.js --help
 ```
@@ -40,7 +40,15 @@ curl -s -X POST -H "$A" -H 'content-type: application/json' \
   $SENTRA_AGENT_URL/v1/sessions -d '{"agent":"ops-healthcheck","input":{}}'
 ```
 
-The answer holds the session `id` and `"status":"creating"`. Poll `GET /v1/sessions/{id}` until the status is `completed` or `failed`; a cold start took about 16 seconds and the whole run under a minute on the lab host. `GET /v1/sessions/{id}/events` streams the event log.
+The answer holds the session `id` and `"status":"creating"`. Poll `GET /v1/sessions/{id}` until the status is `completed` or `failed`; a cold start took about 16 seconds and the whole run under a minute on the lab host.
+
+**The agent's answer is not in the session record.** On a completed session `GET /v1/sessions/{id}` shows `"result": null` and `"output": null`. Read the answer from the event log: `GET /v1/sessions/{id}/events` holds an event of kind `session.result` whose data is what the agent returned.
+
+```bash
+curl -s -H "$A" $SENTRA_AGENT_URL/v1/sessions/$ID/events | jq '.'   # look for the "session.result" event
+```
+
+(The exact JSON wrapper around the event list was not recorded; filter on the kind `session.result`.)
 
 | Status | Meaning |
 |---|---|
@@ -51,6 +59,17 @@ The answer holds the session `id` and `"status":"creating"`. Poll `GET /v1/sessi
 Read the `error` field and the event kinds before guessing. Two useful ones: `sandbox.broker_unreachable` means the sandbox cannot reach the egress broker (fix the broker address in the [install guide](../operator/install.md)), and `session.failed` carries the reason, for example `credential 'anthropic' is not granted to this agent`.
 
 To remove a test session: `DELETE /v1/sessions/{id}` cancels it, then `POST /v1/sessions/{id}/purge` erases the record.
+
+## An agent that stays running, for testing approvals
+
+`sentra-agent init <file> [echo|interactive|model]` writes a starter agent. The default `echo` returns its input and ends at once. `interactive` waits up to 60 seconds for a steer message (`ctx.nextSteer`), so the session stays active while you test something against it, for example [opening a test approval](../approver/deciding-approvals.md#open-a-test-approval):
+
+```bash
+node src/cli.js init waiting-agent.ts interactive
+node src/cli.js deploy waiting-agent.ts --name waiting-agent --template node22-agent
+```
+
+`init` refuses to overwrite an existing file. The `model` starter calls `ctx.model.chat` and needs a [model socket](model-socket-and-guardrails.md).
 
 ## An agent that calls a model
 
@@ -69,13 +88,21 @@ Two things must be true first:
 
 ## Where to go next
 
+- [Model socket and guardrails](model-socket-and-guardrails.md): a model endpoint, PII checks, which hosts an agent may reach.
 - [Triggers](triggers.md): run an agent on a schedule, a signed webhook, a GitHub event or an email.
 - [Tokens and roles](tokens-and-roles.md): give a person or another system limited access.
 - [Evals and the CI gate](evals-and-ci.md): test an agent and block a release that regresses.
 - [API reference](api-reference.md): every route, generated from the code.
 
-## What was checked
+## Verified on 2026-12-20, lab host, what ran
 
-On 2026-12-18 on a Linux lab host: deploy of `ops-agent.ts`, a session from `creating` to `completed`, the `broker_unreachable` event with a loopback broker, the `not granted` failure, session cancel and purge. The CLI was run as `sentra-agent` from the merged source, plus the old variable names.
+Clean-room run on a Linux lab host, with its own home and ports: `node src/cli.js deploy` of `ops-agent.ts`, a session from `creating` to `completed` (about 5 polls at 4 seconds; startup 16 s), and the result read from the `session.result` event. Earlier, on 2026-12-18: the `broker_unreachable` event with a loopback broker, the `not granted` failure, session cancel and purge, and the old `fabric-agent` names.
 
-Not checked: deploying `agent.ts` with a real model key, a template other than `node22-agent`, the console's Deploy dialog.
+A waiting agent made with `init ... interactive` was run for the approval test. Deploying with `--credential anthropic` was refused before a credentials file existed and accepted after one (with a fake key).
+
+## Not verified
+
+- Deploying `agent.ts` with a real model key, and the `init ... model` starter against a real model.
+- A template other than `node22-agent`; the console's Deploy dialog.
+- The `npm install` step on a machine without an npm cache: the clean-room run used an offline npm cache.
+- The exact JSON shape of the events list (only the `session.result` kind was checked).

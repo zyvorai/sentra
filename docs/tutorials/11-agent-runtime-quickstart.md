@@ -130,8 +130,16 @@ Two gotchas confirmed live, neither obvious from the API alone:
 
 ## Step 3: Deploy an agent
 
+Run these from the repository root. The paths were corrected by reading the
+directory layout (the old text changed into `sdk/agent-runtime` and then used
+paths that did not exist from there). The `cargo run` form and
+`/tmp/credentials.json` below were **not run** in this fix. The route that was
+run end to end is the [install guide](../agents/operator/install.md) and the
+[first agent guide](../agents/developer/first-agent.md), which start the
+runtime with `scripts/sentra-userland.sh` instead of `cargo run`.
+
 ```bash
-cd sdk/agent-runtime && npm install --no-audit --no-fund
+(cd sdk/agent-runtime && npm install --no-audit --no-fund)
 
 # credentials.json: only the env var *name* Agent Runtime should read the
 # secret from at request time -- the value itself never goes in this file.
@@ -150,11 +158,11 @@ EOF
 export ZYVOR_AGENT_API_TOKEN="a-real-token-here"   # required: agent-runtime refuses to start without one
 export ZYVOR_AGENT_CREDENTIALS_FILE=/tmp/credentials.json
 export ANTHROPIC_API_KEY="sk-..."
-cd agent-runtime && cargo run --release &
+(cd agent-runtime && cargo run --release) &
 
 SENTRA_AGENT_URL=http://127.0.0.1:9096 \
 SENTRA_AGENT_TOKEN="$ZYVOR_AGENT_API_TOKEN" \
-../sdk/agent-runtime/src/cli.js deploy ../examples/agent-runtime/agent.ts \
+node sdk/agent-runtime/src/cli.js deploy examples/agent-runtime/agent.ts \
   --name research-agent \
   --template node22-agent \
   --credential anthropic \
