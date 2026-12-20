@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import { listAgents, type AgentRecord } from '../api/agents'
+import { draftHistory, initialHistory, type Action } from '../lib/swarmDraft'
+import SwarmDraftReview from './SwarmDraftReview'
 import SwarmImport, { PinReview } from './SwarmImport'
 import VerificationEditor from './VerificationEditor'
 import DispatchEditor from './DispatchEditor'
 import { defaultPolicy } from '../lib/dispatchPreview'
-import { blank, dispatchPreset, verifiedPreset, workers, buildTeam, limits, network, permits, preset, recheck, roster, worstCase,
+import { dispatchPreset, verifiedPreset, workers, buildTeam, limits, network, permits, preset, recheck, roster, worstCase,
   type Budget, type Draft } from '../lib/swarmBuilder'
 
 function toggle(values: string[], name: string) {
@@ -16,7 +18,8 @@ const number = (n: number) => Number.isFinite(n) ? n : ''
 
 function Editor() {
   const [inventory, store] = useState<AgentRecord[]>([])
-  const [draft, set] = useState<Draft>(blank)
+  const [history, dispatch] = useReducer(draftHistory, initialHistory)
+  const { draft, baseline } = history.present
   const [generation, reset] = useState(0)
   const [filter, search] = useState('')
   const [busy, lock] = useState(false)
@@ -36,15 +39,20 @@ function Editor() {
   const canSize = Object.values(forecast).every(Number.isInteger) &&
     (!draft.verification || (draft.verification.reviewers.length > 0 && draft.verification.revisions >= 0 &&
       draft.verification.revisions <= 5 && bidders.length >= 2))
-  function edit(next: Draft) {
-    set(next)
+  function act(action: Action) {
+    if (action.type !== 'edit') {
+      search('')
+      reset(n => n + 1)
+    }
+    dispatch(action)
     warn('')
     tell('')
   }
+  function edit(next: Draft) {
+    act({ type: 'edit', draft: next })
+  }
   function replace(next: Draft) {
-    search('')
-    reset(n => n + 1)
-    edit(next)
+    act({ type: 'replace', draft: next })
   }
   async function read(download: boolean) {
     if (pending.current) return
@@ -80,7 +88,7 @@ function Editor() {
   return <fieldset className="min-w-0 space-y-4" disabled={busy}>
     <p>Build a Python SDK team from deployed agents. Exporting reads the inventory again.
       It creates no sessions and makes no permission changes.</p>
-    <SwarmImport inventory={inventory} apply={replace}/>
+    <SwarmImport key={generation} inventory={inventory} apply={replace}/>
     <PinReview inventory={inventory} draft={draft} change={edit}/>
     <div className="flex flex-wrap gap-2">
       <button className="zf-btn zf-btn-primary" onClick={() => read(false)}>Load or refresh deployments</button>
@@ -88,8 +96,10 @@ function Editor() {
       <button className="zf-btn zf-btn-ghost" onClick={() => replace(preset(true))}>Canary council</button>
       <button className="zf-btn zf-btn-ghost" onClick={() => replace(dispatchPreset())}>Transfer dispatch</button>
       <button className="zf-btn zf-btn-ghost" onClick={() => replace(verifiedPreset())}>Verified transfer</button>
-      <button className="zf-btn zf-btn-ghost" onClick={() => replace(blank)}>Reset team</button>
+      <button className="zf-btn zf-btn-ghost" onClick={() => act({ type: 'reset' })}>Reset team and clear history</button>
     </div>
+    <SwarmDraftReview baseline={baseline} draft={draft} canUndo={!!history.past.length}
+      canRedo={!!history.future.length} act={act}/>
     <p className="sn-table-sub">Presets replace the draft with the example pack names. Deploy compatible guests before use.</p>
     <div className="grid gap-4 lg:grid-cols-2">
       <section className="space-y-2">
