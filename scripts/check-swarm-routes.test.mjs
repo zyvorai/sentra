@@ -16,7 +16,7 @@ test('CI runner accepts browser exports and distinguishes regressions from input
   const team = join(folder, 'team.json')
   const suite = join(folder, 'route-tests.json')
   const script = fileURLToPath(new URL('./check-swarm-routes.mjs', import.meta.url))
-  const run = () => spawnSync(process.execPath, [script, team, suite], { encoding: 'utf8', timeout: 15000 })
+  const run = (...flags) => spawnSync(process.execPath, [script, team, suite, ...flags], { encoding: 'utf8', timeout: 15000 })
   const draft = preset(false)
   const agents = draft.members.map((name, i) => ({
     name, version: String(i).repeat(12), digest_sha256: String(i).repeat(64), manifest: {},
@@ -28,12 +28,28 @@ test('CI runner accepts browser exports and distinguishes regressions from input
   writeFileSync(team, recheck(draft, agents, agents))
   writeFileSync(suite, serializeScenarios([success]))
   assert.equal(run().status, 0)
+  assert.equal(run('--min-coverage=100').status, 0)
+  const covered = run('--coverage')
+  assert.equal(covered.status, 0)
+  assert.equal(JSON.parse(covered.stdout).coverage.all.percent, 100)
+  assert.doesNotMatch(covered.stdout, /private|swarm-lead/)
+  for (const flag of ['--min-coverage=101', '--min-coverage=1.5', '--min-coverage=-1', '--other']) {
+    assert.equal(run(flag).status, 2)
+  }
+  assert.equal(run('--min-coverage=10', '--min-coverage=20').status, 2)
   writeFileSync(suite, serializeScenarios([success, denial]))
   const failed = run()
   assert.equal(failed.status, 1)
   assert.deepEqual(JSON.parse(failed.stdout), { total: 2, passed: 1, failures: [2] })
   writeFileSync(team, recheck(restricted, agents, agents))
   assert.deepEqual(JSON.parse(run().stdout), { total: 2, passed: 1, failures: [1] })
+  writeFileSync(suite, serializeScenarios([denial]))
+  const gated = run('--coverage', '--min-coverage=51')
+  assert.equal(gated.status, 1)
+  assert.deepEqual(JSON.parse(gated.stdout).failures, [])
+  assert.equal(JSON.parse(gated.stdout).coverage.all.percent, 50)
+  assert.equal(JSON.parse(gated.stdout).below, true)
+  assert.equal(run('--min-coverage=50').status, 0)
   for (const raw of ['private-malformed', 'x'.repeat(131073), Buffer.from([255])]) {
     writeFileSync(suite, raw)
     const error = run()
