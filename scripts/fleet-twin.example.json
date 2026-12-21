@@ -1,0 +1,9 @@
+{
+  "maxAgeSec": 300,
+  "maxSkewSec": 90,
+  "sites": [
+    {"target":"primary","context":"east","hosts":["worker-0","worker-1"]},
+    {"target":"reserve","context":"west","hosts":["worker-0","worker-1","worker-2"]}
+  ],
+  "additionZones": ["zone-b"]
+}

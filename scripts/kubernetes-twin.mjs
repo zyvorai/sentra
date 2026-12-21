@@ -146,7 +146,7 @@ function decode(raw) {
   }
 }
 
-async function read(path, bound = limit) {
+export async function read(path, bound = limit) {
   const file = await open(path,'r')
   try {
     const stat = await file.stat()
