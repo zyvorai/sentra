@@ -1,0 +1,12 @@
+{
+  "kind": "agent",
+  "name": "release-radar",
+  "manifest": {
+    "template": "node22-agent",
+    "resources": { "vcpus": 1, "memory_mib": 512 },
+    "egress_mode": "deny",
+    "egress_allow_hosts": ["api.github.com"],
+    "credentials": [],
+    "confinement": "strict"
+  }
+}
