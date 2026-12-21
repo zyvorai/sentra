@@ -1,0 +1,100 @@
+{
+  "plan": {
+    "replicas": 3,
+    "unit": {
+      "cpu": 2,
+      "memoryMiB": 4096,
+      "gpu": 1
+    },
+    "rpoMin": 30,
+    "rtoMin": 15,
+    "windowMin": 25,
+    "maxAgeMin": 30,
+    "options": [
+      {
+        "target": "primary",
+        "hosts": [
+          {
+            "cpu": 8,
+            "memoryMiB": 32768,
+            "gpu": 3
+          },
+          {
+            "cpu": 8,
+            "memoryMiB": 32768,
+            "gpu": 1
+          }
+        ],
+        "snapshotAgeMin": 5,
+        "restoreMin": 8,
+        "verifyMin": 4,
+        "rollbackMin": 10,
+        "restoreTested": true,
+        "networkReady": true,
+        "accessReviewed": true,
+        "compatible": true,
+        "evidenceAgeMin": 2
+      },
+      {
+        "target": "reserve",
+        "hosts": [
+          {
+            "cpu": 8,
+            "memoryMiB": 32768,
+            "gpu": 2
+          },
+          {
+            "cpu": 8,
+            "memoryMiB": 32768,
+            "gpu": 2
+          },
+          {
+            "cpu": 8,
+            "memoryMiB": 32768,
+            "gpu": 2
+          }
+        ],
+        "snapshotAgeMin": 5,
+        "restoreMin": 8,
+        "verifyMin": 4,
+        "rollbackMin": 10,
+        "restoreTested": true,
+        "networkReady": true,
+        "accessReviewed": true,
+        "compatible": true,
+        "evidenceAgeMin": 2
+      }
+    ]
+  },
+  "minutes": 20,
+  "events": [
+    {
+      "kind": "network",
+      "target": "reserve",
+      "at": 3,
+      "until": 12
+    },
+    {
+      "kind": "demand",
+      "at": 8,
+      "replicas": 4
+    },
+    {
+      "kind": "host",
+      "target": "primary",
+      "index": 1,
+      "at": 10,
+      "until": 14
+    }
+  ],
+  "additions": [
+    {
+      "target": "primary",
+      "host": {
+        "cpu": 8,
+        "memoryMiB": 32768,
+        "gpu": 3
+      }
+    }
+  ]
+}
