@@ -1,0 +1,4 @@
+{
+  "primary": ["primary-worker-0", "primary-worker-1"],
+  "reserve": ["reserve-worker-0", "reserve-worker-1", "reserve-worker-2"]
+}
