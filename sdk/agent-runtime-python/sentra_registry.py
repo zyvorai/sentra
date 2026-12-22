@@ -8,6 +8,7 @@ import sys
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+import sentra_monitor
 from sentra_catalog import _load, _select, _validate
 from sentra_experiments import _id, _identity, _name, _require, _version
 from sentra_harness import _digest, _instruction, probe
@@ -35,6 +36,7 @@ class Registry:
             db.execute("CREATE TABLE IF NOT EXISTS catalogs(pin TEXT PRIMARY KEY, body TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS revisions(id INTEGER PRIMARY KEY, body TEXT NOT NULL)")
             self._head(db)
+            sentra_monitor.initialize(db)
 
     @contextmanager
     def _db(self):
@@ -154,7 +156,19 @@ class Registry:
             if expect is None:
                 return plan
             _require(plan["edits"] and expect == plan["review"], "empty or stale selection")
-            return probe(client, parent_id, task, plan["edits"], confirm=True, expected_identity=identity)
+            entries = self._catalog(db, plan["catalog"])["entries"]
+            receipt = probe(client, parent_id, task, plan["edits"], confirm=True, expected_identity=identity)
+            sentra_monitor.track(db, receipt, plan, entries, parent)
+            return receipt
+
+    def refresh(self, client, *, limit=32):
+        return sentra_monitor.refresh(self, client, limit)
+
+    def health(self, *, window=10, minimum=3, drop=25):
+        with self._db() as db:
+            head = self._head(db)
+            entries = _active(self._catalog(db, head["catalog"]), head["retired"])
+            return sentra_monitor.health(db, entries, head["revision"], window, minimum, drop)
 
 
 def main(argv=None):
@@ -163,6 +177,12 @@ def main(argv=None):
         parser.add_argument(field)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("history")
+    health = commands.add_parser("health", help="report paired trial outcomes for active lessons")
+    health.add_argument("--window", type=int, default=10)
+    health.add_argument("--minimum", type=int, default=3)
+    health.add_argument("--drop", type=int, default=25)
+    health.add_argument("--refresh", action="store_true")
+    health.add_argument("--limit", type=int, default=32)
     commands.add_parser("choose").add_argument("--minimum", type=int, default=1)
     for action in ("publish", "retire", "reinstate", "rollback"):
         cmd = commands.add_parser(action)
@@ -173,6 +193,23 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         registry = Registry(args.directory, agent=args.agent, version=args.version)
+        if args.action == "health":
+            updated = {}
+            if args.refresh:
+                from sentra_agent import Client
+                client = Client(os.getenv("SENTRA_AGENT_URL", "http://127.0.0.1:9096"),
+                                token=os.getenv("SENTRA_AGENT_TOKEN"))
+                updated = registry.refresh(client, limit=args.limit)
+            result = registry.health(window=args.window, minimum=args.minimum, drop=args.drop)
+            if args.refresh:
+                result["refresh"] = updated
+            print(json.dumps(result, indent=2))
+            if updated.get("unavailable"):
+                return 2
+            if result["alerts"]:
+                return 1
+            return 0 if result["skills"] and all(
+                s["state"] == "clear" for s in result["skills"].values()) else 3
         if args.action == "history":
             result = registry.history()
         elif args.action == "choose":
