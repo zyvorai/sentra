@@ -3,6 +3,8 @@
 Use Python 3.10+ to operate already deployed agents. The client uses only the
 standard library. Agent code still runs in the configured guest runtime.
 
+[Instruction experiments](HARNESS.md) compare sibling runs, retest combined guidance and save operator-reviewed lessons.
+
 [VS Code local workspace](../../integrations/vscode/README.md) opens selected guest files for editing, comparison and machine checkpoints.
 
 [Multi-host GPU placement](PLACEMENT.md) uses trusted Gryvia pool observations to plan and dispatch jobs to reviewed Merion hosts.
