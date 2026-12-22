@@ -17,6 +17,7 @@ import webbrowser
 from contextlib import contextmanager
 from pathlib import Path
 
+import sentra_oci
 import sentra_recovery
 from sentra_interactive import Computer, Preview, control
 from sentra_projects import Templates, sync
@@ -362,6 +363,20 @@ def main():
             cmd.add_argument("argv", nargs=argparse.REMAINDER)
         elif name == "desktop":
             cmd.add_argument("--port", type=int, default=6080)
+    for name, handler, fields in [
+            ("template-verify", sentra_oci.verify, ["digest"]),
+            ("template-export", sentra_oci.export_layout, ["digest", "directory"]),
+            ("template-import", sentra_oci.import_layout, ["directory", "pin"]),
+            ("template-push", sentra_oci.push, ["digest", "repo", "tag"]),
+            ("template-pull", sentra_oci.pull, ["repo", "pin"])]:
+        cmd = sub.add_parser(name)
+        cmd.add_argument("registry", help="private local catalog directory")
+        cmd.add_argument("ref", help="local name@version")
+        for field in fields:
+            cmd.add_argument(field, help={"pin": "trusted sha256: manifest digest",
+                                         "digest": "trusted bundle SHA-256 without prefix",
+                                         "repo": "registry.example.org/team/image"}.get(field))
+        cmd.set_defaults(oci=handler, fields=fields)
     args = parser.parse_args()
     action = args.action
     if action == "create":
@@ -379,7 +394,10 @@ def main():
         return
     if action.startswith("template-"):
         registry = Templates(args.registry)
-        if action == "template-list":
+        if hasattr(args, "oci"):
+            receipt = args.oci(registry, args.ref, *(getattr(args, key) for key in args.fields))
+            print(json.dumps(receipt))
+        elif action == "template-list":
             print(json.dumps(registry.versions()))
         elif action == "template-publish":
             print(registry.publish(Machine(args.directory), args.ref))
