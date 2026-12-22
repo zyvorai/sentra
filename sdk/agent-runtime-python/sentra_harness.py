@@ -65,6 +65,18 @@ def _evidence(client, sid, parent, sequence, sandboxes):
     return checks, passed, gaps
 
 
+def _contrast(checks, control, gaps, observed, passed, counts):
+    gain, loss = sum((passed-control).values()), sum((control-passed).values())
+    if not checks or observed != checks:
+        state = "incomparable"
+    elif loss or any(a > b for a, b in zip(counts, gaps)):
+        state = "regression"
+    else:
+        state = "improved" if gain else "unchanged"
+    return dict(state=state, passed=sum(passed.values()), checks=sum(observed.values()),
+                gaps=list(counts))
+
+
 def assess(client, receipt, task, edits):
     """Re-read all receipts. Only credit strictly better, comparable host measurements."""
     variants = _variants(task, edits)
@@ -85,15 +97,7 @@ def assess(client, receipt, task, edits):
     checks, control, gaps = evidence[0]
     contrasts = {}
     for key, (observed, passed, counts) in zip(list(variants)[1:], evidence[1:]):
-        gain, loss = sum((passed-control).values()), sum((control-passed).values())
-        if not checks or observed != checks:
-            state = "incomparable"
-        elif loss or any(a > b for a, b in zip(counts, gaps)):
-            state = "regression"
-        else:
-            state = "improved" if gain else "unchanged"
-        contrasts[key] = dict(state=state, passed=sum(passed.values()), checks=sum(observed.values()),
-                              gaps=list(counts))
+        contrasts[key] = _contrast(checks, control, gaps, observed, passed, counts)
     # Include check identities in the review digest without exposing URLs or raw report text.
     fingerprints = [sorted((source, name, n, passed[source, name])
                            for (source, name), n in observed.items())
