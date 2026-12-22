@@ -394,6 +394,59 @@ workers = [Machine("trials/worker-01"), Machine("trials/worker-02")]
 report = collect(workers, "./project", ["main.py", "tests.py"], preview=True)
 ```
 
+### Merge edits within a file using a verified baseline
+
+Before agents start, synchronize the selected inputs. Stop concurrent
+writers while capturing the starting tree. Include expected new paths
+that are still absent everywhere. Run from outside the host project.
+
+```sh
+sentra-machine baseline ./project main.py tests.py \
+  --worker trials/worker-01 --worker trials/worker-02 --output start.json
+```
+
+Capture compares every selected file against every worker. A mismatch
+blocks creation. Store the returned sha256 separately as BASE_SHA. The
+private snapshot includes complete file contents encoded in base64, so
+keep it outside the project and worker directories and protect it like
+the original source. Capture never replaces an existing file.
+
+After the agents finish, pause writers again and use the same project,
+workers and paths. The host can have changed since capture.
+
+```sh
+sentra-machine collect ./project main.py tests.py \
+  --worker trials/worker-01 --worker trials/worker-02 \
+  --base start.json "$BASE_SHA" --preview
+# Set REVIEW to the review field from the inspected preview.
+sentra-machine collect ./project main.py tests.py \
+  --worker trials/worker-01 --worker trials/worker-02 \
+  --base start.json "$BASE_SHA" --expect "$REVIEW" --output combined.patch
+```
+
+The collector skips workers matching the baseline. It starts with the
+current host bytes and folds distinct proposals in worker name order
+using Git's three-way text merge against the common original. The patch
+is relative to the current host. A clean textual merge can still change
+program behavior, so review and test it before applying.
+
+Overlapping changes, divergent additions and worker edits to a file
+deleted on the host can block export. No conflict markers are published.
+With multiple proposals, --take FILE WORKER selects one worker's entire
+proposal and discards all other worker edits for that file. It still
+has to merge with the host. Resolve remaining conflicts separately
+and review again. Guest deletion of a baseline file is unsupported.
+Omit --base to retain whole-file comparison against the current host.
+
+```python
+from sentra_review import baseline, collect
+
+receipt = baseline(workers, "./project", ["main.py"], "initial.json")
+# Run the agents, then collect against the saved starting bytes.
+report = collect(workers, "./project", ["main.py"],
+                 base=("initial.json", receipt["sha256"]), preview=True)
+```
+
 ### Publish and instantiate a local template
 
 ```sh

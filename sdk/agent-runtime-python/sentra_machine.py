@@ -21,7 +21,7 @@ import sentra_oci
 import sentra_recovery
 from sentra_interactive import Computer, Preview, control
 from sentra_projects import Templates, sync
-from sentra_review import collect, review
+from sentra_review import baseline, collect, review
 from sentra_bundle import check_disk, load_spec, pack, require, unpack
 
 
@@ -324,6 +324,12 @@ def main():
     preview.add_argument("port", type=int)
     preview.add_argument("--ttl", type=int, default=300)
     gather = sub.add_parser("collect", help="combine selected edits from running workers")
+    capture = sub.add_parser("baseline", help="verify and save the shared starting files")
+    capture.add_argument("workspace")
+    capture.add_argument("files", nargs="+")
+    capture.add_argument("--worker", action="append", required=True)
+    capture.add_argument("--output", required=True)
+    gather.add_argument("--base", nargs=2, metavar=("SNAPSHOT", "SHA256"))
     gather.add_argument("workspace")
     gather.add_argument("files", nargs="+")
     gather.add_argument("--worker", action="append", required=True, help="local machine directory")
@@ -435,11 +441,15 @@ def main():
         else:
             registry.instantiate(args.ref, args.directory, args.digest)
         return
-    if action == "collect":
+    if action in ("baseline", "collect"):
+        require(2 <= len(args.worker) <= 32, "select 2-32 workers")
+        machines = [Machine(path) for path in args.worker]
+        if action == "baseline":
+            print(json.dumps(baseline(machines, args.workspace, args.files, args.output)))
+            return 0
         choices = dict(args.take)
         require(len(choices) == len(args.take), "duplicate resolution")
-        require(2 <= len(args.worker) <= 32, "select 2-32 workers")
-        report = collect([Machine(path) for path in args.worker], args.workspace, args.files,
+        report = collect(machines, args.workspace, args.files, base=args.base,
                          take=choices, preview=args.preview, output=args.output, expect=args.expect)
         print(json.dumps(report))
         return 3 if report["conflicts"] else 0
