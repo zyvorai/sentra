@@ -10,9 +10,10 @@ requires-python = ">=3.10"
 license = {text = "LicenseRef-Zyvor-Production-2.0"}
 
 [tool.setuptools]
-py-modules = ["sentra_agent", "sentra_batch", "sentra_evals", "sentra_schedules", "sentra_feedback", "sentra_goals", "sentra_swarm", "sentra_council", "sentra_dispatch", "sentra_experiments", "sentra_harness", "sentra_proposals", "sentra_refinement", "sentra_transfer_trials", "sentra_tournament", "sentra_machine", "sentra_bundle", "sentra_recovery", "sentra_interactive", "sentra_projects", "sentra_review", "sentra_workspace", "sentra_oci", "sentra_pool", "sentra_capacity", "sentra_timeline", "sentra_gpu", "sentra_placement", "sentra_live"]
+py-modules = ["sentra_agent", "sentra_batch", "sentra_evals", "sentra_schedules", "sentra_feedback", "sentra_goals", "sentra_swarm", "sentra_council", "sentra_dispatch", "sentra_experiments", "sentra_harness", "sentra_catalog", "sentra_proposals", "sentra_refinement", "sentra_transfer_trials", "sentra_tournament", "sentra_machine", "sentra_bundle", "sentra_recovery", "sentra_interactive", "sentra_projects", "sentra_review", "sentra_workspace", "sentra_oci", "sentra_pool", "sentra_capacity", "sentra_timeline", "sentra_gpu", "sentra_placement", "sentra_live"]
 
 [project.scripts]
+sentra-choose = "sentra_catalog:main"
 sentra-propose = "sentra_proposals:main"
 sentra-swarm = "sentra_swarm:main"
 sentra-tournament = "sentra_tournament:main"

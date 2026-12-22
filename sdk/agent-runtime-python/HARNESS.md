@@ -350,3 +350,77 @@ if step["state"] == "validated":
 Use a lesson destination outside the journal. Test on held-out tasks
 before drawing conclusions about transfer. The optimizer never deploys
 guidance or changes runtime permissions.
+
+## Select reviewed guidance for a task
+
+Create an immutable local catalog from cross-task winners saved by
+`sentra_transfer_trials.retain`. Use a trusted source for each digest and
+inspect the instructions before adding them. Choose routing terms yourself.
+Use separate catalogs per owner, runtime and deployment.
+
+```python
+from sentra_catalog import build, select, trial
+from sentra_harness import assess
+
+scope = dict(agent="ops", version="aaaaaaaaaaaa")
+entries = {
+    "schema-check": dict(path="schema.json", pin=schema_pin,
+                         component="verification",
+                         keywords=["database", "migration"], exclude=["unrelated"]),
+    "restore-plan": dict(path="restore.json", pin=restore_pin,
+                         component="planning", keywords=["restore", "backup"]),
+}
+catalog = "ops-v1.json"
+pin = build(catalog, entries, **scope)
+task = "Check the database migration and backup plan"
+print(select(catalog, pin, task, **scope))
+```
+
+Build checks the pinned contents and deployment fields, embeds the lessons
+in a private new file and returns its digest. Keep that digest separately.
+A pin identifies contents and does not establish who authored them. The
+catalog includes the full instructions. Changes to source files do not
+update it. To retire or replace lessons, build a fresh catalog and switch
+to its new digest. Stop using older copies explicitly.
+
+### Local preview
+
+```sh
+sentra-choose ops-v1.json "$CATALOG_PIN" ops aaaaaaaaaaaa --minimum 2 < task.txt
+```
+
+This command runs offline. It reads a UTF-8 task up to 4096 bytes and
+returns selected names, matched terms, win counts, sample sizes, ties and
+the potential fork count. It omits raw guidance and task text. Matched
+terms can reveal task details. Exit 0 means at least one selection, 1
+means abstention and 2 means an error.
+
+- Use 1–128 unique lessons. Each entry has 1–24 distinct lowercase
+  keywords and up to 24 exclusions. Terms are whole words, with punctuation
+  and underscores acting as separators. Repeating a word adds no weight.
+  Any matching exclusion vetoes that entry. The default minimum is one
+  matching keyword. Oversized task and instruction pairs are skipped.
+- Rank within each component by distinct matches, then exact historical
+  win fraction, then number of evaluated tasks. A top tie leaves that
+  component empty. Other components remain eligible. This is lexical
+  matching. Historical wins on different tasks need not transfer.
+- The four supported labels are planning, verification, delegation and
+  tool_guidance. These are text alternatives for separate trials. The
+  catalog cannot install plugins or grant tool access.
+
+### Review and run a comparison
+
+```python
+plan = trial(client, parent_id, catalog, pin, task)
+print(plan["edits"], plan["forks"])  # Sensitive instructions
+# Only after reviewing the proposed text and authorizing the forks
+receipt = trial(client, parent_id, catalog, pin, task, expect=plan["review"])
+# Once all siblings have completed
+summary = assess(client, receipt, task, plan["edits"])
+```
+
+Use the review digest from trial, which includes the parent, sandbox and
+owner. The offline preview has no parent binding. Submission rechecks the
+selection and creates one control plus one sibling per selected component.
+The existing comparison and validation rules apply. Never retry uncertain
+submissions without inspecting runtime history.
