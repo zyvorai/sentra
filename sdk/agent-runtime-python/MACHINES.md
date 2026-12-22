@@ -133,3 +133,54 @@ Inspect unconfirmed IDs or uncertain approval responses before retrying.
 
 Run `python -m unittest discover` in this directory. The optional QEMU
 test exercises a synthetic disk and the monitor over standard I/O.
+
+## Recover into a separate local branch
+
+Use this when you want to try an earlier state without rewinding the parent.
+Stop the source first and wait for its monitor socket to disappear. The
+offline commands require qemu-img, Linux renameat2 and GNU cp. Provide
+enough space for an independent disk copy if filesystem reflinks are unavailable.
+
+```sh
+sentra-machine inspect lab --verify
+sentra-machine branch lab trial '~1' --keep 2 --dry-run
+sentra-machine branch lab trial '~1' --keep 2
+sentra-machine compare lab trial
+sentra-machine start trial --checkpoint before
+```
+
+Replace `before` with the checkpoint name returned by branch. For a
+disk-only checkpoint (`resumable=false`), use `sentra-machine start trial`
+to cold boot from the restored disk. For a RAM checkpoint, use
+`--checkpoint NAME` on the first start to resume the saved processes.
+Starting again with that option will rewind subsequent changes.
+
+Inspect lists snapshots oldest first. Verify runs a read-only qcow2
+consistency check. Branch accepts a name or generation, where ~0 selects
+the newest entry. The branch keeps only the selected checkpoint by default.
+With --keep 2 it also keeps the immediately preceding entry if available.
+Retention follows timestamp order, which may differ from causal ancestry
+after rewinds. Check the selected name before creating a branch. An index
+can change if another operator updates the source between calls.
+
+The command checks the source, stages a standalone copy, restores its
+active disk, removes omitted snapshots from that copy, verifies the
+result and publishes a new directory without replacing an existing path.
+The parent retains its full history. Omission does not securely erase
+sensitive data. Guest IDs, credentials and in-memory secrets are copied.
+Isolate the child and rotate identities before connecting external services.
+
+Compare checks active guest-visible disk bytes and virtual size. It also
+reports changed Sentrafile keys, checkpoint names unique to either side
+and the right-minus-left allocated byte count. Equal names do not establish
+equal RAM state. Shared filesystem extents can affect space accounting.
+Both machines must be offline. Errors from qemu-img abort the comparison.
+
+```python
+source = Machine("lab")
+print(source.inspect(verify=True))
+preview = source.branch("trial2", "before", keep=2, dry_run=True)
+print(preview)
+child = source.branch("trial2", preview["checkpoint"], keep=2)
+print(source.compare(Machine(child["destination"])))
+```

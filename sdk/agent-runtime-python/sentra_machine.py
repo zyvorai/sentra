@@ -16,6 +16,7 @@ import webbrowser
 from contextlib import contextmanager
 from pathlib import Path
 
+import sentra_recovery
 from sentra_bundle import check_disk, load_spec, pack, require, unpack
 
 
@@ -231,6 +232,16 @@ class Machine:
                 proxy.terminate()
                 self.qmp("expire_password", protocol="vnc", time="now")
 
+    def inspect(self, verify=False):
+        with self.offline():
+            return sentra_recovery.inventory(self.root, verify)
+
+    def branch(self, destination, checkpoint, *, keep=1, dry_run=False):
+        return sentra_recovery.branch(self, destination, checkpoint, keep, dry_run)
+
+    def compare(self, other):
+        return sentra_recovery.compare(self, other)
+
     def export(self, output):
         with self.offline():
             return pack(self.root, output)
@@ -249,6 +260,18 @@ def transfer(bundle, digest, host, destination):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
+    branch = sub.add_parser("branch", help="restore a stopped machine into a new directory")
+    branch.add_argument("directory")
+    branch.add_argument("destination")
+    branch.add_argument("checkpoint")
+    branch.add_argument("--keep", type=int, default=1)
+    branch.add_argument("--dry-run", action="store_true")
+    inspect = sub.add_parser("inspect", help="show offline disk and checkpoint inventory")
+    inspect.add_argument("directory")
+    inspect.add_argument("--verify", action="store_true")
+    compare = sub.add_parser("compare", help="compare two stopped machines")
+    compare.add_argument("directory")
+    compare.add_argument("other")
     create = sub.add_parser("create")
     create.add_argument("directory")
     create.add_argument("raw")
@@ -292,7 +315,14 @@ def main():
         transfer(args.bundle, args.digest, args.host, args.destination)
         return
     machine = Machine(args.directory)
-    if action == "start":
+    if action == "branch":
+        print(json.dumps(machine.branch(args.destination, args.checkpoint,
+                                        keep=args.keep, dry_run=args.dry_run)))
+    elif action == "inspect":
+        print(json.dumps(machine.inspect(args.verify)))
+    elif action == "compare":
+        print(json.dumps(machine.compare(Machine(args.other))))
+    elif action == "start":
         machine.start(args.checkpoint)
     elif action == "stop":
         machine.qmp("system_powerdown")
