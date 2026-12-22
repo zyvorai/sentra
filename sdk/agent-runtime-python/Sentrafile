@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "cpus": 2,
+  "memoryMiB": 2048,
+  "network": "restricted",
+  "ports": [3000, 8080],
+  "gpu": "off"
+}
