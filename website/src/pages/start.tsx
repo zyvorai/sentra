@@ -81,8 +81,6 @@ export default function Start(): ReactNode {
             ['4', 'front doors, one API'],
             ['92', 'console pages'],
           ]}
-          cueHref="#start"
-          cueLabel="Jump to getting started"
         />
         <Section id="start" eyebrow="Start here" title="From nothing to a running VM." lede="Four short pages, in this order.">
           <Cards docs={START} four />
