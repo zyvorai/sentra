@@ -276,5 +276,71 @@ Publish only stopped, sanitized machines. Each version is an independent
 .sentra bundle and can include guest memory, identity and secrets.
 Use a private directory and retain the returned digest independently.
 Publishing refuses to overwrite a version. Creating a machine verifies
-the supplied digest and the bundle. The registry is local and assumes
-a trusted filesystem. It does not provide OCI distribution or signatures.
+the supplied digest and the bundle. The local catalog assumes
+a trusted filesystem. See below for OCI transfer. Signatures are not included.
+
+## Distribute a template through an OCI registry
+
+The catalog stays on disk. ORAS handles remote authentication and transport.
+Install the ORAS CLI for push and pull, then configure registry credentials
+with `oras login`. The offline layout commands use only Python. Tested with
+ORAS 1.2.0 and a local Distribution registry.
+
+Use only a trusted, private registry and sanitized source images. A template
+can include live credentials, saved RAM and recoverable disk data. Digest
+verification detects content changes but cannot authenticate a publisher.
+Obtain the expected pins through an independent trusted channel. Check
+registry retention policies before relying on a digest for recovery.
+
+### Publish and verify
+
+```sh
+bundle=$(sentra-machine template-publish ./catalog python@3.13 lab)
+sentra-machine template-verify ./catalog python@3.13 "$bundle"
+repo=registry.example.org/engineering/python
+sentra-machine template-push ./catalog python@3.13 "$bundle" "$repo" v3.13
+```
+
+Verify streams the bundle, checks its header and standalone disk format,
+and computes the deterministic OCI manifest digest. Push stages a private
+layout in temporary storage, uploads it, then reads back the manifest by
+digest. Allow room for one extra bundle. An existing remote tag may move.
+A readback failure leaves publication uncertain. Inspect the registry before
+retrying. A receipt contains the following fields.
+
+| Field | Meaning |
+| --- | --- |
+| manifest | SHA-256 with the sha256 prefix, required by import and pull |
+| bundle | Bare SHA-256 of the .sentra file used by template-create |
+| bytes | Exact size of the bundle including its header |
+| reference | Immutable repository reference returned by push |
+
+### Pull and create
+
+Set `manifest` to the verified manifest field and `bundle` to the corresponding
+bare digest. Pull requires an explicit repository and a digest. A tag alone
+cannot select what is installed.
+
+```sh
+sentra-machine template-pull ./cache python@3.13 "$repo" "$manifest"
+sentra-machine template-create ./cache python@3.13 lab-copy "$bundle"
+```
+
+The importer accepts a single Sentra v1 layer in an OCI image manifest.
+It reads the manifest before opening the layer and streams at most the
+declared bundle plus one byte. Images are limited to 128 GiB of qcow2
+file data. Only a verified version is published into the local catalog.
+An existing local version is never replaced. Use a new version for changes.
+
+### Offline handoff
+
+```sh
+sentra-machine template-export ./catalog python@3.13 "$bundle" ./portable
+sentra-machine template-import ./cache python@offline ./portable "$manifest"
+```
+
+Copy the layout directory as a unit. The layout tag is template. Import
+addresses the manifest and layer directly by digest and ignores tag names.
+The same template yields the same manifest regardless of catalog name.
+Match QEMU hardware settings and launch options such as --tablet when
+restoring a RAM checkpoint on another host.

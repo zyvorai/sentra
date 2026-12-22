@@ -41,7 +41,10 @@ def load_spec(path):
 
 def check_disk(path):
     with open(path, "rb") as src:
-        header = src.read(104)
+        check_disk_header(src.read(104))
+
+
+def check_disk_header(header):
     require(len(header) == 104 and header[:4] == b'QFI\xfb', "expected qcow2")
     version, offset, length = struct.unpack_from(">IQI", header, 4)
     require(version in (2, 3) and offset == length == 0, "expected standalone disk")

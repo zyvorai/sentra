@@ -10,7 +10,8 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from sentra_bundle import unpack, validate
-from sentra_machine import Machine, transfer
+from sentra_machine import Machine, Templates, transfer
+from sentra_oci import export_layout, import_layout
 
 
 class Machines(unittest.TestCase):
@@ -110,6 +111,22 @@ class Machines(unittest.TestCase):
         with self.output.open("rb") as stream:
             unpack(stream, self.root / "restored", digest)
         self.run_vm(Machine(self.root / "restored"), "test")
+
+    @unittest.skipUnless(shutil.which("qemu-img") and shutil.which("qemu-system-x86_64"),
+                         "requires QEMU")
+    def test_resume_from_oci_template(self):
+        raw = self.root / "raw"
+        raw.write_bytes(bytes(1 << 20))
+        vm = Machine.create(self.root / "vm", raw, self.home / "Sentrafile")
+        self.run_vm(vm)
+        source = Templates(self.root / "source")
+        dest = Templates(self.root / "dest")
+        pin = source.publish(vm, "checkpoint@1")
+        receipt = export_layout(source, "checkpoint@1", pin, self.root / "oci")
+        imported = import_layout(dest, "clone@2", self.root / "oci", receipt["manifest"])
+        self.assertEqual(imported["bundle"], pin)
+        dest.instantiate("clone@2", self.root / "clone", pin)
+        self.run_vm(Machine(self.root / "clone"), "test")
 
     def run_vm(self, machine, checkpoint=None):
         # Standard I/O keeps the integration test independent of host socket permissions.
