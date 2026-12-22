@@ -136,7 +136,7 @@ def _build(bundle, digest, signer):
                 warnings=dict(warnings), rows=rows)
 
 
-def timeline(client, session_id, signer):
+def _verified_bundle(client, session_id, signer):
     """Ask the trusted runtime to verify its export and enforce the operator's signer pin."""
     sid = str(UUID(str(session_id)))
     _require(isinstance(signer, str) and re.fullmatch("[0-9a-f]{64}", signer),
@@ -150,7 +150,13 @@ def timeline(client, session_id, signer):
     bundle = signed["bundle"]
     _require(bundle["format"] == "merion-recording/1" and bundle["session"]["id"] == sid,
              "unexpected recording format or session")
-    return _build(bundle, signed["digest"], signer)
+    return bundle, signed["digest"]
+
+
+def timeline(client, session_id, signer):
+    """Build a masked timeline from a verified recording."""
+    bundle, digest = _verified_bundle(client, session_id, signer)
+    return _build(bundle, digest, signer)
 
 
 def compare(current, baseline):
