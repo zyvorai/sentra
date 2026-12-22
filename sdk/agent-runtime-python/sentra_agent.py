@@ -18,6 +18,7 @@ from sentra_schedules import preview_cron, schedule_body, review_schedules
 class RuntimeAPIError(Exception):
     def __init__(self, status: int, detail: str):
         self.status = status
+        self.detail = detail
         super().__init__(f"Sentra HTTP {status}: {detail}")
 
 
@@ -116,6 +117,11 @@ class Client:
         with self._response(method, path, payload) as response:
             raw = response.read()
             return json.loads(raw) if raw else None
+
+    def submit_gpu_queue(self, requests, **options):
+        """Preview or resume a digest-pinned GPU queue."""
+        from sentra_gpu import queue
+        return queue(self, requests, **options)
 
     def warm_pool(self, agent):
         """Return deployment and standby counts without sandbox identifiers."""
