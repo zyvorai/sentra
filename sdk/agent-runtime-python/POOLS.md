@@ -35,6 +35,54 @@ environment. The command is read-only and launches no benchmark agents.
   replenishment and a fixed delay. It cannot see rejected requests,
   expired history or sessions hidden by permissions. It does not resize a pool.
 
+## Plan a shared standby budget
+
+Compare up to four refill times across 1–16 enabled warm pools. The command
+reads each pool before and after one sessions inventory. It never reconciles,
+resizes or launches anything.
+
+```sh
+sentra-pool plan reader writer --budget 12 --coverage 95 \
+  --refill-seconds 10 30 60 --limit 1000 --min-samples 20
+```
+
+```python
+plan = client.plan_warm_pools(["reader", "writer"], budget=12,
+                              coverage=95, refill_seconds=[10, 30, 60])
+```
+
+The budget counts standby VMs, regardless of memory or CPU differences.
+Each scenario is a separate allocation. For example, two simultaneous
+reader starts and one writer start need three slots for 100% coverage.
+If both readers prefer warm and the writer requires warm, a budget of one
+goes to the writer. With a budget of two, one reader falls back to cold.
+
+- Each pool starts full. A warm start consumes a slot until exactly one
+  refill interval later. At equal timestamps mandatory requests go first.
+  Missed mandatory starts count as blocked. Other misses count as cold.
+  Neither consumes a slot. There is no waiting, retry or shared refill queue.
+- Coverage is a whole percentage of each agent's eligible starts rounded
+  up to a whole start. All require-warm starts must also be served.
+  The planner simulates sizes 0 through 64 and minimizes total blocked
+  starts, then total starts short of per-agent goals, then total slots.
+  Alphabetically earlier agents receive extra slots on exact ties.
+  In a shortfall the best effort allocation can leave an agent with zero.
+- Compare current and proposed for each agent. Both are simulated from
+  target sizes, independent of live readiness. A null minimum_slots means
+  even the runtime limit cannot meet that agent's goal. In that case
+  minimum_budget and extra_needed are null. Otherwise extra_needed counts
+  additional slots needed to pass. Unused slots need not be provisioned.
+- History uses the latest eligible starts per current version, excluding
+  cold-only, shadow and fork sessions. Timestamp ties at the cutoff stay
+  together, subject to a hard 10,000 samples per agent. A version or target
+  change invalidates the read. Insufficient history for any agent withholds
+  all proposals. Rejected, expired or hidden demand cannot be inferred.
+  Session inputs and identifiers are omitted from output.
+- Exit 0 means every scenario has a feasible allocation. Different
+  scenarios can require different allocations. Exit 1 means insufficient
+  data or a shortfall. Exit 2 indicates an error. Treat results as a
+  planning aid and validate host resource limits separately.
+
 ## Wait for readiness
 
 ```sh

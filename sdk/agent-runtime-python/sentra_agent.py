@@ -132,6 +132,10 @@ class Client:
         from sentra_pool import report
         return report(self, agent, **options)
 
+    def plan_warm_pools(self, agents, **options):
+        from sentra_capacity import plan
+        return plan(self, agents, **options)
+
     def wait_warm_pool(self, agent, **options):
         from sentra_pool import wait_ready
         return wait_ready(self, agent, **options)
