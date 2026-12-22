@@ -49,8 +49,6 @@ export default function PhoneVendorPage(): ReactNode {
             ['P-256', 'phone key signs each approval'],
             ['0', 'outbound connections from a cell, per run'],
           ]}
-          cueHref="#shape"
-          cueLabel="Scroll to the architecture"
         />
         <main>
           <Section

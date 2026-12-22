@@ -71,8 +71,6 @@ export default function MerionPage(): ReactNode {
             ['1', 'signed policy you can diff'],
             ['3', 'open layers, one stack'],
           ]}
-          cueHref="#how"
-          cueLabel="Scroll to how it works"
         />
         <main>
           <Section

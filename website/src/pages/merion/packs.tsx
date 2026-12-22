@@ -51,8 +51,6 @@ export default function PackGalleryPage(): ReactNode {
             ['0', 'outbound connections from a cell, per run'],
             ['JSON', 'a pack is one small file'],
           ]}
-          cueHref="#gallery"
-          cueLabel="Scroll to the use cases"
         />
         <main>
           <Section id="gallery" eyebrow="Gallery" title="Find the one that reads your file." wide>

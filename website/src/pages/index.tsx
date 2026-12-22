@@ -3,6 +3,7 @@
 
 import type {ReactNode} from 'react';
 import Link from '@docusaurus/Link';
+import useBaseUrl from '@docusaurus/useBaseUrl';
 import Layout from '@theme/Layout';
 import Heading from '@theme/Heading';
 import {PageMetadata} from '@docusaurus/theme-common';
@@ -86,6 +87,37 @@ sentractl create web-01 --image fedora-41 --cpus 2 --memory 4096 --tenant acme`,
   },
 ];
 
+/** Console screenshot in both themes; CSS shows the one that matches. */
+function Shot({name, alt, hero}: {name: string; alt: string; hero?: boolean}): ReactNode {
+  // join by hand: useBaseUrl('/sentra/…') would take the asset folder for the site's baseUrl
+  const dir = `${useBaseUrl('/')}sentra/${name}`;
+  const light = `${dir}-light.png`;
+  const dark = `${dir}-dark.png`;
+  return (
+    <span className={hero ? `${styles.shot} ${styles.heroShot}` : styles.shot}>
+      {[light, dark].map((src, i) => (
+        <img
+          key={src}
+          className={i ? styles.onlyDark : styles.onlyLight}
+          src={src}
+          alt={alt}
+          width={1440}
+          height={900}
+          loading={hero ? undefined : 'lazy'}
+        />
+      ))}
+    </span>
+  );
+}
+
+/** Two-up product tiles: [title, line, link, link label, screenshot]. */
+const TILES: [string, string, string, string, string][] = [
+  ['Launch', 'Give an agent a repository and a task.', '/docs/getting-started/Quick-Start', 'Get started', 'launch'],
+  ['Runs', 'Every run, and each step on a timeline.', '/start', 'Read the docs', 'runs'],
+  ['Evals', 'Check the work before you trust it.', '/start', 'Read the docs', 'evals'],
+  ['Usage', 'Know what your agents spend.', '/start', 'Read the docs', 'usage'],
+];
+
 export default function Home(): ReactNode {
   useHashScroll();
   return (
@@ -109,15 +141,27 @@ export default function Home(): ReactNode {
               </Link>
             </>
           }
+          media={<Shot name="approvals" alt="Sentra console: an agent waiting for approval, with Deny and Approve buttons" hero />}
           stats={[
             ['1', 'microVM per session'],
             ['3', 'coding runtimes'],
             ['0', 'secrets in the sandbox'],
           ]}
-          cueHref="#doors"
-          cueLabel="Scroll to the front doors"
         />
         <main>
+          <ul className={styles.grid}>
+            {TILES.map(([title, line, to, cta, shot]) => (
+              <li key={title} className={styles.product}>
+                <Heading as="h2">{title}</Heading>
+                <p>{line}</p>
+                <Link className="button button--primary" to={to} aria-label={`${cta}: ${title}`}>
+                  {cta}
+                </Link>
+                <Shot name={shot} alt={`Sentra console: the ${title} page`} />
+              </li>
+            ))}
+          </ul>
+
           <Section
             id="doors"
             eyebrow="Underneath"
