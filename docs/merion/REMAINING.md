@@ -102,8 +102,8 @@ sources, was decided and built; see the table above.)
 - The **seccomp filter** and `inner_container: strict` are **x86_64 only**: on any other CPU the launcher refuses to run the worker.
 - A **secret read from a file or Vault** is cached for its TTL (60 s and 300 s by default, at most an hour), which is also how long a rotated or revoked
   secret keeps working. A failed read refuses the request; nothing stale is served.
-- **GPU cells** need a QEMU cell and cannot be combined with `confidential`, a warm pool or idle hibernation. There is no queue: too few free GPUs is a 503
-  the caller retries.
+- **GPU cells** need a QEMU cell and cannot be combined with `confidential`, a warm pool or idle hibernation. The server returns 503 when devices are busy.
+  The Python SDK can queue pinned requests locally with `sentra-gpu`.
 - A **file named `google-refresh-token.env`** is written where the consent script runs; it is git-ignored now, after a near miss (below).
 
 - **Long-running cells** (pause, resume, idle sleep) already exist: `POST /v1/sessions/{id}/hibernate` snapshots and pauses, `POST /v1/sessions/{id}/resume` wakes, and

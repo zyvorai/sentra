@@ -3,6 +3,8 @@
 Use Python 3.10+ to operate already deployed agents. The client uses only the
 standard library. Agent code still runs in the configured guest runtime.
 
+[GPU queue](GPU_QUEUE.md) supports resumable, capacity-aware admission for GPU deployments.
+
 [Execution timelines](TIMELINES.md) combines signed session events, journal actions and approval decisions in JSON or a standalone HTML report.
 
 [Warm pool operations](POOLS.md) covers readiness checks, startup latency and verified batch admission.
