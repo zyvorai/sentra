@@ -1,6 +1,6 @@
 # Compare and reuse instruction changes
 
-Use this experimental Python module to test operator-proposed steering
+Use this experimental Python module to test operator-reviewed steering
 instructions on copies of one idle session. A control gets the task alone.
 Each alternative gets the same task with one appended instruction. The
 module can combine promising instructions and test the combination again.
@@ -13,6 +13,77 @@ Keep the parent idle across both rounds. Fork points can have different
 sequence numbers. Forks inherit permissions, secrets and counters.
 Use isolated read-only fixtures. Calls may incur costs and actions against
 shared external systems may have lasting effects.
+
+## Generate proposals from prior runs
+
+Start with a running, idle parent and 2–32 distinct completed non-shadow
+sessions for the same agent, version and owner. Choose representative
+history. The generator counts each signal once per session. Repeated
+failures in a single run cannot establish recurrence.
+
+```sh
+sentra-propose "$PARENT" "$RUN_A" "$RUN_B" "$RUN_C" --minimum 2 --limit 2 < task.txt
+```
+
+Set SENTRA_AGENT_URL to the trusted runtime root and SENTRA_AGENT_TOKEN
+to the operator credential. The CLI reads a UTF-8 task up to 4096 bytes
+from standard input. It only previews. Exit 0 means proposals are available,
+1 means insufficient evidence and 2 means an error. The default limit is
+three alternatives plus a control. Inputs to every trial must still fit
+the combined task and instruction size limit.
+
+| Observed signal | Proposed guidance |
+| --- | --- |
+| Failed command or rejected service request | Check prerequisites and results before further tool use |
+| Unstaged files or remaining work | Plan file scope and identify outstanding decisions |
+| Approval mismatch or failed verification | Check authorization and verify the result |
+
+Signals require at least two supporting sessions by default. More frequent
+signals have priority, with alphabetical signal names breaking ties.
+Selected signals in the same category share an instruction. Unknown
+sources are ignored. Outstanding work includes possible approval waits.
+These are hypotheses for review, not diagnoses. Sessions from related
+tasks may have correlated failures.
+
+```python
+from sentra_proposals import propose, probe_proposals
+from sentra_harness import assess, compose
+
+draft = propose(client, parent_id, history_ids, task, minimum=2)
+print(draft["signals"], draft["edits"], draft["forks"])
+# Inspect the guidance and cost. Save the trusted review digest separately.
+pin = draft["review"]
+# Only after approving this exact draft and authorizing real forks
+receipt = probe_proposals(client, parent_id, history_ids, task, draft, expect=pin)
+# Confirm all submissions and wait for completion before assessing.
+summary = assess(client, receipt, task, draft["edits"])
+```
+
+Submission rereads the source sessions and binds the task, parent sandbox,
+identity, history IDs, per-session signal sets, policy and proposed text.
+Repeated instances of the same signal within one session and arbitrary
+report text are outside the digest. Repeating a confirmed call can create
+duplicate forks. Follow the comparison and separate validation steps below
+before saving any lesson. A proposal alone never becomes active guidance.
+
+### Optional custom generator
+
+Pass a trusted callable as generate to propose. It is called once when
+signals qualify and receives only a sample count and grouped support
+counts. For example, a callable using a model can accept the following
+input and return a dictionary of instructions keyed by exactly the same
+component names.
+
+```json
+{"samples":3,"signals":{"tool_guidance":{"command":3,"service":2}}}
+```
+
+The default uses local templates. A custom function runs in your Python
+process with its privileges and may make external calls at your expense.
+Validate its data handling and inspect its proposed text before use.
+The SDK checks labels and sizes. It cannot establish whether instructions
+are appropriate. Trial submission reuses the reviewed text without calling
+the generator again.
 
 ## Preview and run
 
