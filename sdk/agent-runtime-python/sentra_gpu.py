@@ -172,7 +172,8 @@ def _attempt(client, row, job):
         pass
 
 
-def queue(client, requests, *, cap, journal=None, confirm=False, polls=1, interval=2, stop=None):
+def queue(client, requests, *, cap, journal=None, confirm=False, polls=1, interval=2, stop=None,
+          _before_submit=None):
     """Preview by default. Confirmation requires an exclusive durable journal."""
     rows = _prepare_gpu(requests, cap)
     _check(type(polls) is int and 1 <= polls <= 600 and type(interval) in (int, float)
@@ -214,6 +215,10 @@ def queue(client, requests, *, cap, journal=None, confirm=False, polls=1, interv
                     continue
                 if stop is not None and stop.is_set():
                     return dict(result, state="stopped")
+                if _before_submit is not None:
+                    reason = _before_submit(index, size)
+                    if reason:
+                        return dict(result, state="blocked", reason=reason)
                 job.pop("http_status", None)
                 job.update(state="uncertain", attempts=job["attempts"]+1)
                 _save(path, state)
