@@ -10,9 +10,10 @@ requires-python = ">=3.10"
 license = {text = "LicenseRef-Zyvor-Production-2.0"}
 
 [tool.setuptools]
-py-modules = ["sentra_agent", "sentra_batch", "sentra_evals", "sentra_schedules", "sentra_feedback", "sentra_goals", "sentra_swarm", "sentra_council", "sentra_dispatch", "sentra_experiments", "sentra_tournament", "sentra_machine", "sentra_bundle", "sentra_recovery", "sentra_interactive", "sentra_projects", "sentra_workspace", "sentra_oci"]
+py-modules = ["sentra_agent", "sentra_batch", "sentra_evals", "sentra_schedules", "sentra_feedback", "sentra_goals", "sentra_swarm", "sentra_council", "sentra_dispatch", "sentra_experiments", "sentra_tournament", "sentra_machine", "sentra_bundle", "sentra_recovery", "sentra_interactive", "sentra_projects", "sentra_workspace", "sentra_oci", "sentra_pool"]
 
 [project.scripts]
 sentra-swarm = "sentra_swarm:main"
 sentra-tournament = "sentra_tournament:main"
 sentra-machine = "sentra_machine:main"
+sentra-pool = "sentra_pool:main"

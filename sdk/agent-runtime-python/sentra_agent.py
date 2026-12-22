@@ -117,6 +117,23 @@ class Client:
             raw = response.read()
             return json.loads(raw) if raw else None
 
+    def warm_pool(self, agent):
+        """Return deployment and standby counts without sandbox identifiers."""
+        from sentra_pool import _view
+        return _view(self, agent)
+
+    def pool_report(self, agent, **options):
+        from sentra_pool import report
+        return report(self, agent, **options)
+
+    def wait_warm_pool(self, agent, **options):
+        from sentra_pool import wait_ready
+        return wait_ready(self, agent, **options)
+
+    def submit_warm_batch(self, requests, **options):
+        from sentra_pool import admit
+        return admit(self, requests, **options)
+
     def list_agents(self):
         return self._request("GET", "agents")["items"]
 
