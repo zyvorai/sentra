@@ -275,6 +275,9 @@ class Machine:
     def branch(self, destination, checkpoint, *, keep=1, dry_run=False):
         return sentra_recovery.branch(self, destination, checkpoint, keep, dry_run)
 
+    def fanout(self, destination, checkpoint, count, **options):
+        return sentra_recovery.fanout(self, destination, checkpoint, count, **options)
+
     def compare(self, other):
         return sentra_recovery.compare(self, other)
 
@@ -302,6 +305,14 @@ def main():
     branch.add_argument("checkpoint")
     branch.add_argument("--keep", type=int, default=1)
     branch.add_argument("--dry-run", action="store_true")
+    fleet = sub.add_parser("fanout", help="plan or publish independent checkpoint copies")
+    fleet.add_argument("directory")
+    fleet.add_argument("destination")
+    fleet.add_argument("checkpoint")
+    fleet.add_argument("--count", type=int, required=True)
+    fleet.add_argument("--keep", type=int, default=1)
+    fleet.add_argument("--expect", help="publish only with this plan SHA-256")
+    fleet.add_argument("--max-virtual-bytes", type=int)
     inspect = sub.add_parser("inspect", help="show offline disk and checkpoint inventory")
     inspect.add_argument("directory")
     inspect.add_argument("--verify", action="store_true")
@@ -420,6 +431,11 @@ def main():
     if action == "branch":
         print(json.dumps(machine.branch(args.destination, args.checkpoint,
                                         keep=args.keep, dry_run=args.dry_run)))
+    elif action == "fanout":
+        result = machine.fanout(args.destination, args.checkpoint, args.count, keep=args.keep,
+                                expect=args.expect, max_virtual_bytes=args.max_virtual_bytes)
+        print(json.dumps(result))
+        return 0 if result["within_budget"] else 1
     elif action == "inspect":
         print(json.dumps(machine.inspect(args.verify)))
     elif action == "compare":
