@@ -228,6 +228,13 @@ def main(argv=None):
     check.add_argument("--limit", type=int, default=100)
     check.add_argument("--budget-ms", type=int)
     check.add_argument("--min-samples", type=int, default=20)
+    fleet = commands.add_parser("plan", help="simulate a shared standby budget across agents")
+    fleet.add_argument("agents", nargs="+")
+    fleet.add_argument("--budget", type=int, required=True)
+    fleet.add_argument("--coverage", type=int, default=95)
+    fleet.add_argument("--refill-seconds", type=int, nargs="+", default=[30])
+    fleet.add_argument("--limit", type=int, default=1000)
+    fleet.add_argument("--min-samples", type=int, default=20)
     wait = commands.add_parser("wait")
     wait.add_argument("agent")
     wait.add_argument("--minimum", type=int, default=1)
@@ -248,6 +255,9 @@ def main(argv=None):
         if command == "report":
             result = report(client, **args)
             ok = not result["ready_shortfall"] and result["warm_p95_gate"] in ("pass", "not-requested")
+        elif command == "plan":
+            result = client.plan_warm_pools(**args)
+            ok = result["state"] == "pass"
         elif command == "wait":
             result = wait_ready(client, **args)
             ok = result["state"] == "ready"
