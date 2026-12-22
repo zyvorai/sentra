@@ -239,6 +239,43 @@ the selected guidance, source digest, deployment, review digest and task
 and win counts. Pass this file and pin to recall or use them as a candidate
 in a later benchmark. No deployment is modified.
 
+### Optional cost and latency checks
+
+Use the same limits when scoring and retaining a cross-task winner.
+These checks happen after execution. They cannot limit incurred charges.
+Omitting limits preserves the original report-only evaluation.
+
+```python
+limits = dict(max_cost_usd=0.25, cost_factor=1.10,
+              max_latency_ms=30000, latency_factor=1.25)
+result = score(client, run, tasks, lessons, minimum=2, limits=limits)
+print(result["scores"]["planning"]["resources"])
+# Only after approving the selected result
+if result["winner"]:
+    pin = retain(client, run, tasks, lessons, "bounded.json",
+                 expect=result["review"], minimum=2, limits=limits)
+```
+
+Supply any nonempty subset. Each candidate must satisfy every limit on
+every task in addition to the existing quality requirements. Absolute
+caps apply to the candidate. Factors compare it to that task's control.
+For a zero control value, only a zero candidate passes a factor check.
+Equality passes. The report lists peak paired values and violation counts.
+Missing required measurements disqualify a candidate.
+
+- Cost comes from the numeric cost field in session.result. This is a
+  reported value, not a billing record. Only use cost checks for workers
+  that report comparable USD costs. Missing cost is never treated as zero.
+- Latency runs from the host's session.steer.requested event to the result,
+  rounded up to whole milliseconds. It excludes initial sandbox provisioning
+  and includes time spent waiting after steering. It is not CPU time.
+- The SDK reads completed sibling event streams, which may contain sensitive
+  prompts and results. Raw text is omitted from scores. Use a finite timeout.
+  Truncated or noncontiguous histories, mismatched instructions, repeated
+  steering or result events and histories over 10,000 events abort scoring.
+  The review digest covers limits and measurements for all trials.
+  Retention rechecks those measurements before writing a lesson.
+
 ## Refine guidance over multiple rounds
 
 Use a dedicated private directory to keep one experiment's review digests

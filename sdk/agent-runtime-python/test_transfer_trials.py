@@ -3,7 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from sentra_harness import _digest, recall
 from sentra_transfer_trials import benchmark, retain, score
@@ -137,3 +137,73 @@ class TransferTrials(unittest.TestCase):
         self.lessons["planning"][0].write_text("{}")
         with self.assertRaisesRegex(ValueError, "lesson"):
             score(self.client, run, self.tasks, self.lessons)
+
+    def measured(self):
+        run = self.submit()
+        self.events = {}
+        for call in self.client.steer.call_args_list:
+            sid, message = call.args
+            self.sessions[sid]["last_event_seq"] = 2
+            self.events[sid] = [
+                dict(session_id=sid, seq=1, kind="session.steer.requested",
+                     timestamp="2026-01-01T00:00:00Z", data=message),
+                dict(session_id=sid, seq=2, kind="session.result",
+                     timestamp="2026-01-01T00:00:01Z", data=dict(cost=0.1, text="private"))]
+        self.client.events.side_effect = self.events.__getitem__
+        return self.client, run, self.tasks, self.lessons
+
+    def test_paired_resource_gates(self):
+        args = self.measured()
+        self.events[uid(5)][1]["data"]["cost"] = 0.11
+        self.events[uid(5)][1]["timestamp"] = "2026-01-01T00:00:01.000001Z"
+        limits = dict(cost_factor=1.1, max_cost_usd=0.11, latency_factor=1.001, max_latency_ms=1001)
+        result = score(*args, limits=limits)
+        self.assertEqual(result["winner"], "planning")
+        self.assertNotIn("private", str(result))
+        self.assertEqual(result["scores"]["planning"]["resources"]["peak"],
+                         dict(cost_usd=0.11, latency_ms=1001))
+        strict = score(*args, limits=dict(cost_factor=1, max_latency_ms=1000))
+        self.assertEqual(strict["state"], "abstained")
+        self.assertEqual(strict["scores"]["planning"]["resources"]["violations"],
+                         dict(cost_factor=1, max_latency_ms=1))
+
+    def test_missing_cost_and_zero_control(self):
+        args = self.measured()
+        self.events[uid(4)][1]["data"]["cost"] = 0
+        self.events[uid(8)][1]["data"].pop("cost")
+        result = score(*args, limits=dict(cost_factor=2))
+        self.assertEqual(result["scores"]["planning"]["resources"]["violations"],
+                         dict(cost_factor=1, missing_cost_usd=1))
+        self.assertEqual(score(*args, limits=dict(latency_factor=1))["winner"], "planning")
+
+    def test_resource_pins_include_losing_measurements(self):
+        args = self.measured()
+        limits = dict(max_cost_usd=1)
+        pin = score(*args, limits=limits)["review"]
+        path = self.root / "selected"
+        with self.assertRaises(ValueError):
+            retain(*args, path, expect=pin)
+        self.events[uid(6)][1]["data"]["cost"] = 0.12
+        with self.assertRaises(ValueError):
+            retain(*args, path, expect=pin, limits=limits)
+        self.assertFalse(path.exists())
+        retain(*args, path, limits=limits, expect=score(*args, limits=limits)["review"])
+        self.assertTrue(path.exists())
+
+    def test_resource_history_integrity(self):
+        args = self.measured()
+        for change in (dict(seq=4), dict(session_id=uid(99)), dict(data={"instruction": "wrong"})):
+            with patch.dict(self.events[uid(5)][0], change), self.assertRaises(ValueError):
+                score(*args, limits=dict(cost_factor=1))
+        self.events[uid(5)].pop()
+        with self.assertRaisesRegex(ValueError, "incomplete trial history"):
+            score(*args, limits=dict(cost_factor=1))
+
+    def test_legacy_scoring_skips_events_and_rejects_invalid_limits(self):
+        args = self.measured()
+        score(*args)
+        for limits in ({}, {"invalid": 1}, {"max_cost_usd": True}, {"latency_factor": -1},
+                       {"cost_factor": float("nan")}, {"max_latency_ms": float("inf")}):
+            with self.assertRaises(ValueError):
+                score(*args, limits=limits)
+        self.client.events.assert_not_called()
