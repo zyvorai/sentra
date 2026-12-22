@@ -424,3 +424,68 @@ owner. The offline preview has no parent binding. Submission rechecks the
 selection and creates one control plus one sibling per selected component.
 The existing comparison and validation rules apply. Never retry uncertain
 submissions without inspecting runtime history.
+
+## Discover candidate skills from signed activity
+
+Use this experimental workflow to turn repeated action sequences into
+short text instructions for controlled trials. It never copies commands,
+URLs, prompts or tool arguments into a proposal. It cannot install tools
+or grant permissions.
+
+Choose 4–32 distinct completed sessions with matching agent, version,
+owner and host check sources (including counts). Exclude shadow sessions.
+Use a separate running parent on that same deployment. Enable recording
+and obtain the trusted signer key as described in [Timelines](TIMELINES.md).
+Set SENTRA_AGENT_URL and SENTRA_AGENT_TOKEN for the trusted runtime.
+Each preview and submission exports recordings, which creates audit
+entries. Verification uses the runtime and your pinned signer key.
+
+```sh
+sentra-discover "$PARENT" "$A" "$B" "$C" "$D" --signer "$KEY" \
+  --minimum 2 --gap 25 < task.txt
+```
+
+The CLI only previews. It reads up to 4096 UTF-8 bytes from stdin.
+Exit 0 indicates proposals, 1 indicates abstention and 2 indicates an error.
+
+### How the comparison works
+
+- Sessions with every observed host check passing form the passing group.
+  The other group must include at least two sessions with a failed check.
+  Missing checks or discontinuous timelines stop discovery. The runtime
+  provides check results separately from signed recordings.
+- Project each timeline onto supported action labels, including checkpoint,
+  delegation, change snapshot, apply, verify, model, HTTP and tool activity.
+  Adjacent identical labels collapse. Ignored activity may occur between
+  projected steps. Both performed and failed journal attempts count.
+- Count each two- or three-step pattern once per session. With the defaults,
+  it must appear in at least two passing sessions and be at least 25
+  percentage points more frequent among passing sessions. For example,
+  three of four passing runs versus one of four failing runs gives 50 points.
+- Select one pattern per final-step category, favoring a larger gap, then
+  more passing sessions, shorter patterns and lexical order. Omit oversized
+  alternatives. The generated instructions use fixed wording. Similar
+  check sources can still measure different work. These associations do
+  not establish that an action caused success.
+
+### Review and compare
+
+```python
+from sentra_discovery import discover, trial
+from sentra_harness import assess
+
+draft = discover(client, parent_id, history_ids, task, signer=key)
+print(draft["patterns"], draft["edits"], draft["forks"])
+# After reviewing and authorizing a nonempty proposal
+receipt = trial(client, parent_id, history_ids, task, signer=key,
+                expect=draft["review"])
+# After confirming submission and waiting for all siblings to complete
+summary = assess(client, receipt, task, draft["edits"])
+```
+
+The trial repeats discovery before forking. The digest covers the task,
+parent scope, signer, source IDs, projected sequences, check labels and
+outcomes, thresholds and proposal. Timing and unrelated activity such
+as export audit entries are excluded so that exporting again is possible.
+Use the separate composition, validation and held-out testing workflows
+before retaining guidance. Discovery alone does not add catalog entries.
