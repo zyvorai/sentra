@@ -113,7 +113,7 @@ class Machines(unittest.TestCase):
 
     def run_vm(self, machine, checkpoint=None):
         # Standard I/O keeps the integration test independent of host socket permissions.
-        args = machine.launch_args(checkpoint)
+        args = machine.launch_args(checkpoint, tablet=True)
         args = args[:args.index("-qmp")] + ["-qmp", "stdio"] + args[args.index("-daemonize")+1:]
         with subprocess.Popen(args, cwd=machine.root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               text=True) as proc:
@@ -129,6 +129,10 @@ class Machines(unittest.TestCase):
                 self.assertIn("QMP", json.loads(proc.stdout.readline()))
                 machine.qmp = call
                 call("qmp_capabilities")
+                machine.computer.keys("ctrl", "a")
+                machine.computer.scroll(1)
+                machine.computer.click(500, 900)
+                self.assertTrue(machine.computer.screenshot().startswith(b"P6"))
                 if not checkpoint:
                     machine.checkpoint("test")
                     machine.rewind("~0")

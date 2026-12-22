@@ -184,3 +184,97 @@ print(preview)
 child = source.branch("trial2", preview["checkpoint"], keep=2)
 print(source.compare(Machine(child["destination"])))
 ```
+
+## Interactive local machines
+
+These commands use the local Linux driver. Preview and sync need Python 3
+and QEMU Guest Agent with guest-exec enabled inside a trusted Linux guest.
+Neither command needs host port forwarding. Use a private host terminal.
+
+### Computer input and manual takeover
+
+```sh
+sentra-machine start lab --tablet
+sentra-machine screenshot lab before.ppm
+sentra-machine click lab 16384 16384
+sentra-machine keys lab ctrl a
+sentra-machine scroll lab -3
+sentra-machine desktop lab
+```
+
+Use --tablet for absolute input and repeat the same flag when restoring
+a RAM checkpoint taken with this device. The flag is a launch option and
+is not stored in the template. Wait for the guest OS to detect the USB
+tablet. Both axes range from 0 through 32767. Keys accepts QEMU qcodes
+as a chord. Positive scroll moves up. Screenshots use binary PPM and
+the CLI refuses to replace existing files.
+
+Desktop takes an exclusive local lock for the duration of the noVNC
+session. SDK input and screenshots fail while a person has the lock.
+Stop the proxy with Ctrl-C to disconnect and return control. Agents should
+wait for handback and inspect a fresh screenshot before continuing.
+This is cooperative. It cannot suspend guest processes, direct QMP clients
+or independent automation. Close sensitive windows before handback.
+
+```python
+from sentra_machine import Machine
+
+machine = Machine("lab")
+machine.computer.click(16384, 16384)
+machine.computer.keys("ctrl", "a")
+pixels = machine.computer.screenshot()
+```
+
+### Time-limited application preview
+
+```sh
+sentra-machine preview lab 3000 --ttl 300
+```
+
+Choose a guest port in the Sentrafile allowlist. Open the printed
+loopback URL and use the temporary username and password. Ctrl-C stops
+the gateway. The lifetime is 1–3600 seconds. Do not also publish the same
+port with --watch or --publish as that creates a separate unauthenticated
+path. No public URL or TLS termination is provided.
+
+This is a basic static preview. Only GET requests are fetched from guest
+loopback, without browser headers or automatic redirects. Use relative
+links. HTML, text, JSON, CSS and selected raster images up to 256 KiB
+are supported. The browser sandbox blocks scripts and forms. Login flows,
+WebSockets, interactive SPAs and arbitrary upstream headers are unsupported.
+The guest sees the request path and query. Keep secrets out of both.
+
+### Review a workspace delta
+
+```sh
+sentra-machine sync lab push ./project src/main.py tests/test_main.py
+sentra-machine sync lab push ./project src/main.py tests/test_main.py --apply
+sentra-machine sync lab pull ./review results/report.txt --apply
+```
+
+Select 1–64 explicit paths under an existing local directory. The guest
+root is /var/lib/sentra-workspace. File bytes travel via guest-exec input
+or captured output. The guest helper runs with the guest agent's privileges.
+The default is a hash comparison. Identical files are skipped. Missing
+sources and conflicting destinations block the batch and return exit 1.
+Review conflicts before adding --replace to allow changed destinations.
+No deletions, permissions or executable bits are synchronized. New and
+replaced files are private. Hidden paths, symlinks, hard links and files
+over 64 KiB are rejected. Keep both roots quiescent. Writes are per file,
+so after interruption review the delta again. Pull into a separate review
+directory and inspect guest files before executing them.
+
+### Publish and instantiate a local template
+
+```sh
+digest=$(sentra-machine template-publish ./catalog python@3.13 lab)
+sentra-machine template-list ./catalog
+sentra-machine template-create ./catalog python@3.13 lab-copy "$digest"
+```
+
+Publish only stopped, sanitized machines. Each version is an independent
+.sentra bundle and can include guest memory, identity and secrets.
+Use a private directory and retain the returned digest independently.
+Publishing refuses to overwrite a version. Creating a machine verifies
+the supplied digest and the bundle. The registry is local and assumes
+a trusted filesystem. It does not provide OCI distribution or signatures.
