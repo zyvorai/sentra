@@ -101,3 +101,49 @@ input, collection or simulation failed. No partial pass is issued if a
 cluster cannot be read.
 
 Run the fleet tests with `node --test scripts/fleet-twin.test.mjs`.
+
+## Plan rolling cluster maintenance
+
+Use the same inventories and template to find the earliest finish for a
+sequence of cluster drains. The planner prints recommendations only.
+It never cordons nodes, moves workloads or starts a restore.
+
+```sh
+node scripts/fleet-maintenance.mjs scripts/incident-twin.example.json fleet.json scripts/fleet-maintenance.example.json
+```
+
+For a manifest with explicit contexts, append `--live` to collect inventory.
+The [example policy](../scripts/fleet-maintenance.example.json) requests
+four minutes on primary and three on reserve, with two minutes between
+drains. Times are whole minutes from scenario start. Each job must start
+at or after `earliest` and finish by `deadline`. Use one job per selected
+site, up to five. Include any required recovery time in `duration`.
+The cooldown applies between jobs only. Input order does not constrain
+execution order.
+
+The planner checks readiness over the entire scenario, then requires one
+other site to stay eligible for each full drain. It compares every job
+order, allowing idle time. For example, if reserve is unreachable during
+[3,12) and primary is otherwise ready throughout, reserve can drain at
+[0,3) and primary at [12,16). Additional events or insufficient inventory
+can rule out that sequence.
+
+Compare `baseline` and `proposed` independently. Each reports candidate
+fallback windows and the longest continuous fallback per job in `options`.
+
+| Status | Meaning |
+| --- | --- |
+| scheduled | Follow the ordered steps to review drain times and fallback sites. |
+| coverage-gap | The original timeline already has intervals without a ready site. |
+| no-fallback | At least one job has no continuous alternate site for its duration. |
+| window-conflict | Jobs fit separately but cannot all fit with the requested cooldown. |
+
+Exit 0 means the proposed schedule fits. Exit 1 means it cannot be scheduled.
+Exit 2 indicates invalid input or a collection or simulation error.
+A schedule assumes independent sites, immediate fallback and full return
+of capacity after each job. It checks recovery readiness, not whether the
+drained site itself is healthy enough to service. Run the fleet rehearsal
+separately to evaluate full-horizon cluster and zone failures.
+
+Run `node --test scripts/fleet-maintenance.test.mjs scripts/fleet-twin.test.mjs`
+for scheduler and CLI coverage.

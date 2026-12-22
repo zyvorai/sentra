@@ -1,0 +1,7 @@
+{
+  "cooldown": 2,
+  "jobs": [
+    {"target":"primary","earliest":0,"deadline":20,"duration":4},
+    {"target":"reserve","earliest":0,"deadline":12,"duration":3}
+  ]
+}
