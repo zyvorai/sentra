@@ -238,6 +238,11 @@ class Client:
         """Export a masked recording. The runtime audits this operation."""
         return self._request("GET", f"sessions/{UUID(str(session_id))}/recording")
 
+    def timeline(self, session_id, *, signer):
+        """Export and verify a masked activity timeline against a pinned public key."""
+        from sentra_timeline import timeline
+        return timeline(self, session_id, signer)
+
     def verify_recording(self, recording):
         """Verify the signature. Compare the returned signer with your expected key."""
         return self._request("POST", "recordings/verify", recording)
