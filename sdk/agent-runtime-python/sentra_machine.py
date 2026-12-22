@@ -7,6 +7,7 @@ import json
 import os
 import re
 import secrets
+import signal
 import shutil
 import socket
 import subprocess
@@ -17,6 +18,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import sentra_recovery
+from sentra_interactive import Computer, Preview, control
+from sentra_projects import Templates, sync
 from sentra_bundle import check_disk, load_spec, pack, require, unpack
 
 
@@ -107,7 +110,7 @@ class Machine:
         require(not (self.root / "monitor.sock").exists(), "stop machine before offline operations")
         check_disk(self.root / "disk.qcow2")
 
-    def launch_args(self, checkpoint=None):
+    def launch_args(self, checkpoint=None, *, tablet=False):
         spec = self.spec
         args = ["qemu-system-x86_64", "-machine", "q35,accel=kvm:tcg", "-cpu", "qemu64",
                 "-smp", str(spec["cpus"]), "-m", str(spec["memoryMiB"]),
@@ -126,13 +129,15 @@ class Machine:
             args += ["-vga", "none", "-device", "virtio-vga-gl", "-display", "egl-headless"]
         else:
             args += ["-display", "none"]
+        if tablet:
+            args += ["-device", "qemu-xhci", "-device", "usb-tablet"]
         if checkpoint is not None:
             args += ["-loadvm", label(checkpoint)]
         return args
 
-    def start(self, checkpoint=None):
+    def start(self, checkpoint=None, *, tablet=False):
         with self.offline():
-            subprocess.run(self.launch_args(checkpoint), cwd=self.root, check=True)
+            subprocess.run(self.launch_args(checkpoint, tablet=tablet), cwd=self.root, check=True)
 
     def history(self):
         blocks = self.qmp("query-block")
@@ -165,10 +170,14 @@ class Machine:
         require(any(s["name"] == name for s in history), "unknown checkpoint")
         self.hmp("loadvm " + label(name))
 
-    def exec(self, argv, timeout=30):
+    def exec(self, argv, timeout=30, *, stdin=None):
         require(isinstance(argv, list) and argv and all(isinstance(a, str) for a in argv),
                 "supply command arguments")
-        pid = self.guest("guest-exec", path=argv[0], arg=argv[1:], **{"capture-output": True})["pid"]
+        options = {"capture-output": True}
+        if stdin is not None:
+            require(isinstance(stdin, bytes) and len(stdin) <= 100000, "invalid stdin")
+            options["input-data"] = base64.b64encode(stdin).decode()
+        pid = self.guest("guest-exec", path=argv[0], arg=argv[1:], **options)["pid"]
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             status = self.guest("guest-exec-status", pid=pid)
@@ -214,23 +223,45 @@ class Machine:
                 except (RuntimeError, OSError, ValueError):
                     print(f"Check loopback forward {port} before reuse", file=sys.stderr)
 
+    @property
+    def computer(self):
+        return Computer(self)
+
+    def preview(self, port, ttl=300):
+        return Preview(self, port, ttl)
+
+    def sync(self, directory, files, **options):
+        return sync(self, directory, files, **options)
+
     def desktop(self, port=6080, assets="/usr/share/novnc"):
+        with control(self):
+            self._desktop(port, assets)
+
+    def _desktop(self, port, assets):
         require(type(port) is int and 1024 <= port <= 65535, "invalid browser port")
         require((Path(assets) / "vnc.html").is_file(), "install noVNC assets")
         password = secrets.token_urlsafe(6)
-        self.qmp("set_password", protocol="vnc", password=password)
         url = f"http://127.0.0.1:{port}/vnc.html?autoconnect=1"
         with subprocess.Popen(["websockify", "--web", assets, "--unix-target",
-                               str(self.root / "display.sock"), f"127.0.0.1:{port}"]) as proxy:
+                               str(self.root / "display.sock"), f"127.0.0.1:{port}"],
+                              start_new_session=True) as proxy:
             try:
                 time.sleep(.5)
                 require(proxy.poll() is None, "desktop proxy failed")
+                self.qmp("set_password", protocol="vnc", password=password)
+                self.qmp("expire_password", protocol="vnc", time="never")
                 print(url, "Temporary VNC password:", password, file=sys.stderr)
                 webbrowser.open(url)
                 proxy.wait()
             finally:
-                proxy.terminate()
-                self.qmp("expire_password", protocol="vnc", time="now")
+                # QEMU VNC only supports connected=keep. Stop the proxy's
+                # worker processes as well as its listener before handback.
+                try:
+                    os.killpg(proxy.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                finally:
+                    self.qmp("expire_password", protocol="vnc", time="now")
 
     def inspect(self, verify=False):
         with self.offline():
@@ -272,6 +303,37 @@ def main():
     compare = sub.add_parser("compare", help="compare two stopped machines")
     compare.add_argument("directory")
     compare.add_argument("other")
+    preview = sub.add_parser("preview")
+    preview.add_argument("directory")
+    preview.add_argument("port", type=int)
+    preview.add_argument("--ttl", type=int, default=300)
+    workspace = sub.add_parser("sync")
+    workspace.add_argument("directory")
+    workspace.add_argument("direction", choices=["push", "pull"])
+    workspace.add_argument("workspace")
+    workspace.add_argument("files", nargs="+")
+    workspace.add_argument("--apply", action="store_true")
+    workspace.add_argument("--replace", action="store_true")
+    for op in ("template-list", "template-publish", "template-create"):
+        cmd = sub.add_parser(op)
+        cmd.add_argument("registry")
+        if op != "template-list":
+            cmd.add_argument("ref")
+            cmd.add_argument("directory")
+        if op == "template-create":
+            cmd.add_argument("digest")
+    for op in ("click", "keys", "scroll", "screenshot"):
+        cmd = sub.add_parser(op)
+        cmd.add_argument("directory")
+        if op == "click":
+            cmd.add_argument("x", type=int)
+            cmd.add_argument("y", type=int)
+        elif op == "keys":
+            cmd.add_argument("codes", nargs="+")
+        elif op == "scroll":
+            cmd.add_argument("lines", type=int)
+        else:
+            cmd.add_argument("output")
     create = sub.add_parser("create")
     create.add_argument("directory")
     create.add_argument("raw")
@@ -291,6 +353,7 @@ def main():
             cmd.add_argument("value")
         elif name == "start":
             cmd.add_argument("--checkpoint")
+            cmd.add_argument("--tablet", action="store_true")
         elif name == "ports":
             group = cmd.add_mutually_exclusive_group()
             group.add_argument("--publish", action="store_true")
@@ -314,6 +377,15 @@ def main():
     if action == "transfer":
         transfer(args.bundle, args.digest, args.host, args.destination)
         return
+    if action.startswith("template-"):
+        registry = Templates(args.registry)
+        if action == "template-list":
+            print(json.dumps(registry.versions()))
+        elif action == "template-publish":
+            print(registry.publish(Machine(args.directory), args.ref))
+        else:
+            registry.instantiate(args.ref, args.directory, args.digest)
+        return
     machine = Machine(args.directory)
     if action == "branch":
         print(json.dumps(machine.branch(args.destination, args.checkpoint,
@@ -323,7 +395,25 @@ def main():
     elif action == "compare":
         print(json.dumps(machine.compare(Machine(args.other))))
     elif action == "start":
-        machine.start(args.checkpoint)
+        machine.start(args.checkpoint, tablet=args.tablet)
+    elif action == "preview":
+        with machine.preview(args.port, args.ttl) as proxy:
+            proxy.run()
+    elif action == "sync":
+        rows = machine.sync(args.workspace, args.files, direction=args.direction,
+                            apply=args.apply, replace=args.replace)
+        print(json.dumps(rows))
+        return int(any(row["state"] in ("conflict", "missing") for row in rows))
+    elif action == "click":
+        machine.computer.click(args.x, args.y)
+    elif action == "keys":
+        machine.computer.keys(*args.codes)
+    elif action == "scroll":
+        machine.computer.scroll(args.lines)
+    elif action == "screenshot":
+        image = machine.computer.screenshot()
+        with open(args.output, "xb", opener=lambda p, f: os.open(p, f, 0o600)) as dst:
+            dst.write(image)
     elif action == "stop":
         machine.qmp("system_powerdown")
     elif action == "poweroff":
