@@ -353,6 +353,8 @@ guidance or changes runtime permissions.
 
 ## Select reviewed guidance for a task
 
+For version history, retirement and rollback, see the [local registry](REGISTRY.md).
+
 Create an immutable local catalog from cross-task winners saved by
 `sentra_transfer_trials.retain`. Use a trusted source for each digest and
 inspect the instructions before adding them. Choose routing terms yourself.

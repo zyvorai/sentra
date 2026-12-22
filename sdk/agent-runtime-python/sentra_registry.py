@@ -1,0 +1,194 @@
+# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+"""Local version history and retirement policy for reviewed instruction catalogs."""
+import argparse
+import json
+import os
+import sqlite3
+import sys
+from contextlib import closing, contextmanager
+from pathlib import Path
+
+from sentra_catalog import _load, _select, _validate
+from sentra_experiments import _id, _identity, _name, _require, _version
+from sentra_harness import _digest, _instruction, probe
+
+
+def _key(entry):
+    return _digest(_instruction(entry["lesson"]["instruction"]))
+
+
+def _active(catalog, retired):
+    return {k: v for k, v in catalog["entries"].items() if _key(v) not in retired}
+
+
+class Registry:
+    """One trusted local directory per owner, runtime and agent version."""
+
+    def __init__(self, directory, *, agent, version):
+        root = Path(directory)
+        root.mkdir(mode=0o700, exist_ok=True)
+        _require(root.is_dir() and not root.is_symlink() and root.stat().st_uid == os.getuid()
+                 and not root.stat().st_mode & 0o077, "use a private registry directory")
+        self.path = root.resolve() / "catalog.sqlite"
+        self.scope = dict(agent=_name(agent), version=_version(version))
+        with self._db() as db:
+            db.execute("CREATE TABLE IF NOT EXISTS catalogs(pin TEXT PRIMARY KEY, body TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS revisions(id INTEGER PRIMARY KEY, body TEXT NOT NULL)")
+            self._head(db)
+
+    @contextmanager
+    def _db(self):
+        _require(not self.path.is_symlink(), "invalid registry path")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            yield db
+
+    def _head(self, db):
+        row = db.execute("SELECT body FROM revisions ORDER BY id DESC LIMIT 1").fetchone()
+        if not row:
+            return dict(self.scope, revision=0, catalog=None, retired=[], review=None)
+        head = json.loads(row[0])
+        pin = head.pop("review")
+        _require(pin == _digest([str(self.path), head]), "invalid registry revision")
+        head["review"] = pin
+        _require(all(head[k] == v for k, v in self.scope.items()), "wrong registry deployment")
+        return head
+
+    def _catalog(self, db, pin):
+        if pin is None:
+            return dict(entries={})
+        row = db.execute("SELECT body FROM catalogs WHERE pin=?", (pin,)).fetchone()
+        _require(row is not None, "unknown snapshot")
+        catalog = json.loads(row[0])
+        _require(_digest(catalog) == pin, "corrupt catalog")
+        _validate(catalog)
+        _require(all(catalog[k] == v for k, v in self.scope.items()), "wrong snapshot deployment")
+        return catalog
+
+    def history(self, limit=20):
+        _require(type(limit) is int and 1 <= limit <= 100, "invalid history limit")
+        with self._db() as db:
+            self._head(db)
+            rows = db.execute("SELECT body FROM revisions ORDER BY id DESC LIMIT ?", (limit,))
+            return [json.loads(row[0]) for row in rows]
+
+    def publish(self, path, pin, *, expect=None):
+        catalog = _load(path, 4 << 20)
+        _require(_digest(catalog) == pin, "catalog pin mismatch")
+        _validate(catalog)
+        _require(all(catalog[k] == v for k, v in self.scope.items()), "wrong snapshot deployment")
+        return self._change("publish", pin, expect, catalog)
+
+    def rollback(self, revision, *, expect=None):
+        _require(type(revision) is int and revision > 0, "invalid revision")
+        return self._change("rollback", revision, expect)
+
+    def retire(self, name, *, expect=None):
+        return self._change("retire", _name(name), expect)
+
+    def reinstate(self, name, *, expect=None):
+        return self._change("reinstate", _name(name), expect)
+
+    def _change(self, action, target, expect, catalog=None):
+        with self._db() as db:
+            head = self._head(db)
+            previous = self._catalog(db, head["catalog"])
+            retired = set(head["retired"])
+            before = _active(previous, retired)
+            if action == "rollback":
+                row = db.execute("SELECT body FROM revisions WHERE id=?", (target,)).fetchone()
+                _require(row is not None, "unknown revision")
+                catalog = self._catalog(db, json.loads(row[0])["catalog"])
+            elif action in ("retire", "reinstate"):
+                catalog = previous
+                _require(target in catalog["entries"], "unknown lesson")
+                key = _key(catalog["entries"][target])
+                _require((key in retired) == (action == "reinstate"), "already in requested state")
+                if action == "retire":
+                    retired.add(key)
+                else:
+                    retired.remove(key)
+            pin = _digest(catalog)
+            _require(pin != head["catalog"] or sorted(retired) != head["retired"], "no change")
+            after = _active(catalog, retired)
+            diff = dict(added=sorted(after.keys() - before.keys()),
+                        removed=sorted(before.keys() - after.keys()),
+                        changed=sorted(k for k in before.keys() & after.keys() if before[k] != after[k]),
+                        blocked=sorted(catalog["entries"].keys() - after.keys()))
+            plan = dict(self.scope, revision=head["revision"]+1, previous=head["review"],
+                        action=action, target=target, catalog=pin, retired=sorted(retired), **diff)
+            plan["review"] = _digest([str(self.path), plan])
+            if expect is None:
+                return dict(plan, applied=False)
+            _require(expect == plan["review"], "registry plan changed")
+            if action == "publish":
+                db.execute("INSERT OR IGNORE INTO catalogs VALUES (?,?)", (pin, json.dumps(catalog)))
+                self._catalog(db, pin)
+            db.execute("INSERT INTO revisions VALUES (?,?)", (plan["revision"], json.dumps(plan)))
+            return dict(plan, applied=True)
+
+    def _choose(self, db, task, minimum, reveal):
+        head = self._head(db)
+        _require(head["revision"], "empty registry")
+        catalog = self._catalog(db, head["catalog"])
+        catalog["entries"] = _active(catalog, set(head["retired"]))
+        result = _select(catalog, head["catalog"], task, minimum, reveal)
+        result["revision"] = head["revision"]
+        result["review"] = _digest([head["review"], result["review"]])
+        return result
+
+    def select(self, task, *, minimum=1, reveal=False):
+        with self._db() as db:
+            return self._choose(db, task, minimum, reveal)
+
+    def trial(self, client, parent_id, task, *, minimum=1, expect=None):
+        parent_id = _id(parent_id)
+        parent = client.get_session(parent_id)
+        identity = _identity(parent)
+        _require(parent["id"] == parent_id and parent["status"] == "running"
+                 and identity[:2] == (self.scope["agent"], self.scope["version"]), "parent mismatch")
+        # Serialize submission with changes to the active retirement policy.
+        with self._db() as db:
+            plan = self._choose(db, task, minimum, True)
+            plan["review"] = _digest([parent_id, parent["sandbox_id"], identity, plan["review"]])
+            if expect is None:
+                return plan
+            _require(plan["edits"] and expect == plan["review"], "empty or stale selection")
+            return probe(client, parent_id, task, plan["edits"], confirm=True, expected_identity=identity)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    for field in ("directory", "agent", "version"):
+        parser.add_argument(field)
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("history")
+    commands.add_parser("choose").add_argument("--minimum", type=int, default=1)
+    for action in ("publish", "retire", "reinstate", "rollback"):
+        cmd = commands.add_parser(action)
+        cmd.add_argument("target", type=int if action == "rollback" else str)
+        if action == "publish":
+            cmd.add_argument("pin")
+        cmd.add_argument("--expect")
+    args = parser.parse_args(argv)
+    try:
+        registry = Registry(args.directory, agent=args.agent, version=args.version)
+        if args.action == "history":
+            result = registry.history()
+        elif args.action == "choose":
+            raw = sys.stdin.buffer.read(4097)
+            _require(len(raw) <= 4096, "oversized task")
+            result = registry.select(raw.decode(), minimum=args.minimum)
+        elif args.action == "publish":
+            result = registry.publish(args.target, args.pin, expect=args.expect)
+        else:
+            result = getattr(registry, args.action)(args.target, expect=args.expect)
+        print(json.dumps(result, indent=2))
+        return int(args.action == "choose" and not result["choices"])
+    except Exception as error:
+        print("Registry command failed (" + type(error).__name__ + ").", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

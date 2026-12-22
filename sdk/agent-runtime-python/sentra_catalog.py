@@ -78,6 +78,10 @@ def select(path, pin, task, *, agent, version, minimum=1, reveal=False):
     _require(_digest(catalog) == pin and (catalog["agent"], catalog["version"]) == (agent, version),
              "catalog or deployment changed")
     _validate(catalog)
+    return _select(catalog, pin, task, minimum, reveal)
+
+
+def _select(catalog, pin, task, minimum, reveal):
     _require(type(minimum) is int and 1 <= minimum <= 24, "invalid minimum match count")
     task = _instruction(task)
     tokens = _tokens(task)
