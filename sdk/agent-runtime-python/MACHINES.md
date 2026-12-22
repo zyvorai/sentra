@@ -264,6 +264,44 @@ over 64 KiB are rejected. Keep both roots quiescent. Writes are per file,
 so after interruption review the delta again. Pull into a separate review
 directory and inspect guest files before executing them.
 
+### Review agent edits and export a Git patch
+
+Use a running machine with QGA and Python 3, a local Git executable and an
+existing host directory. Select the same relative paths for preview and export.
+The host directory can be an ordinary folder outside a Git checkout.
+
+```sh
+sentra-machine review lab ./project src/main.py tests/test_main.py
+sentra-machine review lab ./project src/main.py tests/test_main.py --preview
+# Copy the review field from the JSON you inspected.
+sentra-machine review lab ./project src/main.py tests/test_main.py \
+  --expect "$REVIEW" --output agent.patch
+git -C ./project apply --check ../agent.patch
+```
+
+The default JSON shows names, create/modify/unchanged states, both content
+digests, the change count, patch SHA-256 and a review digest. Use --check
+in CI for exit 3 on changes or 0 when unchanged. Errors are separate.
+Only --preview includes the UTF-8 diff in JSON. It can contain secrets.
+Keep previews and patches private and inspect untrusted text in a safe viewer.
+
+The review digest covers all selected paths, both versions of every file
+and the exact patch bytes. Changing even a matching file on both sides
+invalidates export. The digest identifies a review and does not authenticate
+its author. Use the value from your trusted review step. The command never
+applies a patch. Choose a new output path outside the project. Existing
+outputs and empty patches are refused. Verify patch_sha256 after transfer.
+
+Select 1–64 visible regular UTF-8 files up to 64 KiB each. The same link
+and path restrictions as sync apply. Missing guest files fail the whole
+review. Deletion, binary data, permissions and executable changes are
+excluded. Private temporary copies are used for Git diff. Avoid concurrent
+writers because reads across files are sequential. Review again if the
+checkout changes after export. Git apply --check tests applicability only.
+
+In Python use machine.review(directory, files, preview=True) and pass the
+returned review digest as expect together with output for a second call.
+
 ### Publish and instantiate a local template
 
 ```sh
