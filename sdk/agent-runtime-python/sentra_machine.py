@@ -21,6 +21,7 @@ import sentra_oci
 import sentra_recovery
 from sentra_interactive import Computer, Preview, control
 from sentra_projects import Templates, sync
+from sentra_review import review
 from sentra_bundle import check_disk, load_spec, pack, require, unpack
 
 
@@ -231,6 +232,9 @@ class Machine:
     def preview(self, port, ttl=300):
         return Preview(self, port, ttl)
 
+    def review(self, directory, files, **options):
+        return review(self, directory, files, **options)
+
     def sync(self, directory, files, **options):
         return sync(self, directory, files, **options)
 
@@ -308,6 +312,14 @@ def main():
     preview.add_argument("directory")
     preview.add_argument("port", type=int)
     preview.add_argument("--ttl", type=int, default=300)
+    inspect_files = sub.add_parser("review", help="review guest changes and export a pinned Git patch")
+    inspect_files.add_argument("directory")
+    inspect_files.add_argument("workspace")
+    inspect_files.add_argument("files", nargs="+")
+    inspect_files.add_argument("--preview", action="store_true", help="include the patch in JSON")
+    inspect_files.add_argument("--expect", help="review digest from a previous preview")
+    inspect_files.add_argument("--output", help="new private patch file")
+    inspect_files.add_argument("--check", action="store_true", help="exit 3 if changed")
     workspace = sub.add_parser("sync")
     workspace.add_argument("directory")
     workspace.add_argument("direction", choices=["push", "pull"])
@@ -417,6 +429,12 @@ def main():
     elif action == "preview":
         with machine.preview(args.port, args.ttl) as proxy:
             proxy.run()
+    elif action == "review":
+        report = machine.review(args.workspace, args.files, preview=args.preview,
+                                output=args.output, expect=args.expect)
+        print(json.dumps(report))
+        if args.check and report["changed"]:
+            return 3
     elif action == "sync":
         rows = machine.sync(args.workspace, args.files, direction=args.direction,
                             apply=args.apply, replace=args.replace)
