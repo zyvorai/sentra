@@ -238,3 +238,78 @@ and checks the evidence digest. It creates a new private lesson containing
 the selected guidance, source digest, deployment, review digest and task
 and win counts. Pass this file and pin to recall or use them as a candidate
 in a later benchmark. No deployment is modified.
+
+## Refine guidance over multiple rounds
+
+Use a dedicated private directory to keep one experiment's review digests
+and fork receipts. Start with a running idle parent, a short task, and
+2–32 completed history sessions in the same scope as the parent. Keep
+the parent idle and all sessions accessible throughout the experiment.
+This flow uses the built-in proposal templates only.
+
+```python
+from pathlib import Path
+from sentra_refinement import refine
+
+journal = Path("trial-001")
+journal.mkdir(mode=0o700)  # Once, before the first preview
+args = (client, parent_id, history_ids, task, journal)
+limits = dict(budget=10, rounds=3)
+step = refine(*args, **limits)
+print(step)
+```
+
+A planned step shows the proposed edits, number of forks, phase, prior
+scores and review digest. Review each planned step separately. A call
+with the digest authorizes at most one group of forks.
+
+```python
+# Only for a planned step whose text and resource use you approve
+step = refine(*args, **limits, expect=step["review"])
+# Later, inspect progress or resume after restarting the client
+step = refine(*args, **limits)
+```
+
+Use the original task, history, parent, absolute journal location and limits
+when resuming. The journal stores session IDs and hashes, so keep it
+private. It does not store the task or full instructions. Retain your
+inputs separately. Use one operator at a time. The files are trusted
+local state. Do not remove, edit or copy them to restart a pending wave.
+
+### Selection and stopping rules
+
+- Choose 1–6 discovery rounds and a total budget of 4–26 fork requests.
+  Two forks stay reserved for final validation. Each discovery group
+  includes a control and up to three proposals. The budget limits forks
+  per journal. Charges, tokens and elapsed time are separate.
+- Each new discovery group uses the previous winning instructions as
+  part of its control. The next proposals come from signals observed in
+  at least two of the latest completed siblings, including the control.
+  Previously attempted signal categories are excluded. Proposals that
+  would exceed the instruction size limit are omitted.
+- Only a strictly improving alternative can advance. Among those, the
+  unique highest passed-check count wins. A tie, no improvement, lack
+  of new guidance or a limit stops discovery. With no prior winner the
+  experiment abstains. Otherwise a separate validation plan compares
+  all accumulated guidance with the original task alone.
+- Waiting means children are still active. Resume with a read-only call.
+  Failed, incomplete and uncertain states require operator inspection.
+  The SDK records intent before forking. A crash or timeout can leave an
+  intent without a receipt even when the runtime has created children.
+  Check runtime history. The SDK does not replay that submission.
+- Rejected means the final combination failed the improvement or full
+  check coverage requirement. Validated means it passed those host checks.
+  Inspect task correctness independently before retaining the instruction.
+
+```python
+# After reviewing a validated result, save it for held-out testing
+from sentra_harness import remember
+
+if step["state"] == "validated":
+    lesson_pin = remember(client, step["receipt"], task, step["instruction"],
+                          "candidate.json", expect=step["validation"]["review"])
+```
+
+Use a lesson destination outside the journal. Test on held-out tasks
+before drawing conclusions about transfer. The optimizer never deploys
+guidance or changes runtime permissions.
