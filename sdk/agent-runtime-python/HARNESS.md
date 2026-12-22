@@ -97,3 +97,73 @@ Recall checks the digest and declared agent/version. Use separate
 storage for each principal and environment. The digest detects changes
 relative to the trusted pin and does not authenticate the author.
 There is no automatic injection, promotion or deployment.
+
+## Test whether lessons transfer across tasks
+
+Use two to sixteen idle parent sessions on the same deployment, runtime
+and owner, each with a distinct sandbox and task. Choose representative
+held-out tasks before comparing lessons. Different IDs and text cannot
+establish experimental independence. Use the same private client and
+environment throughout.
+
+```python
+from sentra_transfer_trials import benchmark, score, retain
+
+tasks = {
+    first_parent_id: "Diagnose the failed migration in fixture A.",
+    second_parent_id: "Find the source of the latency spike in fixture B.",
+    third_parent_id: "Explain the unexpected restart in fixture C.",
+}
+lessons = {
+    "planning": ("plan.json", plan_pin),
+    "verification": ("verify.json", verify_pin),
+}
+preview = benchmark(client, tasks, lessons, budget=9)
+print(preview)
+```
+
+Each entry names one private lesson file and its trusted digest from
+remember or retain. Use up to four distinct lessons labeled planning,
+verification, delegation or tool_guidance. Each task receives one control
+and one sibling per lesson. This example requires nine forks. The budget
+caps fork requests per invocation, including controls. It does not cap
+tokens, charges or concurrent running sessions. The maximum is 80 forks.
+Inspect the lesson contents separately before approving the plan.
+
+```python
+run = benchmark(client, tasks, lessons, budget=9, expect=preview["plan_sha256"])
+print(run["state"])
+```
+
+Keep the run receipt private and intact. A submitted run acknowledges
+steering only. Wait for all siblings to complete before scoring. Groups
+are submitted in parent ID order and can overlap. An incomplete or
+interrupted group stops later submissions. Inspect known receipts and
+runtime history for uncertain calls. Previously submitted work may still
+be running. Repeating a confirmed call can create duplicate children.
+
+```python
+result = score(client, run, tasks, lessons, minimum=2)
+print(result["state"], result["scores"])
+```
+
+A lesson must improve at least the requested number of tasks (minimum
+two), pass every observed check on every task and have no regressions or
+incomparable observations. The all_checks_passed field counts tasks.
+A tie produces no winner. If every candidate is ineligible the result
+is abstained. These rules deliberately leave a perfect control without a
+winner. Review actual task outcomes and inspect outstanding gaps before
+retaining anything. The host measurements alone cannot establish that
+a lesson is useful on unseen work.
+
+```python
+# After approving a selected result and inspecting the winning instruction
+winner_pin = retain(client, run, tasks, lessons, "selected.json",
+                    expect=result["review"], minimum=2)
+```
+
+Retain rereads every lesson and report, including losing candidates,
+and checks the evidence digest. It creates a new private lesson containing
+the selected guidance, source digest, deployment, review digest and task
+and win counts. Pass this file and pin to recall or use them as a candidate
+in a later benchmark. No deployment is modified.
