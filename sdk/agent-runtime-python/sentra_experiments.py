@@ -33,7 +33,7 @@ def _identity(session):
     return (session["agent"], session["agent_version"], session.get("user_id"))
 
 
-def fork_trials(client, parent_id, instructions, *, confirm=False):
+def fork_trials(client, parent_id, instructions, *, confirm=False, expected_identity=None):
     """Prepare up to five idle copies, then steer them concurrently. Never resend."""
     parent_id = _id(parent_id)
     _require(isinstance(instructions, (tuple, list)) and 2 <= len(instructions) <= 5,
@@ -45,6 +45,7 @@ def fork_trials(client, parent_id, instructions, *, confirm=False):
     parent = client.get_session(parent_id)
     _require(parent["id"] == parent_id and parent["status"] == "running", "parent unavailable")
     identity = _identity(parent)
+    _require(expected_identity is None or identity == expected_identity, "parent identity changed")
     rows = [dict(index=i, state="planned") for i in range(len(instructions))]
     if confirm is not True:
         return rows

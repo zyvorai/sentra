@@ -30,11 +30,12 @@ def _variants(task, edits):
                                 for key in sorted(edits)}}
 
 
-def probe(client, parent_id, task, edits, *, confirm=False):
+def probe(client, parent_id, task, edits, *, confirm=False, expected_identity=None):
     """Use one control and up to four independent edits. Keep the returned receipt private."""
     variants = _variants(task, edits)
     parent_id = _id(parent_id)
-    rows = fork_trials(client, parent_id, list(variants.values()), confirm=confirm)
+    rows = fork_trials(client, parent_id, list(variants.values()), confirm=confirm,
+                       expected_identity=expected_identity)
     return dict(parent=parent_id, instructions_sha256=_digest(variants),
                 trials=[dict(row, component=key) for key, row in zip(variants, rows)])
 
