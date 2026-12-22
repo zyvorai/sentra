@@ -185,6 +185,46 @@ child = source.branch("trial2", preview["checkpoint"], keep=2)
 print(source.compare(Machine(child["destination"])))
 ```
 
+### Fork a checkpoint for parallel agents
+
+Use a stopped, trusted source and a new group path under an existing
+private directory. The first command only previews. Review the chosen
+checkpoint, children, resource totals and budget. Set PLAN to the
+plan_sha256 from that reviewed output before issuing the second command.
+
+```sh
+sentra-machine fanout lab trials before --count 4 --keep 2 --max-virtual-bytes 137438953472
+sentra-machine fanout lab trials before --count 4 --keep 2 --max-virtual-bytes 137438953472 --expect "$PLAN"
+sentra-machine inspect trials/worker-01 --verify
+```
+
+```python
+source = Machine("lab")
+proposal = source.fanout("experiments", "~0", 4, keep=2)
+# After review, pass the previously saved plan digest.
+group = source.fanout("experiments", "~0", 4, keep=2, expect=proposal["plan_sha256"])
+```
+
+- Select 2–32 workers. Each gets a standalone disk and the source
+  Sentrafile. The operator must start workers separately. The vCPU and
+  memory totals assume simultaneous use and exclude hypervisor overhead.
+- The optional byte budget limits the sum of virtual disk capacities.
+  An over-budget preview exits 1 and publication is refused. Physical
+  space can differ due to snapshots, RAM, sparse files and shared extents.
+  Check available storage separately.
+- The plan binds the disk SHA-256, validated configuration, resolved
+  paths, retention selection, budget and worker list. Hashing reads the
+  complete disk file. Any change to those inputs requires another review.
+- Sentra restores one staged copy, checks it, then copies that disk with
+  reflinks when available. Each additional disk must pass qemu-img check
+  and match the restored bytes. A single no-replace rename publishes
+  the group. A failed copy leaves the destination unpublished. A host
+  crash can leave a private .sentra-fanout- staging directory.
+- Workers inherit guest identities, state and credentials. Use sanitized
+  checkpoints and isolate workers until credentials and identities have
+  been rotated. Do not resume a RAM checkpoint containing live external
+  sessions in multiple workers.
+
 ## Interactive local machines
 
 These commands use the local Linux driver. Preview and sync need Python 3

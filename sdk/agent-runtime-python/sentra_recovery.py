@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 """Offline, non-destructive checkpoint recovery for the local Linux driver."""
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -58,6 +59,21 @@ def _publish(stage, destination):
         raise OSError(err, os.strerror(err), str(destination))
 
 
+def _restore(root, stage, spec, report, result):
+    disk = "disk.qcow2"
+    subprocess.run(["cp", "--reflink=auto", "--sparse=always", "--",
+                    str(root / disk), str(stage / disk)], check=True)
+    (stage / "Sentrafile").write_text(json.dumps(spec))
+    _run(stage, "snapshot", "-f", "qcow2", "-a", result["checkpoint"], disk)
+    for name in result["omitted"]:
+        _run(stage, "snapshot", "-f", "qcow2", "-d", name, disk)
+    child = inventory(stage, verify=True)
+    require([row["name"] for row in child["checkpoints"]] == result["retained"]
+            and child["virtual_bytes"] == report["virtual_bytes"],
+            "unexpected child checkpoint inventory")
+    return child
+
+
 def branch(machine, destination, selector, keep=1, dry_run=False):
     """Restore a checkpoint into an independent child. Never start or mutate the parent."""
     root = machine.root
@@ -73,17 +89,7 @@ def branch(machine, destination, selector, keep=1, dry_run=False):
             return result
         stage = Path(tempfile.mkdtemp(dir=target.parent))
         try:
-            disk = "disk.qcow2"
-            subprocess.run(["cp", "--reflink=auto", "--sparse=always", "--",
-                            str(root / disk), str(stage / disk)], check=True)
-            (stage / "Sentrafile").write_text(json.dumps(spec))
-            _run(stage, "snapshot", "-f", "qcow2", "-a", result["checkpoint"], disk)
-            for name in result["omitted"]:
-                _run(stage, "snapshot", "-f", "qcow2", "-d", name, disk)
-            child = inventory(stage, verify=True)
-            require([row["name"] for row in child["checkpoints"]] == result["retained"]
-                    and child["virtual_bytes"] == report["virtual_bytes"],
-                    "unexpected child checkpoint inventory")
+            child = _restore(root, stage, spec, report, result)
             _publish(stage, target)
             result.update(created=True, allocated_bytes=child["allocated_bytes"])
             return result
@@ -108,3 +114,63 @@ def compare(left, right):
                     changed_fields=sorted(k for k in config_a if config_a[k] != config_b[k]),
                     only_left=sorted(names_a - names_b), only_right=sorted(names_b - names_a),
                     allocated_delta_bytes=b["allocated_bytes"] - a["allocated_bytes"])
+
+
+def _digest(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while block := stream.read(1 << 20):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def fanout(machine, destination, selector, count, *, keep=1, expect=None, max_virtual_bytes=None):
+    """Plan or atomically publish a group of standalone checkpoint branches."""
+    require(type(count) is int and 2 <= count <= 32, "select 2-32 children")
+    require(max_virtual_bytes is None or type(max_virtual_bytes) is int and max_virtual_bytes > 0,
+            "invalid virtual disk budget")
+    root = machine.root
+    target = Path(destination).absolute()
+    require(target.parent.is_dir() and not os.path.lexists(target)
+            and not target.resolve().is_relative_to(root), "choose a new directory outside the source")
+    with machine.offline():
+        spec = load_spec(root / "Sentrafile")
+        report = inventory(root, verify=True)
+        selection = plan(report, selector, keep)
+        children = [f"worker-{i:02}" for i in range(1, count + 1)]
+        size = report["virtual_bytes"] * count
+        result = dict(source=str(root), destination=str(target.resolve()), children=children,
+                      checkpoint=selection, spec=spec, max_virtual_bytes=max_virtual_bytes,
+                      total_vcpus=count * spec["cpus"],
+                      total_memory_mib=count * spec["memoryMiB"], total_virtual_bytes=size,
+                      source_sha256=_digest(root / "disk.qcow2"))
+        encoded = json.dumps(result, sort_keys=True, separators=(",", ":")).encode()
+        result.update(plan_sha256=hashlib.sha256(encoded).hexdigest(), created=False,
+                      within_budget=max_virtual_bytes is None or size <= max_virtual_bytes)
+        if expect is None:
+            return result
+        require(expect == result["plan_sha256"], "fanout plan changed")
+        require(result["within_budget"], "virtual disk budget exceeded")
+        stage = Path(tempfile.mkdtemp(prefix=".sentra-fanout-", dir=target.parent))
+        try:
+            first = stage / children[0]
+            first.mkdir(mode=0o700)
+            _restore(root, first, spec, report, selection)
+            require(_digest(root / "disk.qcow2") == result["source_sha256"]
+                    and load_spec(root / "Sentrafile") == spec, "source changed during restore")
+            disk = first / "disk.qcow2"
+            digest = _digest(disk)
+            for name in children[1:]:
+                child = stage / name
+                child.mkdir(mode=0o700)
+                copy = child / disk.name
+                subprocess.run(["cp", "--reflink=auto", "--sparse=always", "--",
+                                str(disk), str(copy)], check=True)
+                (child / "Sentrafile").write_text(json.dumps(spec))
+                inventory(child, verify=True)
+                require(not copy.samefile(disk) and _digest(copy) == digest, "invalid child copy")
+            _publish(stage, target)
+            return dict(result, created=True, child_sha256=digest)
+        finally:
+            if stage.exists():
+                shutil.rmtree(stage)
