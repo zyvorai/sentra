@@ -1,0 +1,28 @@
+{
+  "name": "sentra-local-workspace",
+  "displayName": "Sentra Local Workspace",
+  "description": "Browse, compare and edit selected files inside a local Sentra machine.",
+  "version": "0.1.0",
+  "publisher": "zyvorai",
+  "license": "SEE LICENSE IN LICENSE.txt",
+  "repository": {"type":"git","url":"https://github.com/zyvorai/sentra.git","directory":"integrations/vscode"},
+  "engines": {"vscode": "^1.85.0"},
+  "categories": ["Other"],
+  "extensionKind": ["ui"],
+  "main": "./extension.js",
+  "capabilities": {"untrustedWorkspaces":{"supported":false}},
+  "scripts": {"test":"node --test test/*.test.js"},
+  "contributes": {
+    "commands": [
+      {"command":"sentra.open","title":"Sentra: Open Guest File"},
+      {"command":"sentra.diff","title":"Sentra: Compare with Current Guest File","enablement":"resourceScheme == sentra-vm"},
+      {"command":"sentra.checkpoint","title":"Sentra: Checkpoint Local Machine","enablement":"resourceScheme == sentra-vm"}
+    ],
+    "configuration": {
+      "title":"Sentra",
+      "properties": {
+        "sentra.pythonPath":{"type":"string","scope":"machine","default":"python3","description":"Python interpreter with the Sentra agent SDK installed. Use an absolute path for a virtual environment."}
+      }
+    }
+  }
+}
