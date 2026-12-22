@@ -2,7 +2,7 @@
 
 `sentra-place` consumes a JSON snapshot in the shape of
 [Gryvia Pool records](https://github.com/zyvorai/zyvor-gryvia/blob/bb4728b/services/capacity/placement.py).
-It runs the selection locally. Each selected Merion runtime admits its own
+It runs the selection locally. See [live inventory](#live-inventory) to collect the snapshot from APIs. Each selected Merion runtime admits its own
 verified requests through the [GPU queue](GPU_QUEUE.md). FluxVM makes the
 final allocation. This does not call a Gryvia scheduling service, acquire a
 Kubernetes lease or guarantee simultaneous startup.
@@ -104,3 +104,69 @@ Exit 0 means a complete plan or admission, 1 means blocked or incomplete,
 and 2 means invalid input, changed plan, access or storage failure.
 The Python equivalents are `sentra_placement.plan` and
 `sentra_placement.dispatch`. The latter requires pin and directory keywords.
+
+## Live inventory
+
+Use `--live` to replace the manually prepared pools.json with a mapping of
+trusted inventory services. The CLI reads Gryvia's `GET /api/pools` and
+each host's sentrad `GET /api/ai/gpus`. It makes no inventory writes.
+Without this flag the preview remains fully offline.
+
+Use the same jobs.json and routes.json as above. In sources.json each
+gateway represents a cluster and each host key matches a Merion route.
+Use Gryvia GPU node **object names** for the node fields in routes.json.
+Configure one sentrad origin per physical host, paired with the Merion
+runtime that uses that host. The responses do not prove host identity.
+The operator is responsible for correct pairing and exclusive device ownership.
+
+```json
+{
+  "gateways": {
+    "EAST": {"cluster":"east","url":"https://gryvia-east.example.org"},
+    "WEST": {"cluster":"west","url":"https://gryvia-west.example.org"}
+  },
+  "hosts": {
+    "EAST": {"gateway":"EAST","pool":"east-dedicated","url":"https://sentrad-east.example.org","rate":10,"watts":300},
+    "WEST": {"gateway":"WEST","pool":"west-dedicated","url":"https://sentrad-west.example.org","rate":15,"watts":350}
+  }
+}
+```
+
+Configure distinct bearer credentials in the environment. For this example
+use SENTRA_GRYVIA_EAST_TOKEN and SENTRA_GRYVIA_WEST_TOKEN for complete
+pool visibility, SENTRA_SENTRAD_EAST_TOKEN and SENTRA_SENTRAD_WEST_TOKEN
+for host inventory, and the existing SENTRA_SITE_EAST_TOKEN and
+SENTRA_SITE_WEST_TOKEN for Merion admission. Inventory credentials are
+required even for preview. Use trusted operator-controlled files only.
+Changing the source URLs can direct those credentials to another server.
+Use HTTPS except for local testing on 127.0.0.1. Redirects are rejected.
+
+```sh
+sentra-place jobs.json sources.json routes.json --live
+sentra-place jobs.json sources.json routes.json --live \
+  --confirm "$REVIEWED_PIN" --state ./live-evaluation-37
+```
+
+The preview reads both inventory APIs but does not contact Merion. The
+pin includes the source configuration. Confirming collects inventory
+again and rechecks the selected pool and all its hosts before each new
+session request. The queue stops if the check fails. Reuse the original
+pin and directory for recovery. Large batches can exceed the freshness
+window or the gateway's request rate. Use smaller batches with distinct
+request IDs. The Python entry point is sentra_placement.place_live.
+
+### Supported inventory
+
+- Use dedicated, unrestricted pools with explicit sharingRatio 1 and
+  overcommit none, no sharing policy, and at most one virtual GPU per
+  card. Include all nodes of each selected pool. Overlapping visible pools,
+  inconsistent physical counts and reported vGPU claims block collection.
+- Only homogeneous NVIDIA hosts with reported VRAM and one PCI function
+  per IOMMU group are accepted. A device contributes capacity only if
+  its driver is vfio-pci, its group is VFIO-bound and unheld, and sentrad
+  reports no deployment allocation. Missing host inventory fails closed.
+  The adapter does not bind devices or infer capacity from utilization.
+- Rate and watts remain operator estimates. The observation time starts
+  at collection, not at the last Kubernetes reconciliation. Neither API
+  supplies an atomic cross-service snapshot. Do not expose these GPUs
+  to a competing allocator. FluxVM still decides whether a request can run.

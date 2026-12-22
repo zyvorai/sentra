@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from sentra_agent import Client
+from sentra_live import Inventory, InventoryError
 from sentra_gpu import _check, _exclusive, _fair, _prepare_gpu, _save, queue
 
 _POOL = {"cluster", "node", "resource", "available", "memory_mib", "isolation",
@@ -106,7 +107,7 @@ def _snapshot(pools, routes, max_age, now):
     return {name: inventory.get((r["cluster"], r["node"])) for name, r in routes.items()}
 
 
-def plan(batch, pools, routes, *, max_age=30, now=None):
+def plan(batch, pools, routes, *, max_age=30, now=None, _policy=None):
     """Offline greedy placement. A pin commits to requests, trusted routes and placements."""
     rows = _inputs(batch, routes)
     now = int(time.time()) if now is None else now
@@ -135,6 +136,8 @@ def plan(batch, pools, routes, *, max_age=30, now=None):
     result = dict(assignments=assignments, blocked=blocked, max_age=max_age,
                   total_rate=sum(a["rate"] for a in assignments),
                   total_watts=sum(a["watts"] for a in assignments))
+    if _policy is not None:
+        result["live_policy"] = _policy
     result["pin"] = None if blocked else _digest([1, batch, routes, result])
     return result
 
@@ -158,7 +161,7 @@ def _recheck(assignments, batch, hosts, age, now):
 
 
 def dispatch(batch, pools, routes, *, pin, directory, max_age=30, client_factory=_open_client,
-             clock=time.time):
+             clock=time.time, _live=None):
     """One pass against reviewed hosts. Resume with the same directory and pin."""
     rows = _inputs(batch, routes)
     _check(isinstance(pin, str) and re.fullmatch("[0-9a-f]{64}", pin), "review a complete plan first")
@@ -168,11 +171,13 @@ def dispatch(batch, pools, routes, *, pin, directory, max_age=30, client_factory
            and not root.stat().st_mode & 0o077, "use a private state directory")
     file = root / "placement.json"
     with _exclusive(file):
+        policy = _live.policy if _live else None
         if file.exists():
             saved = json.loads(file.read_bytes())
-            _check(saved["max_age"] == max_age and not saved["blocked"], "policy changed")
+            _check(saved["max_age"] == max_age and saved.get("live_policy") == policy
+                   and not saved["blocked"], "policy changed")
         else:
-            saved = plan(batch, pools, routes, max_age=max_age, now=int(clock()))
+            saved = plan(batch, pools, routes, max_age=max_age, now=int(clock()), _policy=policy)
             saved.pop("pin")
         _check(pin == _digest([1, batch, routes, saved]) and not saved["blocked"], "plan changed")
         hosts = _snapshot(pools, routes, max_age, int(clock()))
@@ -207,6 +212,14 @@ def dispatch(batch, pools, routes, *, pin, directory, max_age=30, client_factory
                 item = grouped[name][index]
                 if item not in waiting or item["count"] != size:
                     return "history-or-deployment-changed"
+                if _live:
+                    # Only read policy and host inventory here. Failure happens
+                    # before the queue marks a request uncertain or sends a POST.
+                    try:
+                        latest = _live.collect(max_age, only=name)
+                    except Exception:
+                        return "inventory-unavailable"
+                    return _recheck([item], batch, latest, max_age, int(clock()))
                 return _recheck([item], batch, hosts, max_age, int(clock()))
 
             outcome = queue(client, tasks, confirm=True, _before_submit=guard, **options)
@@ -214,6 +227,22 @@ def dispatch(batch, pools, routes, *, pin, directory, max_age=30, client_factory
             if outcome["state"] != "complete":
                 return dict(report, state=outcome["state"])
         return report
+
+
+def place_live(batch, sources, routes, *, max_age=30, pin=None, directory=None,
+               clock=time.time, client_factory=_open_client):
+    """Collect live policy and claim evidence, then preview or confirm one pass."""
+    _inputs(batch, routes)
+    _check(_number(max_age, 1, 300), "invalid freshness settings")
+    if pin is not None:
+        _check(directory and isinstance(pin, str) and re.fullmatch("[0-9a-f]{64}", pin),
+               "supply a reviewed pin and state directory")
+    live = Inventory(sources, routes, clock=clock)
+    pools = list(live.collect(max_age).values())
+    if pin is None:
+        return plan(batch, pools, routes, max_age=max_age, now=int(clock()), _policy=live.policy)
+    return dispatch(batch, pools, routes, max_age=max_age, pin=pin, directory=directory,
+                    clock=clock, client_factory=client_factory, _live=live)
 
 
 def _read(path):
@@ -226,7 +255,8 @@ def _read(path):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("jobs")
-    parser.add_argument("inventory")
+    parser.add_argument("inventory", help="pool snapshot, or trusted source mapping with --live")
+    parser.add_argument("--live", action="store_true", help="read Gryvia and sentrad inventory")
     parser.add_argument("routes")
     parser.add_argument("--max-age", type=int, default=30)
     parser.add_argument("--confirm", metavar="PLAN_PIN")
@@ -234,7 +264,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         inputs = [_read(path) for path in (args.jobs, args.inventory, args.routes)]
-        if args.confirm is None:
+        if args.live:
+            result = place_live(*inputs, max_age=args.max_age, pin=args.confirm, directory=args.state)
+            ok = not result["blocked"] if args.confirm is None else result["state"] == "complete"
+        elif args.confirm is None:
             result = plan(*inputs, max_age=args.max_age)
             ok = not result["blocked"]
         else:
@@ -243,6 +276,9 @@ def main(argv=None):
             ok = result["state"] == "complete"
         print(json.dumps(result, indent=2))
         return 0 if ok else 1
+    except InventoryError as error:
+        print(f"Live inventory failed ({error}).", file=sys.stderr)
+        return 2
     except Exception as error:
         reason = str(error) if type(error) is ValueError and str(error) in (
             "plan changed", "policy changed", "manifest GPU count mismatch",
