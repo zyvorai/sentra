@@ -102,6 +102,10 @@ class Machines(unittest.TestCase):
         raw.write_bytes(bytes(1 << 20))
         vm = Machine.create(self.root / "real", raw, self.home / "Sentrafile")
         self.run_vm(vm)
+        child = self.root / "branch"
+        result = vm.branch(child, "~0")
+        self.assertTrue(result["resumable"])
+        self.run_vm(Machine(child), result["checkpoint"])
         digest = vm.export(self.output)
         with self.output.open("rb") as stream:
             unpack(stream, self.root / "restored", digest)
