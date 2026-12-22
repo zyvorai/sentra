@@ -342,6 +342,58 @@ checkout changes after export. Git apply --check tests applicability only.
 In Python use machine.review(directory, files, preview=True) and pass the
 returned review digest as expect together with output for a second call.
 
+### Collect parallel workers into one Git patch
+
+Use running local workers with QGA, Python 3 and a common starting tree.
+Keep the host project at that starting revision. Sentra compares worker
+bytes to this directory and cannot infer whether a difference came from
+a host edit or a guest edit. Pause writers during review and export.
+
+```sh
+sentra-machine collect ./project main.py tests.py \
+  --worker trials/worker-01 --worker trials/worker-02 --preview
+```
+
+An unchanged copy contributes no edit. Matching edits count once and
+edits to separate files combine automatically. Distinct edits to the same
+file produce a conflict, even if they touch different lines. Exit 3 means
+there are unresolved files. No patch or review digest is issued. The
+default report includes file digests and worker names. With --preview
+the report also contains the competing full texts for unresolved files.
+Keep this output private.
+
+If workers disagree on main.py, choose a whole-file proposal by its
+worker directory basename. Repeat --take once per disputed file.
+
+```sh
+sentra-machine collect ./project main.py tests.py \
+  --worker trials/worker-01 --worker trials/worker-02 \
+  --take main.py worker-02 --preview
+# Set REVIEW to the review field from the resolved preview.
+sentra-machine collect ./project main.py tests.py \
+  --worker trials/worker-01 --worker trials/worker-02 \
+  --take main.py worker-02 --expect "$REVIEW" --output team.patch
+git -C ./project apply --check ../team.patch
+```
+
+The resolved preview shows the combined diff. Export repeats all reads
+and checks the full selection, worker paths, host bytes, competing
+proposals, choices and patch bytes. It creates a new private patch file
+and never applies it. Empty patches cannot be exported.
+
+Select 2–32 distinct machine directories with unique basenames. The
+single-machine review limits apply, with at most 256 worker/file pairs.
+Every worker must have each existing host file. For new files only,
+workers without a copy abstain. Files absent everywhere are rejected.
+
+```python
+from sentra_machine import Machine
+from sentra_review import collect
+
+workers = [Machine("trials/worker-01"), Machine("trials/worker-02")]
+report = collect(workers, "./project", ["main.py", "tests.py"], preview=True)
+```
+
 ### Publish and instantiate a local template
 
 ```sh

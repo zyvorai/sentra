@@ -21,7 +21,7 @@ import sentra_oci
 import sentra_recovery
 from sentra_interactive import Computer, Preview, control
 from sentra_projects import Templates, sync
-from sentra_review import review
+from sentra_review import collect, review
 from sentra_bundle import check_disk, load_spec, pack, require, unpack
 
 
@@ -323,6 +323,14 @@ def main():
     preview.add_argument("directory")
     preview.add_argument("port", type=int)
     preview.add_argument("--ttl", type=int, default=300)
+    gather = sub.add_parser("collect", help="combine selected edits from running workers")
+    gather.add_argument("workspace")
+    gather.add_argument("files", nargs="+")
+    gather.add_argument("--worker", action="append", required=True, help="local machine directory")
+    gather.add_argument("--take", action="append", nargs=2, metavar=("FILE", "WORKER"), default=[])
+    gather.add_argument("--preview", action="store_true")
+    gather.add_argument("--expect")
+    gather.add_argument("--output")
     inspect_files = sub.add_parser("review", help="review guest changes and export a pinned Git patch")
     inspect_files.add_argument("directory")
     inspect_files.add_argument("workspace")
@@ -427,6 +435,14 @@ def main():
         else:
             registry.instantiate(args.ref, args.directory, args.digest)
         return
+    if action == "collect":
+        choices = dict(args.take)
+        require(len(choices) == len(args.take), "duplicate resolution")
+        require(2 <= len(args.worker) <= 32, "select 2-32 workers")
+        report = collect([Machine(path) for path in args.worker], args.workspace, args.files,
+                         take=choices, preview=args.preview, output=args.output, expect=args.expect)
+        print(json.dumps(report))
+        return 3 if report["conflicts"] else 0
     machine = Machine(args.directory)
     if action == "branch":
         print(json.dumps(machine.branch(args.destination, args.checkpoint,
