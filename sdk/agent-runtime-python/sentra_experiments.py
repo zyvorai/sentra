@@ -210,3 +210,55 @@ def promote_reviewed(client, agent, run_id, *, expected_live, candidate, minimum
              and live == expected_live and review["candidate"] == candidate, "release blocked")
     return client._request("POST", path + "/promote",
                            {"version": candidate, "require_eval": True, "max_drop": 0})
+
+
+def review_branches(client, parent_id, session_ids):
+    """Return sibling reports and the exact pending file changes for human review."""
+    rows = compare_trials(client, parent_id, session_ids)
+    _require(len(rows) >= 2, "compare at least two siblings")
+    by_id = {row["session_id"]: row for row in rows}
+    for row in rows:
+        row["changesets"] = []
+    for item in client._request("GET", "approvals")["items"]:
+        if (item["session_id"] in by_id and item["kind"] == "changeset"
+                and item["status"] == "pending"):
+            by_id[item["session_id"]]["changesets"].append(
+                dict(id=_id(item["id"]), action=item["planned_action"]))
+    return rows
+
+
+def promote_branch(client, parent_id, reviewed, winner, approval_id, *, confirm=False,
+                   discard_others=False):
+    """Apply one reviewed sibling changeset. Never merge VM state or retry decisions."""
+    winner, approval_id = _id(winner), _id(approval_id)
+    fresh = review_branches(client, parent_id, [row["session_id"] for row in reviewed])
+    _require(fresh == reviewed, "branch evidence changed, review again")
+    matches = [(row, change) for row in fresh for change in row["changesets"]
+               if change["id"] == approval_id]
+    _require(len(matches) == 1 and matches[0][0]["session_id"] == winner,
+             "expected one pending changeset on the winning branch")
+    action = matches[0][1]["action"]
+    _require(action and action.get("changeset_id") and action.get("exit_code") == 0,
+             "missing or unsuccessful changeset")
+    result = dict(winner=winner, approval_id=approval_id, state="planned", discarded=[],
+                  unconfirmed=[])
+    if confirm is not True:
+        return result
+    receipt = client._request("POST", "approvals/" + approval_id, {"decision": "approved"})
+    _require(receipt["id"] == approval_id and receipt["session_id"] == winner
+             and receipt["kind"] == "changeset" and receipt["status"] == "approved"
+             and receipt.get("planned_action") == action and not receipt.get("apply_error"),
+             "application unconfirmed, inspect approval before continuing")
+    result["state"] = "approved"
+    if discard_others is True:
+        for row in fresh:
+            sid = row["session_id"]
+            if sid != winner and row["status"] == "running":
+                try:
+                    cancelled = client.cancel(sid)
+                    _require(cancelled["id"] == sid and cancelled["status"] == "cancelled",
+                             "cancellation unconfirmed")
+                    result["discarded"].append(sid)
+                except Exception:
+                    result["unconfirmed"].append(sid)
+    return result
