@@ -305,3 +305,70 @@ class Dashboard(unittest.TestCase):
         with tempfile.TemporaryDirectory() as empty:
             with self.assertRaisesRegex(ValueError, "missing behavior journal"):
                 deadline_report(empty)
+
+    def feed(self, minutes, **kwargs):
+        from sentra_security import deadline_events
+        at = snapshot(self.root, "alice")["cases"][0]["at"] + minutes * 60000
+        with patch("sentra_security.time.time_ns", return_value=at*1000000):
+            return deadline_events(self.root, **kwargs)
+
+    def test_feed_replay_and_recovery(self):
+        self.assertEqual(self.feed(9)["events"], [])
+        warning = self.feed(10)
+        self.assertEqual(warning["events"][0]["kind"], "due-soon")
+        self.assertEqual(self.feed(11), warning)
+        breach = self.feed(15, after=warning["next_after"])
+        self.assertEqual([e["kind"] for e in breach["events"]], ["overdue"])
+        self.claim()
+        clear = self.feed(16, after=breach["next_after"])
+        self.assertEqual(clear["events"][0]["reason"], "claimed")
+        self.assertEqual(self.feed(17, after=clear["next_after"])["events"], [])
+        with self.assertRaisesRegex(ValueError, "clock"):
+            self.feed(14)
+        self.client.cancel.assert_not_called()
+
+    def test_feed_transfer_and_resolution(self):
+        self.claim()
+        self.feed(55)
+        act(self.root, "alice", dict(self.stop, action="offer", recipient="bob"))
+        self.assertEqual(self.feed(56, after=1)["events"], [])
+        act(self.root, "bob", dict(self.stop, action="accept", revision=3))
+        page = self.feed(61, after=1, limit=1)
+        event, = page["events"]
+        self.assertEqual((event["kind"], event["previous_owner"], event["owner"]),
+                         ("reassigned", "alice", "bob"))
+        self.assertTrue(page["has_more"])
+        act(self.root, "bob", dict(self.stop, action="resolve", revision=4))
+        tail = self.feed(62, after=page["next_after"])
+        self.assertEqual([e["kind"] for e in tail["events"]], ["overdue", "cleared"])
+        self.assertEqual(tail["events"][-1]["reason"], "resolved")
+        self.assertFalse(tail["has_more"])
+
+    def test_feed_superseded_evidence(self):
+        old = self.feed(20)["events"][0]
+        with _journal(self.root) as db:
+            event = dict(review=self.review, state="unconfirmed", at_ns=old["observed_ms"]*1000000)
+            db.execute("INSERT INTO incidents(session,body) VALUES (?,?)", (SID, json.dumps(event)))
+        page = self.feed(20, after=1)
+        cleared, new = page["events"]
+        self.assertEqual(cleared["reason"], "new-evidence")
+        self.assertGreater(new["sequence"], old["sequence"])
+        for value in (SID, KEY, "connect"):
+            self.assertNotIn(value, json.dumps(page))
+
+    def test_feed_policy_isolation(self):
+        from sentra_security import Deadlines
+        self.feed(11)
+        self.assertEqual(self.feed(11, deadlines=Deadlines(20, 60, 5))["events"], [])
+        for kw in (dict(limit=0), dict(limit=501), dict(after=-1), dict(after=2)):
+            with self.assertRaises(ValueError):
+                self.feed(12, **kw)
+        self.assertEqual(self.feed(13, after=1)["events"], [])
+
+    def test_feed_concurrent_pollers(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from sentra_security import deadline_events
+        with patch("sentra_security.time.time_ns", return_value=10**20), ThreadPoolExecutor(4) as pool:
+            pages = list(pool.map(deadline_events, [self.root]*4))
+        self.assertTrue(all(page == pages[0] for page in pages))
+        self.assertEqual(len(pages[0]["events"]), 1)

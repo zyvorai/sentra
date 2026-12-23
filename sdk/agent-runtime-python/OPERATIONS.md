@@ -427,3 +427,35 @@ collection exits zero even with overdue cases. For alerting, use
 `sum(sentra_incident_deadlines{phase="overdue"}) > 0` and monitor collector
 availability separately. Reports never call the runtime, send notifications,
 or transfer ownership.
+
+### Replay deadline changes across monitoring runs
+
+Poll the event report periodically with the same deadline settings. For
+example, the first command starts from the beginning and the second resumes
+after a previously processed cursor of 42.
+
+```sh
+sentra-security /path/to/private-watch-directory --report events
+sentra-security /path/to/private-watch-directory --report events --after 42
+```
+
+Each poll samples the queue and records changes in the private journal in
+one transaction. The first poll records current warnings and breaches.
+Subsequent polls emit due-soon, overdue, reassigned and cleared events.
+A cleared event ends one deadline condition. Check its reason before
+treating the incident as resolved. A claim, release or new evidence can
+clear one deadline and immediately start another. Offers alone leave
+ownership unchanged.
+
+Each page contains up to 100 events. Process them in cursor order, save
+next_after only after successful processing, and continue while has_more
+is true. An empty page preserves the cursor. Save a separate cursor per
+journal and policy (claim/resolve/warning minutes). On retry, deduplicate
+by journal, policy and event cursor. The Python deadline_events function
+also accepts a limit from 1 through 500.
+
+Only event polls record changes. A condition that starts and ends between
+polls can be missed. Ordinary dashboards and aggregate reports do not advance
+the feed. Events include review IDs and operator labels. Keep them private.
+History accumulates in behavior.sqlite without automatic pruning. Monitor
+disk usage. No external alerts are sent.
