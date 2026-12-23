@@ -21,6 +21,8 @@ def track(db, receipt, plan, entries, parent):
         name = plan["choices"][row["component"]]["name"]
         pair = dict(parent=parent["id"], scope=_digest([_identity(parent), parent["sandbox_id"]]),
                     control=control, candidate=row)
+        if "canary" in plan:
+            pair["canary"] = plan["canary"]
         submitted = row["state"] == control["state"] == "submitted"
         db.execute("INSERT INTO observations(lesson,candidate,pair,outcome) VALUES (?,?,?,?)",
                    (entries[name]["pin"], row.get("session_id"),
@@ -44,7 +46,10 @@ def _read(client, pair):
                 return key + "-failed"
             return "pending"
         evidence.extend(item)
-    return _contrast(*evidence)["state"]
+    result = _contrast(*evidence)
+    if "canary" in pair and result["state"] == "improved" and result["passed"] < result["checks"]:
+        return "partial-gain"
+    return result["state"]
 
 
 def refresh(registry, client, limit):
@@ -77,15 +82,15 @@ def _window(rows):
                 win_percent=round(100*counts["improved"]/n, 2) if n else None)
 
 
-def health(db, active, revision, window, minimum, drop):
+def health(db, active, revision, window, minimum, drop, *, since=None):
     _require(type(window) is int and type(minimum) is int and 1 <= minimum <= window <= 500,
              "invalid observation window")
     _require(type(drop) is int and 1 <= drop <= 100, "invalid drop threshold")
     skills = {}
     for name, entry in sorted(active.items()):
         rows = [row[0] for row in db.execute(
-            "SELECT outcome FROM observations WHERE lesson=? ORDER BY id DESC LIMIT ?",
-            (entry["pin"], 2*window))]
+            "SELECT outcome FROM observations WHERE lesson=? AND id>? ORDER BY id DESC LIMIT ?",
+            (entry["pin"], (since or {}).get(entry["pin"], 0), 2*window))]
         recent = _window(rows[:window])
         prior = _window(rows[window:])
         counts = recent["outcomes"]

@@ -96,7 +96,8 @@ class Registry:
             head = self._head(db)
             previous = self._catalog(db, head["catalog"])
             retired = set(head["retired"])
-            before = _active(previous, retired)
+            held = head.get("quarantine", {})
+            before = _active(previous, retired | set(held))
             if action == "rollback":
                 row = db.execute("SELECT body FROM revisions WHERE id=?", (target,)).fetchone()
                 _require(row is not None, "unknown revision")
@@ -112,13 +113,14 @@ class Registry:
                     retired.remove(key)
             pin = _digest(catalog)
             _require(pin != head["catalog"] or sorted(retired) != head["retired"], "no change")
-            after = _active(catalog, retired)
+            after = _active(catalog, retired | set(held))
             diff = dict(added=sorted(after.keys() - before.keys()),
                         removed=sorted(before.keys() - after.keys()),
                         changed=sorted(k for k in before.keys() & after.keys() if before[k] != after[k]),
                         blocked=sorted(catalog["entries"].keys() - after.keys()))
             plan = dict(self.scope, revision=head["revision"]+1, previous=head["review"],
-                        action=action, target=target, catalog=pin, retired=sorted(retired), **diff)
+                        action=action, target=target, catalog=pin, retired=sorted(retired),
+                        quarantine=held, since=head.get("since", {}), **diff)
             plan["review"] = _digest([str(self.path), plan])
             if expect is None:
                 return dict(plan, applied=False)
@@ -129,12 +131,20 @@ class Registry:
             db.execute("INSERT INTO revisions VALUES (?,?)", (plan["revision"], json.dumps(plan)))
             return dict(plan, applied=True)
 
-    def _choose(self, db, task, minimum, reveal):
+    def _choose(self, db, task, minimum, reveal, canary=None):
         head = self._head(db)
         _require(head["revision"], "empty registry")
         catalog = self._catalog(db, head["catalog"])
-        catalog["entries"] = _active(catalog, set(head["retired"]))
+        held = head.get("quarantine", {})
+        entries = _active(catalog, set(head["retired"]))
+        if canary is None:
+            catalog["entries"] = _active(catalog, set(head["retired"]) | set(held))
+        else:
+            _require(canary in entries and _key(entries[canary]) in held, "no eligible quarantine")
+            catalog["entries"] = {canary: entries[canary]}
         result = _select(catalog, head["catalog"], task, minimum, reveal)
+        if canary is not None:
+            result["canary"] = _digest(_instruction(task))
         result["revision"] = head["revision"]
         result["review"] = _digest([head["review"], result["review"]])
         return result
@@ -143,7 +153,7 @@ class Registry:
         with self._db() as db:
             return self._choose(db, task, minimum, reveal)
 
-    def trial(self, client, parent_id, task, *, minimum=1, expect=None):
+    def trial(self, client, parent_id, task, *, minimum=1, expect=None, canary=None):
         parent_id = _id(parent_id)
         parent = client.get_session(parent_id)
         identity = _identity(parent)
@@ -151,7 +161,7 @@ class Registry:
                  and identity[:2] == (self.scope["agent"], self.scope["version"]), "parent mismatch")
         # Serialize submission with changes to the active retirement policy.
         with self._db() as db:
-            plan = self._choose(db, task, minimum, True)
+            plan = self._choose(db, task, minimum, True, canary)
             plan["review"] = _digest([parent_id, parent["sandbox_id"], identity, plan["review"]])
             if expect is None:
                 return plan
@@ -161,6 +171,58 @@ class Registry:
             sentra_monitor.track(db, receipt, plan, entries, parent)
             return receipt
 
+    def reconcile(self, *, wins=3, apply=False):
+        """Evaluate cached evidence atomically. Never start remote work."""
+        _require(type(wins) is int and 2 <= wins <= 10 and type(apply) is bool, "invalid policy")
+        with self._db() as db:
+            head = self._head(db)
+            _require(head["revision"], "empty registry")
+            catalog = self._catalog(db, head["catalog"])
+            active = _active(catalog, set(head["retired"]))
+            held = dict(head.get("quarantine", {}))
+            since = dict(head.get("since", {}))
+            health = sentra_monitor.health(db, active, head["revision"], 10, 3, 25, since=since)
+            latest = db.execute("SELECT COALESCE(MAX(id),0) FROM observations").fetchone()[0]
+            blocked, restored, progress = {}, [], {}
+            for name, entry in sorted(active.items()):
+                key, pin = _key(entry), entry["pin"]
+                if key not in held:
+                    if name in health["alerts"]:
+                        blocked[name] = health["skills"][name]["reasons"]
+                        held[key] = dict(after=latest, reasons=blocked[name])
+                    continue
+                # A cohort must use the currently selected lesson digest, after
+                # the block, with distinct tasks and no unresolved newer trials.
+                rows = db.execute("""SELECT id,pair,outcome FROM observations
+                    WHERE lesson=? AND id>? ORDER BY id DESC LIMIT ?""",
+                    (pin, held[key]["after"], wins)).fetchall()
+                tasks = set()
+                for _, raw, outcome in rows:
+                    task = json.loads(raw).get("canary")
+                    if outcome != "improved" or not task or task in tasks:
+                        break
+                    tasks.add(task)
+                progress[name] = len(tasks)
+                if len(tasks) == wins:
+                    restored.append(name)
+                    del held[key]
+                    # Keep the successful canaries while excluding the incident.
+                    since[pin] = rows[-1][0] - 1
+            changed = bool(blocked or restored)
+            result = dict(revision=head["revision"], quarantine=blocked, recover=restored,
+                          consecutive=progress, required=wins, applied=False)
+            if not changed or not apply:
+                return result
+            available = _active(catalog, set(head["retired"]) | set(held))
+            plan = dict(self.scope, revision=head["revision"]+1, previous=head["review"],
+                        action="reconcile", target=dict(wins=wins, through=latest),
+                        catalog=head["catalog"], retired=head["retired"], quarantine=held,
+                        since=since, added=restored, removed=sorted(blocked), changed=[],
+                        blocked=sorted(catalog["entries"].keys() - available.keys()))
+            plan["review"] = _digest([str(self.path), plan])
+            db.execute("INSERT INTO revisions VALUES (?,?)", (plan["revision"], json.dumps(plan)))
+            return dict(result, revision=plan["revision"], applied=True)
+
     def refresh(self, client, *, limit=32):
         return sentra_monitor.refresh(self, client, limit)
 
@@ -168,7 +230,10 @@ class Registry:
         with self._db() as db:
             head = self._head(db)
             entries = _active(self._catalog(db, head["catalog"]), head["retired"])
-            return sentra_monitor.health(db, entries, head["revision"], window, minimum, drop)
+            result = sentra_monitor.health(db, entries, head["revision"], window, minimum, drop,
+                                           since=head.get("since"))
+            result["quarantined"] = sorted(k for k, v in entries.items() if _key(v) in head.get("quarantine", {}))
+            return result
 
 
 def main(argv=None):
@@ -177,6 +242,9 @@ def main(argv=None):
         parser.add_argument(field)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("history")
+    policy = commands.add_parser("reconcile", help="preview quarantine and recovery from cached outcomes")
+    policy.add_argument("--apply", action="store_true")
+    policy.add_argument("--wins", type=int, default=3)
     health = commands.add_parser("health", help="report paired trial outcomes for active lessons")
     health.add_argument("--window", type=int, default=10)
     health.add_argument("--minimum", type=int, default=3)
@@ -206,11 +274,13 @@ def main(argv=None):
             print(json.dumps(result, indent=2))
             if updated.get("unavailable"):
                 return 2
-            if result["alerts"]:
+            if result["alerts"] or result["quarantined"]:
                 return 1
             return 0 if result["skills"] and all(
                 s["state"] == "clear" for s in result["skills"].values()) else 3
-        if args.action == "history":
+        if args.action == "reconcile":
+            result = registry.reconcile(wins=args.wins, apply=args.apply)
+        elif args.action == "history":
             result = registry.history()
         elif args.action == "choose":
             raw = sys.stdin.buffer.read(4097)

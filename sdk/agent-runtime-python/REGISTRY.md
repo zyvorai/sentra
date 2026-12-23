@@ -22,7 +22,7 @@ sentra-registry ./guidance ops aaaaaaaaaaaa choose --minimum 2 < task.txt
 ```
 
 Use the digest from catalog build as CATALOG_PIN. Publish validates that
-digest and embeds a copy. The source file can move afterward. Every change
+digest and embeds a copy. The source file can move afterward. Each catalog change
 first returns a preview with added, removed, changed and blocked names.
 Inspect the original trusted instruction files before publication. The
 preview omits their text. A matching --expect commits the change and
@@ -128,7 +128,7 @@ private. The observation table omits prompts and raw checks.
   missed. Alerts take precedence over both. An alert requests investigation.
   The command never retires guidance or starts a trial.
 - For health, exit 0 means all active skills are clear. Exit 1 indicates
-  alerts, 2 indicates a command error or unavailable refresh evidence,
+  alerts or quarantined skills, 2 indicates a command error or unavailable refresh evidence,
   and 3 indicates an empty registry or incomplete coverage without alerts.
 
 Outcomes reflect the workloads chosen for trials. A changed task mix can
@@ -136,3 +136,64 @@ affect rates. Inspect the source runs and repeat on held-out tasks before
 deciding whether to retire guidance. A runtime submission and the local
 database commit are separate operations. After a crash or database error,
 inspect runtime history before retrying a trial.
+
+## Quarantine and recover a skill
+
+Use reconciliation to stop routing new tasks to a skill after a performance
+alert. This policy is opt-in. Refresh and health alone never change routing.
+Use the same updated SDK for all registry clients. Older versions and
+standalone catalogs do not enforce quarantine.
+
+```sh
+sentra-registry ./guidance ops aaaaaaaaaaaa health --refresh
+sentra-registry ./guidance ops aaaaaaaaaaaa reconcile
+sentra-registry ./guidance ops aaaaaaaaaaaa reconcile --apply
+```
+
+A health exit of 1 can indicate that reconciliation is needed. Inspect
+refresh errors before proceeding. Reconcile evaluates the cached observations
+at invocation time. Without --apply it previews only. With --apply it
+recomputes and commits all applicable actions in one transaction. It does
+not use an earlier preview digest, start trials or install a scheduler.
+
+The policy uses two windows of ten observations, at least three comparable
+pairs per window for a 25 percentage point decline, and immediate alerts
+for any regression or candidate failure in the recent window. These are
+the default health thresholds. Custom health display settings do not
+alter the policy. A changed decision creates a revision and invalidates
+outstanding selection approvals. Repeating reconciliation without a
+new decision creates no revision.
+
+### Test a quarantined instruction
+
+A quarantine follows the trimmed instruction text across renaming and
+rollback. Normal selection excludes it. To test recovery, explicitly
+request just that skill on an isolated, representative task matching its
+routing terms. A manually retired skill is never eligible. Lifting manual
+retirement does not lift quarantine.
+
+```python
+name = "schema-check"
+plan = registry.trial(client, parent_id, task, canary=name)
+print(plan["edits"], plan["forks"])
+# Only after approving the control and candidate for this test
+receipt = registry.trial(client, parent_id, task, canary=name, expect=plan["review"])
+# After trial completion, repeat with other representative tasks.
+registry.refresh(client)
+print(registry.reconcile())
+# Opt into applying the current policy to the entire registry
+registry.reconcile(apply=True)
+```
+
+Recovery requires the latest three observations for the current lesson
+digest to be post-quarantine canaries on distinct task strings. Each must
+improve over its control and pass every measured check. A pending pair,
+partial gain, duplicate task, tie or failure interrupts the streak.
+Use --wins or wins= to require 2–10 consecutive wins for that invocation.
+Keep the same threshold across automated runs. Task digests are stored
+instead of task text. Different strings do not establish independent
+workloads. Inspect the actual results before trusting the guidance.
+
+Recovery keeps the qualifying wins as the start of the new health window
+and excludes earlier observations for that digest. Previous records remain
+in SQLite. The next regression can quarantine the skill again.

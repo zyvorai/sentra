@@ -133,3 +133,93 @@ class Monitor(unittest.TestCase):
         for invalid in [dict(minimum=True), dict(window=501), dict(drop=0), dict(window=2, minimum=3)]:
             with self.assertRaises(ValueError):
                 self.reg.health(**invalid)
+
+    def quarantine(self):
+        self.submit("passed", "failed")
+        self.reg.refresh(self.client)
+        preview = self.reg.reconcile()
+        self.assertFalse(preview["applied"])
+        self.assertEqual(preview["quarantine"], {"planning": ["regression"]})
+        self.assertEqual(self.reg.select("test")["state"], "selected")
+        result = self.reg.reconcile(apply=True)
+        self.assertTrue(result["applied"])
+        self.assertEqual(self.reg.select("test")["state"], "abstained")
+        self.assertEqual(self.reg.health()["quarantined"], ["planning"])
+
+    def canary(self, task, name="planning", checks=("passed",)):
+        args = self.client, uid(1), "test " + task
+        plan = self.reg.trial(*args, canary=name)
+        self.assertEqual(plan["forks"], 2)
+        self.reg.trial(*args, canary=name, expect=plan["review"])
+        end = len(self.sessions)
+        for i, outcomes in [(end-1, ("failed",)*len(checks)), (end, checks)]:
+            self.sessions[uid(i)]["status"] = "completed"
+            self.reports[uid(i)] = report(i, *outcomes)
+
+    def test_quarantine_recovery_and_recurrence(self):
+        args = self.client, uid(1), "test"
+        old = self.reg.trial(*args)
+        self.quarantine()
+        with self.assertRaises(ValueError):
+            self.reg.trial(*args, expect=old["review"])
+        for task in ("one", "two", "three"):
+            self.canary(task)
+        self.assertEqual(self.reg.reconcile()["consecutive"]["planning"], 0)
+        self.reg.refresh(self.client)
+        self.assertEqual(self.reg.reconcile()["recover"], ["planning"])
+        self.assertEqual(self.reg.select("test")["state"], "abstained")
+        self.assertTrue(self.reg.reconcile(apply=True)["applied"])
+        self.assertEqual(self.reg.health()["skills"]["planning"]["state"], "clear")
+        self.assertFalse(self.reg.reconcile(apply=True)["applied"])
+        self.assertEqual(self.reg.select("test")["state"], "selected")
+        self.quarantine()
+
+    def test_duplicate_and_partial_wins_do_not_restore(self):
+        self.quarantine()
+        for task in ("one", "two", "two"):
+            self.canary(task)
+        self.reg.refresh(self.client)
+        result = self.reg.reconcile(apply=True)
+        self.assertFalse(result["applied"])
+        self.assertEqual(result["consecutive"]["planning"], 1)
+        self.canary("partial", checks=("passed", "failed"))
+        self.reg.refresh(self.client)
+        self.assertEqual(self.reg.reconcile()["consecutive"]["planning"], 0)
+        self.assertNotIn("test partial", self.reg.path.read_bytes().decode(errors="ignore"))
+
+    def test_rollback_and_manual_retirement(self):
+        self.quarantine()
+        self.publish("alias", "check assumptions")
+        self.assertEqual(self.reg.health()["quarantined"], ["alias"])
+        self.assertEqual(self.reg.select("test")["state"], "abstained")
+        self.reg.rollback(1, expect=self.reg.rollback(1)["review"])
+        self.assertEqual(self.reg.select("test")["state"], "abstained")
+        self.reg.retire("planning", expect=self.reg.retire("planning")["review"])
+        with self.assertRaises(ValueError):
+            self.reg.trial(self.client, uid(1), "test", canary="planning")
+        self.assertFalse(self.reg.reconcile(apply=True)["applied"])
+        self.reg.reinstate("planning", expect=self.reg.reinstate("planning")["review"])
+        self.assertEqual(self.reg.select("test")["state"], "abstained")
+
+    def test_new_instruction_and_canary_scope(self):
+        with self.assertRaises(ValueError):
+            self.reg.trial(self.client, uid(1), "test", canary="planning")
+        self.quarantine()
+        self.publish("replacement", "new text")
+        self.assertEqual(self.reg.select("test")["state"], "selected")
+        with self.assertRaises(ValueError):
+            self.reg.trial(self.client, uid(1), "test", canary="replacement")
+        self.reg.rollback(1, expect=self.reg.rollback(1)["review"])
+        self.assertEqual(self.reg.select("test")["state"], "abstained")
+
+    def test_policy_cli(self):
+        self.submit("passed", "failed")
+        self.reg.refresh(self.client)
+        args = [str(self.reg.path.parent), "ops", "a"*12, "reconcile"]
+        for extra in ([], ["--apply"]):
+            with redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(main(args + extra), 0)
+                self.assertEqual(json.loads(out.getvalue())["applied"], bool(extra))
+        for invalid in (1, 11, True):
+            with self.assertRaises(ValueError):
+                self.reg.reconcile(wins=invalid)
