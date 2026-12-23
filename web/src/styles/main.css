@@ -242,13 +242,21 @@ a:hover {
   opacity: 1 !important;
 }
 .mkt-hero {
+  min-height: calc(100vh - 48px);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
   padding: 72px 24px 96px;
-  background: var(--zf-canvas);
+  background:
+    radial-gradient(ellipse 80% 50% at 50% 0%, var(--zf-hover-tint), transparent 60%),
+    var(--zf-canvas);
+}
+.mkt-hero > .zf-aurora {
+  /* fade the glow out toward the bottom so the hero has no hard edge where it meets the next section */
+  -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 45%, transparent 100%);
 }
 .mkt-hero > :not(.zf-aurora) {
   position: relative; /* paints above the aurora layer, which is the hero's first child */
@@ -256,7 +264,7 @@ a:hover {
 .mkt-hero h1 {
   font-size: clamp(2.75rem, 8vw, 5.5rem);
   font-weight: 600;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.045em;
   line-height: 1.05;
   margin: 0 0 18px;
   color: var(--zf-ink);
@@ -277,7 +285,6 @@ a:hover {
   justify-content: center;
 }
 .mkt-section {
-  text-align: center;
   padding: 96px 24px;
   max-width: 980px;
   margin: 0 auto;
@@ -298,21 +305,26 @@ a:hover {
   line-height: 1.45;
   letter-spacing: -0.015em;
   max-width: 40rem;
-  margin-inline: auto;
 }
-.mkt-section li {
-  text-align: left;
-}
+/* Inverse band: dark on light theme, light on dark theme — never reuse --zf-ink
+   as the band fill (in dark mode ink is already light, which washed out the CTA). */
 .mkt-band {
-  --mkt-band-bg: var(--zf-surface);
-  --mkt-band-fg: var(--zf-ink);
-  --mkt-band-muted: var(--zf-muted);
-  --mkt-band-cta-bg: var(--zf-link-fill);
-  --mkt-band-cta-fg: #ffffff;
+  --mkt-band-bg: #1d1d1f;
+  --mkt-band-fg: #f5f5f7;
+  --mkt-band-muted: #a1a1a6;
+  --mkt-band-cta-bg: #ffffff;
+  --mkt-band-cta-fg: #1d1d1f;
   background: var(--mkt-band-bg);
   color: var(--mkt-band-fg);
-  padding: 96px 24px;
+  padding: 120px 24px;
   text-align: center;
+}
+:root[data-theme='dark'] .mkt-band {
+  --mkt-band-bg: #f5f5f7;
+  --mkt-band-fg: #1d1d1f;
+  --mkt-band-muted: #6e6e73;
+  --mkt-band-cta-bg: #1d1d1f;
+  --mkt-band-cta-fg: #f5f5f7;
 }
 .mkt-band h2 {
   color: var(--mkt-band-fg);
@@ -335,6 +347,12 @@ a:hover {
 .mkt-band .mkt-band-cta:hover:not(:disabled) {
   opacity: 0.92;
   color: var(--mkt-band-cta-fg) !important;
+}
+.mkt-band .zf-btn-secondary {
+  /* The band inverts with the theme (dark in light, light in dark), so its secondary button follows the band, not the page. */
+  color: var(--mkt-band-fg);
+  border-color: color-mix(in srgb, var(--mkt-band-fg) 35%, transparent);
+  background: transparent;
 }
 .mkt-footer {
   border-top: 1px solid var(--zf-hairline);
@@ -1871,7 +1889,6 @@ textarea.input-field {
 .zf-glow[data-tone='danger'] { box-shadow: var(--zf-glow-danger); border-color: transparent; }
 
 .zf-aurora {
-  display: none; /* the flat style has no colour glows; the element stays for layouts that include it */
   position: absolute;
   inset: 0;
   overflow: hidden;

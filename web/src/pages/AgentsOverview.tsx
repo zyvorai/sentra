@@ -73,7 +73,7 @@ export default function AgentsOverview() {
 
   return (
     <div className="space-y-6">
-      <section className="glass-panel sn-hero sn-hero-center relative overflow-hidden">
+      <section className="glass-panel sn-hero relative overflow-hidden">
         <div className="relative max-w-3xl">
           <span className="sn-eyebrow">{o.active > 0 ? `${o.active} running now` : 'Agents ready'}</span>
           <h1 className="sn-headline">
