@@ -193,3 +193,54 @@ class Routing(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             self.upgrade(expect=self.upgrade()["review"])
         self.client.create_session.assert_called_once()
+
+    def supervisor(self):
+        import tempfile
+        from sentra_supervisor import Recovery
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.failed_check()
+        policy = dict(budget_usd=.075, latency_ms=650, replay_safe=True,
+                      expect=self.upgrade()["review"], interval=0, max_polls=2)
+        args = self.client, self.receipt, self.request, self.profiles, self.history
+        return Recovery(directory.name), args, policy
+
+    def test_durable_supervision(self):
+        worker, args, policy = self.supervisor()
+        self.session["status"] = "running"
+        hold = worker.run(*args, **policy)
+        self.assertEqual(hold["reason"], "poll-limit")
+        worker = type(worker)(worker.path.parent)
+        worker.decide(uid(1), revision=hold["revision"], action="resume")
+        with self.assertRaises(ValueError):
+            worker.decide(uid(1), revision=hold["revision"], action="stop")
+        self.session["status"] = "completed"
+        self.client.create_session.side_effect = TimeoutError()
+        self.assertEqual(worker.run(*args, **policy)["reason"], "unconfirmed")
+        self.assertEqual(worker.run(*args, **policy)["state"], "review")
+        self.client.create_session.assert_called_once()
+        self.assertNotIn("private", str(worker.history(uid(1))))
+
+    def test_supervisor_retry(self):
+        worker, args, policy = self.supervisor()
+        def create(**row):
+            self.session.update(row, id=uid(2), agent_version="b"*12)
+            self.client.report.return_value.update(session_id=uid(2), agent="deep", checked=[dict(result="passed")])
+            self.client.events.return_value[0]["session_id"] = uid(2)
+            return self.session
+        self.client.create_session.side_effect = create
+        self.assertEqual(worker.run(*args, **policy)["state"], "passed")
+        self.assertEqual(worker.run(*args, **policy)["retry"]["session_id"], uid(2))
+        self.client.create_session.assert_called_once()
+
+    def test_reconcile_without_resubmission(self):
+        worker, args, policy = self.supervisor()
+        self.client.create_session.side_effect = TimeoutError()
+        hold = worker.run(*args, **policy)
+        opts = dict(budget_usd=.075, latency_ms=650, replay_safe=True, revision=hold["revision"])
+        with self.assertRaisesRegex(ValueError, "no matching"):
+            worker.reconcile(*args, **opts)
+        row = self.client.create_session.call_args.kwargs
+        self.client.list_sessions.return_value = [dict(row, agent_version="b"*12, id=uid(2))]
+        self.assertEqual(worker.reconcile(*args, **opts)["retry"]["session_id"], uid(2))
+        self.client.create_session.assert_called_once()

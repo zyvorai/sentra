@@ -122,3 +122,27 @@ class EvaluationTest(unittest.TestCase):
         for options in ({"min_pass_rate": 90}, {"max_cost": -1}, {"max_regressions": True}):
             with self.assertRaises(ValueError):
                 evaluate_run(self.done, **options)
+
+
+class GateTests(unittest.TestCase):
+    def setUp(self):
+        self.first = run(case("a", cost=.1), case("b", cost=.2))
+        self.last = run(case("a", cost=.3), case("b"), agent_version="f"*12)
+
+    def gate(self):
+        from sentra_evals import release_gate
+        return release_gate([self.first, self.last], baseline_id=self.first["id"],
+                            pin="f"*64, min_pass_rate=.5, max_cost=.4)
+
+    def test_regression_and_cost(self):
+        self.assertTrue(self.gate()["allowed"])
+        self.last["results"][0].update(passed=False, cost=.35)
+        self.assertEqual(self.gate()["trend"][-1]["reasons"], ["regressions", "cost_growth"])
+        self.assertFalse(self.gate()["allowed"])
+
+    def test_missing_case_cost_and_wrong_version(self):
+        self.last["results"][0].pop("cost")
+        self.assertFalse(self.gate()["allowed"])
+        self.last["agent_version"] = "b"*12
+        with self.assertRaises(ValueError):
+            self.gate()

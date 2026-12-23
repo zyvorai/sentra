@@ -37,3 +37,22 @@ PYTHONPATH=../../sdk/agent-runtime-python python3 -m unittest discover -s test
 ```
 
 For a live smoke test open a disposable synced file, cancel a save and check that guest bytes are unchanged. Save again with confirmation. Change the file independently in the guest, then verify a subsequent save is rejected and Compare shows both versions. Create a checkpoint and verify it in machine history.
+
+## Runtime sessions
+
+Install the matching Python SDK and use a trusted interpreter.
+Launch Verified Agent prompts for the runtime URL, token, deployed agent,
+full deployment SHA-256 and text input. Confirm the displayed request and
+retain its request ID. The bridge uses a verified single-item batch. A
+failed or timed-out write requires inspecting the runtime before retry.
+
+Watch Runtime Session polls status and sequence every two seconds for
+up to 60 reads. Cancelling the watch leaves the agent running. Review
+Pending Approval lists records scoped to the selected session. Inspect
+the displayed JSON before choosing Approve Once or Deny. The bridge reads
+the pending record again and refuses a changed digest. Large previews and
+device signature requirements still need the runtime console or phone.
+
+The URL and token are entered per command and sent to the local bridge
+on standard input. Use HTTPS or an explicit loopback IP. Runtime commands
+do not need a local guest machine. Guest file comparisons remain separate.

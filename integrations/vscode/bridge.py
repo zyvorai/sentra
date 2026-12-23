@@ -50,6 +50,12 @@ if __name__ == "__main__":
     try:
         raw = sys.stdin.buffer.read(524289)
         check(len(raw) <= 524288)
-        print(json.dumps(handle(Machine(sys.argv[1]), json.loads(raw))))
+        request = json.loads(raw)
+        if sys.argv[1] == "--runtime":
+            from sentra_operator import connect, operate
+            result = operate(connect(request["url"], request["token"]), request["action"])
+        else:
+            result = handle(Machine(sys.argv[1]), request)
+        print(json.dumps(result))
     except Exception:
         sys.exit("Sentra operation failed. Check the guest agent, file and machine state.")
