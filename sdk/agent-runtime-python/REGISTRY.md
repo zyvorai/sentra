@@ -197,3 +197,70 @@ workloads. Inspect the actual results before trusting the guidance.
 Recovery keeps the qualifying wins as the start of the new health window
 and excludes earlier observations for that digest. Previous records remain
 in SQLite. The next regression can quarantine the skill again.
+
+## Replace a quarantined skill
+
+Use the Python SDK when the original wording should stay blocked.
+The repair workflow proposes fresh text using local templates for
+the skill component and quarantine reasons. It never steers a worker
+with the quarantined instruction. Supply replacement= to prepare if
+the template is inappropriate for the task.
+
+Select 2–16 idle, fork-capable parent sessions on the same trusted runtime,
+owner and deployment. Use distinct tasks and sandboxes. Each task must
+match at least one routing keyword and no exclusions. Use isolated fixtures
+and finite client timeouts. Trial children inherit permissions and can
+consume budget or cause external side effects.
+
+```python
+from sentra_repair import prepare, submit, status, publish
+
+tasks = {
+    parent_a: "Review the migration fixture for missing columns.",
+    parent_b: "Review the migration fixture for duplicate indexes.",
+    parent_c: "Review the migration fixture for invalid references.",
+}
+draft = prepare(registry, client, "schema-check", tasks, budget=6, minimum=2)
+print(draft["instruction"], draft["benchmark"], draft["reasons"])
+```
+
+Keep the task mapping and sensitive draft private. The fork budget counts
+two requests per task, one for the unmodified task and one for the
+replacement. The optional limits argument uses the same [post-run cost
+and latency checks](HARNESS.md#optional-cost-and-latency-checks) as
+cross-task evaluation. Inspect the proposed text, deployment and budget
+before authorizing submission.
+
+```python
+run = submit(registry, client, tasks, draft, expect=draft["review"])
+print(run["state"])
+# Retrieve recorded session receipts later without resubmitting.
+saved = status(registry, draft["review"])
+```
+
+A reservation prevents duplicate submission of the exact reviewed plan
+in this registry. Changed inputs can produce another plan. If interrupted
+between reservation and receipt storage, status returns uncertain. Inspect
+runtime history before any further action. Incomplete or interrupted
+groups cannot publish. Submission does not wait for children. Registry
+changes do not cancel work already authorized.
+
+Once all siblings complete, preview the replacement. Every candidate
+must pass its observed host checks with comparable evidence, no measured
+regression and at least the requested number of improved tasks. A rejected
+result leaves routing unchanged. This compares the replacement with plain
+tasks. It cannot establish superiority to the blocked text or prove actual
+task correctness. Inspect the actual runs before approving publication.
+
+```python
+change = publish(registry, client, tasks, draft)
+print(change)
+# Only for an approved change with a fresh review digest
+committed = publish(registry, client, tasks, draft, expect=change["review"])
+```
+
+Publication repeats scoring and checks the source revision inside the
+write transaction. It creates a new lesson digest under the same name,
+keeps the routing terms and preserves all other entries. The new lesson
+starts with a fresh monitoring history. Rolling back to the prior catalog
+restores its quarantine. A registry change invalidates the draft.
