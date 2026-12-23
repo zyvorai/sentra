@@ -3,6 +3,7 @@
 import json
 from collections import Counter
 
+from sentra_transfer_trials import _measure
 from sentra_experiments import _id, _identity, _require
 from sentra_harness import _contrast, _digest, _evidence
 
@@ -24,6 +25,8 @@ def track(db, receipt, plan, entries, parent):
                     control=control, candidate=row)
         if "canary" in plan:
             pair["canary"] = plan["canary"]
+        if "requests" in plan:
+            pair["requests"] = plan["requests"]
         submitted = row["state"] == control["state"] == "submitted"
         cursor = db.execute("INSERT INTO observations(lesson,candidate,pair,outcome) VALUES (?,?,?,?)",
                    (entries[name]["pin"], row.get("session_id"),
@@ -65,17 +68,24 @@ def refresh(registry, client, limit):
     result = Counter()
     for index, raw in rows:
         try:
-            outcome = _read(client, json.loads(raw))
+            pair = json.loads(raw)
+            outcome = _read(client, pair)
+            if outcome == "improved" and "requests" in pair:
+                metrics = [_measure(client, pair[key]["session_id"], request_digest=digest)
+                           for key, digest in pair["requests"].items()]
+                _require(all(None not in item.values() for item in metrics), "missing usage")
+                pair["usage"] = metrics
         except Exception:
             # Leave inaccessible or malformed evidence unscored for a later check.
             outcome = "unavailable"
         with registry._db() as db:
-            updated = db.execute("""UPDATE observations SET attempts=attempts+1,outcome=?
+            stored = json.dumps(pair) if outcome == "improved" and "usage" in pair else raw
+            updated = db.execute("""UPDATE observations SET attempts=attempts+1,outcome=?,pair=?
                                     WHERE id=? AND outcome='pending' AND pair=?""",
-                                 ("pending" if outcome == "unavailable" else outcome, index, raw))
+                                 ("pending" if outcome == "unavailable" else outcome, stored, index, raw))
             if updated.rowcount:
                 result[outcome] += 1
-                if outcome not in ("improved", "pending", "unavailable"):
+                if stored != raw or outcome not in ("improved", "pending", "unavailable"):
                     registry._stop_failed(db)
     return dict(result)
 

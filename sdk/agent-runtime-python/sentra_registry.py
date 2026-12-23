@@ -6,12 +6,13 @@ import os
 import sqlite3
 import sys
 from contextlib import closing, contextmanager
+from fractions import Fraction
 from pathlib import Path
 
 import sentra_monitor
 from sentra_catalog import _load, _select, _validate
 from sentra_experiments import _id, _identity, _name, _require, _version
-from sentra_harness import _digest, _instruction, probe
+from sentra_harness import _digest, _instruction, _variants, probe
 
 
 def _key(entry):
@@ -20,6 +21,28 @@ def _key(entry):
 
 def _active(catalog, retired):
     return {k: v for k, v in catalog["entries"].items() if _key(v) not in retired}
+
+
+def _capacity(policy, records):
+    """Reserve both siblings as one unit. Compare exact decimal costs."""
+    spent = Fraction()
+    peak = outstanding = 0
+    for outcome, raw in records:
+        if outcome != "improved":
+            outstanding += 1
+            continue
+        usage = json.loads(raw).get("usage")
+        _require(usage is not None and len(usage) == 2, "missing pair measurements")
+        spent += sum(Fraction(str(item["cost_usd"])) for item in usage)
+        peak = max(peak, *(item["latency_ms"] for item in usage))
+    reserve = Fraction(str(policy["reserve_usd"]))
+    balance = Fraction(str(policy["budget_usd"])) - spent
+    free = balance - outstanding * reserve
+    slots = min(policy["max_pending"] - outstanding, free // reserve)
+    return dict(spent_usd=float(spent), reserved_usd=float(outstanding * reserve),
+                available_usd=float(max(free, 0)), slots=max(slots, 0),
+                peak_latency_ms=peak, over_latency=peak > policy["max_latency_ms"],
+                over_budget=balance < 0)
 
 
 class Registry:
@@ -190,8 +213,8 @@ class Registry:
             return receipt
 
     def _progress(self, db, head):
-        rows = db.execute("""SELECT COALESCE(o.outcome,'uncertain') FROM rollout_trials r
-            LEFT JOIN observations o ON o.id=r.observation WHERE stage=?""", (head["review"],))
+        rows = db.execute("""SELECT COALESCE(o.outcome,'uncertain'),o.pair FROM rollout_trials r
+            LEFT JOIN observations o ON o.id=r.observation WHERE stage=?""", (head["review"],)).fetchall()
         outcomes = [row[0] for row in rows]
         policy = head["target"]
         phases = policy.get("phases", [policy])
@@ -212,7 +235,20 @@ class Registry:
             state = "sampling"
         else:
             state = "ready" if improved == policy["samples"] else "waiting"
-        return dict(state=state, required=policy["samples"], submitted=len(outcomes),
+        extra = {}
+        if "resources" in policy:
+            usage = _capacity(policy["resources"], rows)
+            extra["resources"] = usage
+            usage["slots"] = min(usage["slots"], end - len(outcomes))
+            if usage["over_budget"] or usage["over_latency"]:
+                extra["reason"] = "budget-exceeded" if usage["over_budget"] else "latency-exceeded"
+                state = "failed"
+            elif state == "sampling" and not usage["slots"]:
+                state = "throttled" if "pending" in outcomes else "failed"
+                extra["reason"] = "awaiting-usage" if state == "throttled" else "insufficient-reserve"
+            if state != "sampling":
+                usage["slots"] = 0
+        return dict(state=state, **extra, required=policy["samples"], submitted=len(outcomes),
                     improved=improved, pending=outcomes.count("pending"),
                     phase=number, phases=len(phases), percent=phase["percent"],
                     phase_required=phase["samples"], phase_submitted=len(outcomes)-start,
@@ -276,6 +312,12 @@ class Registry:
             if expect is None:
                 return plan
             _require(plan["edits"] and expect == plan["review"], "empty or stale selection")
+            if "resources" in policy:
+                variants = _variants(task, plan["edits"])
+                plan["requests"] = {
+                    key: _digest({"instruction": variants[label]})
+                    for key, label in zip(("control", "candidate"), variants)
+                }
             row = db.execute("INSERT OR IGNORE INTO rollout_trials(stage,parent,task) VALUES (?,?,?)",
                              (stage, parent_id, task_pin))
             _require(row.rowcount == 1, "duplicate parent or task")

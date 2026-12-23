@@ -78,7 +78,7 @@ def _stamp(event):
     return at
 
 
-def _measure(client, sid, instruction):
+def _measure(client, sid, instruction=None, *, request_digest=None):
     """Accept a single matching steering request and a single subsequent result."""
     start = end = cost = None
     latest = client.get_session(sid)
@@ -89,7 +89,8 @@ def _measure(client, sid, instruction):
                  and cursor < 10000, "invalid or oversized trial history")
         cursor += 1
         if event["kind"] == "session.steer.requested":
-            _require(start is None and end is None and event["data"] == {"instruction": instruction},
+            expected = request_digest if request_digest is not None else _digest({"instruction": instruction})
+            _require(start is None and end is None and _digest(event["data"]) == expected,
                      "unexpected steering request")
             start = _stamp(event)
         elif event["kind"] == "session.result":
