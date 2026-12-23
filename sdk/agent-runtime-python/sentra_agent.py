@@ -149,6 +149,11 @@ class Client:
         from sentra_router import route
         return route(self, request, profiles, history, **options)
 
+    def escalate_route(self, receipt, request, profiles, history, **options):
+        """Review or apply a single budgeted upgrade after a failed host check."""
+        from sentra_router import escalate
+        return escalate(self, receipt, request, profiles, history, **options)
+
     def observe_route(self, receipt):
         """Read a terminal routed session for future routing decisions."""
         from sentra_router import observe

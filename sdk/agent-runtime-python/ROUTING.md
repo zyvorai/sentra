@@ -70,3 +70,50 @@ The router never automatically retries on another deployment.
 Receipts and observations omit task and result bodies. Keep these records
 private and trusted. A review digest detects changed inputs and provides
 no authentication of externally supplied history.
+
+## Escalate once after a failed host check
+
+For repeatable work, approve a fallback policy before the original run
+finishes. Use the accepted or existing receipt from the first route and
+the original request. Only authorize replay when another deployment can
+safely receive the same input and repeating the work is safe. External
+side effects from the original run are not undone.
+
+```python
+policy = dict(budget_usd=0.12, latency_ms=3000, min_success_pct=90,
+              replay_safe=True)
+args = receipt, request, profiles, history
+preview = client.escalate_route(*args, **policy)
+print(preview)
+```
+
+Review the eligible higher-capacity deployments and the combined limits.
+Keep the approved digest and inputs unchanged. On terminal notification
+for the original session, apply the approved policy once.
+
+```python
+result = client.escalate_route(*args, **policy, expect=preview["review"])
+if result["state"] in ("accepted", "existing"):
+    print(result["agent"], result["session_id"])
+```
+
+The SDK checks the original request, deployment and host evidence.
+Only a completed run with an explicit failed check and a reported cost
+can trigger another session. The SDK deducts original cost and elapsed
+session time before ranking the stronger profiles for the same task
+complexity. A different deployment digest and strictly higher declared
+capacity are required. The capacity label is an operator assessment.
+No model output or host failure text is appended to the retry.
+
+The budget limits estimated admission. Actual charges and completion time
+can exceed estimates. No background worker polls the session. A successful
+original returns `passed`. Missing checks, missing cost and terminal runtime
+failures return `unverified`, `unknown-cost` and `runtime-failure`. A
+pending session or inconsistent evidence raises an error. Other stops
+include `no-upgrade`, `exhausted` and `abstained`.
+
+Reserve the request ID prefix `escalate-` for this workflow. Each original
+session gets a deterministic retry key and the SDK refuses to escalate
+that retry again. Serialize callers and retain the approved policy.
+After a timeout inspect the key in the preview before taking further
+action. The same inventory and cross-agent concurrency limits apply.
