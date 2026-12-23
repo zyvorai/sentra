@@ -122,3 +122,62 @@ def evaluate_run(run, *, baseline=None, min_pass_rate=1.0, max_cost=None, max_re
         "ok": not reasons, "reasons": reasons, "current": summary, "baseline": previous,
         "regressions": regressions, "recovered": recovered, "added": added, "removed": removed,
     }
+
+
+def release_gate(runs, *, pin, baseline_id, max_cost, min_pass_rate=1.0, max_cost_growth=0):
+    """Compare an ordered replay series against a fixed golden run. Last run is the candidate."""
+    import re
+    from fractions import Fraction
+    if not isinstance(pin, str) or not re.fullmatch("[a-f0-9]{64}", pin):
+        raise ValueError("invalid candidate digest")
+    _number(max_cost, "budget")
+    _number(max_cost_growth, "growth")
+    if not isinstance(runs, list) or not 2 <= len(runs) <= 1000:
+        raise ValueError("expected 2-1000 ordered runs")
+    ids = [_identity(run)[0] for run in runs]
+    if len(set(ids)) != len(ids) or ids[0] != baseline_id or runs[-1]["agent_version"] != pin[:12]:
+        raise ValueError("unexpected run identity")
+    baseline = runs[0]
+    _, first = _snapshot(baseline)
+    if first["errors"] or first["cost_samples"] != first["total"]:
+        raise ValueError("invalid golden run")
+    trend = []
+    for index, run in enumerate(runs):
+        verdict = evaluate_run(run, baseline=baseline if index else None,
+                               min_pass_rate=min_pass_rate, max_cost=max_cost)
+        stats = verdict["current"]
+        reasons = list(verdict["reasons"])
+        if stats["cost_samples"] == stats["total"]:
+            cost = sum(Fraction(str(row["cost"])) for row in run["results"])
+            if not index:
+                reference = cost
+            if cost > reference*(1+Fraction(str(max_cost_growth))):
+                reasons.append("cost_growth")
+            if "cost" in reasons and cost <= Fraction(str(max_cost)):
+                reasons.remove("cost")
+            if "cost" not in reasons and cost > Fraction(str(max_cost)):
+                reasons.append("cost")
+        trend.append(dict(version=run["agent_version"], run=run["id"], reasons=reasons,
+                          regressions=len(verdict["regressions"]), **stats))
+    return dict(agent=baseline["agent"], eval_id=baseline["eval_id"], pin=pin,
+                allowed=not trend[-1]["reasons"], trend=trend)
+
+
+def gate_cli():
+    """CI exit codes: 0 pass, 1 held, 2 invalid input."""
+    import argparse
+    import json
+    import sys
+    parser = argparse.ArgumentParser(description="Check a golden evaluation series from stdin")
+    parser.add_argument("--pin", required=True)
+    parser.add_argument("--baseline-id", required=True)
+    parser.add_argument("--max-cost", required=True, type=float)
+    parser.add_argument("--min-pass-rate", type=float, default=1)
+    parser.add_argument("--max-cost-growth", type=float, default=0)
+    args = parser.parse_args()
+    try:
+        result = release_gate(json.load(sys.stdin), **vars(args))
+    except (ValueError, TypeError, KeyError, OverflowError):
+        parser.error("invalid evaluation evidence or limits")
+    print(json.dumps(result, sort_keys=True))
+    return int(not result["allowed"])

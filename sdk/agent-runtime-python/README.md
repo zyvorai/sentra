@@ -3,6 +3,8 @@
 Use Python 3.10+ to operate already deployed agents. The client uses only the
 standard library. Agent code still runs in the configured guest runtime.
 
+[Operator workflows](OPERATIONS.md) covers durable recovery, signed skill releases, reviewed team runs, project transfer policy and editor operations.
+
 [Adaptive model routing](ROUTING.md) compares pinned model-specific deployments using cost, latency and recent outcomes.
 
 [Instruction experiments](HARNESS.md) compare sibling runs, retest combined guidance and save operator-reviewed lessons.

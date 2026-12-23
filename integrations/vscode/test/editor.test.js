@@ -92,3 +92,28 @@ test('open, compare, write, checkpoint and close selected document', async () =>
   close({uri})
   assert.throws(() => fs.readFile(uri), /denied/)
 })
+
+test('runtime approval requires confirmation and uses the selected record digest', async () => {
+  const handlers = {}, calls = []
+  let choice
+  const window = {
+    showInputBox:async ({prompt}) => prompt.startsWith('Session') ? 'sid' : 'test',
+    showQuickPick:async rows => rows[0], showErrorMessage:assert.fail,
+    showWarningMessage:async () => choice, showInformationMessage:async () => {}
+  }
+  const workspace = {isTrusted:true, getConfiguration:() => ({get:() => 'python3'}),
+    registerFileSystemProvider:() => {}, onDidCloseTextDocument:() => {}}
+  register({workspace, window, EventEmitter:class {}, Disposable:class {},
+    commands:{registerCommand:(id,fn) => { handlers[id] = fn }}},
+    {subscriptions:[]}, async (_, directory, request) => {
+      assert.equal(directory, '--runtime')
+      calls.push(request.action)
+      if (request.action.op === 'pending') return [{id:'one', review:'pin'}]
+      return {decision:'approved'}
+    })
+  await handlers['sentra.review']()
+  assert.equal(calls.length, 1)
+  choice = 'Approve Once'
+  await handlers['sentra.review']()
+  assert.deepEqual(calls.at(-1), {op:'decide', session:'sid', review:'pin', decision:'approved'})
+})

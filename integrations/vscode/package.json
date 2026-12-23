@@ -14,6 +14,9 @@
   "scripts": {"test":"node --test test/*.test.js"},
   "contributes": {
     "commands": [
+      {"command":"sentra.launch","title":"Sentra: Launch Verified Agent"},
+      {"command":"sentra.watch","title":"Sentra: Watch Runtime Session"},
+      {"command":"sentra.review","title":"Sentra: Review Pending Approval"},
       {"command":"sentra.open","title":"Sentra: Open Guest File"},
       {"command":"sentra.diff","title":"Sentra: Compare with Current Guest File","enablement":"resourceScheme == sentra-vm"},
       {"command":"sentra.checkpoint","title":"Sentra: Checkpoint Local Machine","enablement":"resourceScheme == sentra-vm"}

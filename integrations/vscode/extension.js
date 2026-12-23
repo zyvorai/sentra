@@ -53,6 +53,70 @@ function register(v, context, run = invoke) {
       try { await action() } catch (error) { await window.showErrorMessage(error.message) }
     }))
   }
+  async function runtime() {
+    const url = await window.showInputBox({prompt:'Runtime URL (HTTPS or loopback)', value:'http://127.0.0.1:9096'})
+    if (!url) return
+    const token = await window.showInputBox({prompt:'Bearer token for this command (empty for local)', password:true})
+    if (token === undefined) return
+    const python = workspace.getConfiguration('sentra').get('pythonPath', 'python3')
+    return action => {
+      if (!workspace.isTrusted) throw new Error('Workspace trust changed.')
+      return run(python, '--runtime', {url, token, action})
+    }
+  }
+  command('sentra.launch', async () => {
+    const call = await runtime()
+    if (!call) return
+    const agent = await window.showInputBox({prompt:'Deployed agent name'})
+    if (!agent) return
+    const pin = await window.showInputBox({prompt:'Full SHA-256 deployment digest'})
+    if (!pin) return
+    const input = await window.showInputBox({prompt:'Task text sent to this agent'})
+    if (!input) return
+    const request_id = randomUUID()
+    if (await window.showWarningMessage('Start a verified session?', {modal:true,
+      detail:JSON.stringify({agent,pin,request_id,input})}, 'Launch') !== 'Launch') return
+    const reply = await call({op:'launch', request:{agent, expected_digest_sha256:pin, input, request_id}})
+    await window.showInformationMessage('Sentra ' + reply.state + ' · ' + (reply.session_id || request_id))
+  })
+  command('sentra.watch', async () => {
+    const session = await window.showInputBox({prompt:'Session UUID'})
+    if (!session) return
+    const call = await runtime()
+    if (!call) return
+    await window.withProgress({location:v.ProgressLocation.Notification, cancellable:true,
+      title:'Sentra ' + session}, async (progress, cancel) => {
+      for (let i = 0; i < 60 && !cancel.isCancellationRequested; i++) {
+        const row = await call({op:'status', session})
+        progress.report({message:row.status + ' · event ' + row.sequence})
+        if (['completed','failed','expired','cancelled'].includes(row.status)) {
+          await window.showInformationMessage('Sentra ' + session + ' · ' + row.status)
+          return
+        }
+        await new Promise(resolve => setTimeout(resolve, 2000))
+      }
+    })
+  })
+  command('sentra.review', async () => {
+    const session = await window.showInputBox({prompt:'Session UUID'})
+    if (!session) return
+    const call = await runtime()
+    if (!call) return
+    const rows = await call({op:'pending', session})
+    if (!rows.length) return window.showInformationMessage('No pending approvals.')
+    const item = await window.showQuickPick(rows.map(row => ({label:row.id,row})))
+    if (!item) return
+    const detail = JSON.stringify(item.row, null, 2).replace(/[^\x20-\x7e\n]/g,
+      c => '\\u' + c.charCodeAt(0).toString(16).padStart(4,'0'))
+    if (detail.length > 3000) throw new Error('Large preview. Review this decision in the runtime console.')
+    const choice = await window.showWarningMessage('Review the complete action before deciding.',
+      {modal:true, detail}, 'Approve Once', 'Deny')
+    if (!['Approve Once','Deny'].includes(choice)) return
+    const result = await call({op:'decide', session, review:item.row.review,
+      decision:choice === 'Approve Once' ? 'approved' : 'denied'})
+    if (result.apply_error) throw new Error('Decision recorded but application failed. Inspect the runtime.')
+    await window.showInformationMessage('Sentra decision recorded: ' + result.decision)
+  })
   command('sentra.open', async () => {
     const [folder] = await window.showOpenDialog({canSelectFiles:false, canSelectFolders:true,
       canSelectMany:false, openLabel:'Select Trusted Sentra Machine Directory'}) || []
