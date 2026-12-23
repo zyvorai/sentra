@@ -555,3 +555,11 @@ lab host; CI does not start a Janus NodePort. On a lab with
 [`scripts/smoke-ai-janus-lab.sh`](https://github.com/zyvorai/sentra/blob/main/scripts/smoke-ai-janus-lab.sh) for nodes,
 gateway chat, MIG catalog, and admit. Workflow file:
 [`.github/workflows/ai-workloads.yml`](https://github.com/zyvorai/sentra/blob/main/.github/workflows/ai-workloads.yml).
+
+### Invalid Raft membership
+
+Setting FLUXVM_AI_RAFT_PEERS explicitly requests distributed operation.
+An empty list, missing local voter, duplicate voter ID or address, invalid
+port or missing token prevents startup of the Raft member. Placement and
+counter admission remain unavailable without a valid leader. For a
+deliberate single-node deployment, unset the peers variable entirely.
