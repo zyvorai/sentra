@@ -193,17 +193,30 @@ class Registry:
         rows = db.execute("""SELECT COALESCE(o.outcome,'uncertain') FROM rollout_trials r
             LEFT JOIN observations o ON o.id=r.observation WHERE stage=?""", (head["review"],))
         outcomes = [row[0] for row in rows]
-        required = head["target"]["samples"]
+        policy = head["target"]
+        phases = policy.get("phases", [policy])
+        improved = outcomes.count("improved")
+        # Only full wins unlock the next cohort. Reservations and pending
+        # pairs consume capacity but never count toward advancement.
+        start = 0
+        for number, phase in enumerate(phases, 1):
+            end = start + phase["samples"]
+            if improved < end or number == len(phases):
+                break
+            start = end
         if any(x not in ("pending", "improved", "uncertain") for x in outcomes):
             state = "failed"
         elif "uncertain" in outcomes:
             state = "uncertain"
-        elif len(outcomes) < required:
+        elif len(outcomes) < end:
             state = "sampling"
         else:
-            state = "ready" if "pending" not in outcomes else "waiting"
-        return dict(state=state, required=required, submitted=len(outcomes),
-                    improved=outcomes.count("improved"), pending=outcomes.count("pending"))
+            state = "ready" if improved == policy["samples"] else "waiting"
+        return dict(state=state, required=policy["samples"], submitted=len(outcomes),
+                    improved=improved, pending=outcomes.count("pending"),
+                    phase=number, phases=len(phases), percent=phase["percent"],
+                    phase_required=phase["samples"], phase_submitted=len(outcomes)-start,
+                    phase_improved=improved-start, remaining_forks=2*(policy["samples"]-len(outcomes)))
 
     def rollout_status(self):
         with self._db() as db:
@@ -244,9 +257,10 @@ class Registry:
             head = self._head(db)
             _require(head.get("action") == "stage" and head["review"] == stage, "stale rollout")
             policy = head["target"]
-            _require(self._progress(db, head)["state"] == "sampling", "sampling stopped")
+            progress = self._progress(db, head)
+            _require(progress["state"] == "sampling", "sampling stopped")
             bucket = int(_digest([stage, parent_id]), 16) % 100
-            if bucket >= policy["percent"]:
+            if bucket >= progress["percent"]:
                 _require(expect is None, "parent outside cohort")
                 return dict(state="holdout", forks=0)
             catalog = self._catalog(db, policy["candidate"])
@@ -255,6 +269,9 @@ class Registry:
             catalog["entries"] = entries
             plan = _select(catalog, policy["candidate"], task, 1, True)
             plan["canary"] = task_pin
+            if "phases" in policy:
+                plan.update(phase=progress["phase"], percent=progress["percent"])
+                plan["review"] = _digest([plan["review"], plan["phase"], plan["percent"]])
             plan["review"] = _digest([stage, parent_id, parent["sandbox_id"], identity, plan["review"]])
             if expect is None:
                 return plan

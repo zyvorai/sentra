@@ -100,6 +100,28 @@ def status(registry, review):
     return json.loads(row[0]) if row[0] else dict(state="uncertain")
 
 
+def _rollout_policy(policy):
+    """Preserve fixed policies and bind every progressive phase to the review."""
+    _require(isinstance(policy, dict), "invalid rollout policy")
+    progressive = set(policy) == {"phases"}
+    phases = policy["phases"] if progressive else [policy]
+    _require(isinstance(phases, list) and (2 if progressive else 1) <= len(phases) <= 16,
+             "invalid phase count")
+    previous = total = 0
+    for phase in phases:
+        _require(isinstance(phase, dict) and set(phase) == {"percent", "samples"}
+                 and type(phase["percent"]) is int and previous < phase["percent"] <= 100
+                 and type(phase["samples"]) is int and 2 <= phase["samples"] <= 32,
+                 "invalid rollout policy")
+        previous = phase["percent"]
+        total += phase["samples"]
+    _require(total <= 32, "rollout exceeds 32 pairs")
+    if progressive:
+        _require(previous == 100, "final phase must reach 100 percent")
+        return dict(phases=[dict(phase) for phase in phases], samples=total)
+    return dict(policy)
+
+
 def publish(registry, client, tasks, draft, *, expect=None, rollout=None):
     """Preview a validated replacement or commit the exact reviewed revision."""
     body = dict(draft)
@@ -123,10 +145,6 @@ def publish(registry, client, tasks, draft, *, expect=None, rollout=None):
     _require(len(json.dumps(catalog).encode()) <= 4 << 20, "catalog too large")
     target = dict(name=name, repair=review, scores=result["scores"])
     if rollout is not None:
-        _require(isinstance(rollout, dict) and set(rollout) == {"percent", "samples"}
-                 and type(rollout["percent"]) is int and 1 <= rollout["percent"] <= 100
-                 and type(rollout["samples"]) is int and 2 <= rollout["samples"] <= 32,
-                 "invalid rollout policy")
-        target.update(rollout, candidate=_digest(catalog))
+        target.update(_rollout_policy(rollout), candidate=_digest(catalog))
         return registry._change("stage", target, expect, catalog, expected_head=head["review"])
     return registry._change("repair", target, expect, catalog, expected_head=head["review"])

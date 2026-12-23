@@ -314,3 +314,46 @@ if progress["state"] == "ready" and progress["stage"] == stage:
 To stop early, preview with `registry.abort(stage)` and repeat with the
 returned review digest as `expect`. Promotion requires every sample to
 improve. After promotion, use ordinary registry monitoring and reconciliation.
+
+### Expand the canary cohort in phases
+
+For automatic expansion, use the following policy in place of the fixed
+percentage above. Review the entire schedule before approving the stage.
+
+```python
+policy = {"phases": [
+    {"percent": 5, "samples": 2},
+    {"percent": 25, "samples": 3},
+    {"percent": 50, "samples": 4},
+    {"percent": 100, "samples": 6},
+]}
+```
+
+This schedule allows 15 pairs, or up to 30 additional forks. Each phase
+specifies new pairs. Percentages apply to eligible parent buckets, so the
+observed fraction can vary in a small population. A parent in bucket 20
+is held out at 5% and can be offered again at 25%. Earlier buckets stay
+eligible, but a parent or task already sampled cannot be reused.
+
+Use 2–16 strictly increasing integer percentages from 1 through 100,
+ending at 100. Require at least two pairs per phase and at most 32
+pairs across the whole schedule. The stage digest stays constant.
+A trial preview expires when the phase changes.
+
+After each refresh, inspect progress using the same registry, even after
+a process restart.
+
+```python
+progress = registry.rollout_status()
+if progress.get("stage") == stage:
+    print(progress["phase"], progress["phases"], progress["percent"])
+    print(progress["phase_improved"], progress["phase_required"])
+    print(progress["state"], progress["remaining_forks"])
+```
+
+Each phase opens automatically once every pair in the preceding phase
+has improved. Pending pairs occupy slots. An uncertain reservation stops
+sampling. A failed comparison closes the whole rollout and records the
+phase in the auto-abort revision. The remaining fork count excludes all
+reserved pairs. Expansion starts no remote work on its own. Even at
+100%, normal selection stays unchanged until reviewed promotion.

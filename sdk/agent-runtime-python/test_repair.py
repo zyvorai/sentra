@@ -208,3 +208,93 @@ class Repair(unittest.TestCase):
         self.assertEqual(self.reg.rollout_status()["state"], "uncertain")
         with self.assertRaisesRegex(ValueError, "sampling stopped"):
             self.sample(stage, 2, "fixture two")
+
+    def progressive(self):
+        draft = self.run_repair()
+        policy = dict(phases=[dict(percent=p, samples=2) for p in (5, 25, 50, 100)])
+        change = publish(*self.args, draft, rollout=policy)
+        stage = change["review"]
+        self.assertEqual(change["target"]["samples"], 8)
+        policy["phases"][0]["percent"] = 10
+        with self.assertRaisesRegex(ValueError, "plan changed"):
+            publish(*self.args, draft, rollout=policy, expect=stage)
+        policy["phases"][0]["percent"] = 5
+        publish(*self.args, draft, rollout=policy, expect=stage)
+        return stage
+
+    def cohort(self, stage, low, high, count=2):
+        parents = []
+        for i in range(10000, 20000):
+            if low <= int(_digest([stage, uid(i)]), 16) % 100 < high:
+                self.sessions[uid(i)] = session(i)
+                parents.append(i)
+                if len(parents) == count:
+                    return parents
+        self.fail("missing cohort")
+
+    def complete_pair(self, receipt, regression=False):
+        for index, row in enumerate(receipt["trials"]):
+            sid = row["session_id"]
+            self.sessions[sid]["status"] = "completed"
+            result = "passed" if bool(index) != regression else "failed"
+            self.reports[sid] = dict(report(1, result), session_id=sid)
+
+    def test_progressive_expansion(self):
+        stage = self.progressive()
+        low = 0
+        for number, percent in enumerate((5, 25, 50, 100), 1):
+            parents = self.cohort(stage, low, percent)
+            progress = self.reg.rollout_status()
+            self.assertEqual((progress["phase"], progress["percent"]), (number, percent))
+            self.assertEqual(progress["phase_submitted"], 0)
+            self.assertEqual(progress["remaining_forks"], 4*(5-number))
+            if percent < 100:
+                parent = self.cohort(stage, percent, percent+1, 1)[0]
+                preview = self.reg.rollout_trial(self.client, uid(parent), "fixture", stage=stage)
+                self.assertEqual(preview["state"], "holdout")
+            pairs = [self.sample(stage, i, f"fixture {i}") for i in parents]
+            self.complete_pair(pairs[1])
+            self.reg.refresh(self.client)
+            progress = self.reg.rollout_status()
+            self.assertEqual((progress["state"], progress["phase_improved"]), ("waiting", 1))
+            with self.assertRaisesRegex(ValueError, "not ready"):
+                self.reg.promote(stage)
+            self.complete_pair(pairs[0])
+            self.reg.refresh(self.client)
+            low = percent
+        progress = self.reg.rollout_status()
+        self.assertEqual((progress["state"], progress["remaining_forks"]), ("ready", 0))
+        self.assertEqual(self.client.fork_session.call_count, 20)
+        self.assertEqual(self.reg.select("fixture")["state"], "abstained")
+        self.reg.promote(stage, expect=self.reg.promote(stage)["review"])
+        self.assertEqual(self.reg.select("fixture")["state"], "selected")
+
+    def test_progressive_restart_and_late_regression(self):
+        stage = self.progressive()
+        a, b, c = self.cohort(stage, 0, 5, 3)
+        stale = self.reg.rollout_trial(self.client, uid(c), "fixture stale", stage=stage)
+        for i in (a, b):
+            self.complete_pair(self.sample(stage, i, f"fixture {i}"))
+        self.reg.refresh(self.client)
+        self.reg = Registry(self.root / "registry", **self.reg.scope)
+        self.assertEqual(self.reg.rollout_status()["percent"], 25)
+        with self.assertRaisesRegex(ValueError, "stale selection"):
+            self.reg.rollout_trial(self.client, uid(c), "fixture stale", stage=stage,
+                                   expect=stale["review"])
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            self.sample(stage, a, "fixture repeat")
+        self.complete_pair(self.sample(stage, c, "fixture new"), regression=True)
+        self.reg.refresh(self.client)
+        head = self.reg.history()[0]
+        self.assertEqual((head["action"], head["target"]["phase"]), ("auto-abort", 2))
+        self.assertEqual(self.reg.health()["quarantined"], ["guide"])
+
+    def test_progressive_policy_validation(self):
+        draft = self.run_repair()
+        for schedule in ([], [(100, 2)], [(10, 2), (50, 2)], [(5, 1), (100, 2)],
+                         [(5, 2), (5, 2), (100, 2)], [(True, 2), (100, 2)],
+                         [(50, 20), (100, 13)], [(50, 2), (25, 2), (100, 2)]):
+            policy = dict(phases=[dict(percent=p, samples=n) for p, n in schedule])
+            with self.subTest(schedule=schedule), self.assertRaises(ValueError):
+                publish(*self.args, draft, rollout=policy)
+        self.assertEqual(self.reg.rollout_status()["state"], "inactive")
