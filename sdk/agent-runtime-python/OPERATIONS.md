@@ -454,8 +454,22 @@ journal and policy (claim/resolve/warning minutes). On retry, deduplicate
 by journal, policy and event cursor. The Python deadline_events function
 also accepts a limit from 1 through 500.
 
-Only event polls record changes. A condition that starts and ends between
-polls can be missed. Ordinary dashboards and aggregate reports do not advance
-the feed. Events include review IDs and operator labels. Keep them private.
-History accumulates in behavior.sqlite without automatic pruning. Monitor
-disk usage. No external alerts are sent.
+After the first event poll for a policy, the desk records each change in
+ownership, status or incident evidence in the same transaction as the case.
+The next poll replays those intervals before evaluating the current queue.
+For example, a case claimed after 20 minutes and resolved after 70 minutes
+between two polls produces both claim and resolution breaches with default
+settings. A recovered warning can already be cleared later in the same page.
+Use observed_ms for collection time and due_ms for the original deadline.
+Read all available pages before paging someone about a historical breach.
+
+On upgrade, existing cursors remain valid. The first poll establishes a new
+baseline and cannot reconstruct earlier gaps. Upgrade every desk writer
+sharing the journal. Keep the system clock synchronized. A poll with a clock
+earlier than the last successful sample for that policy fails.
+
+Ordinary dashboards and aggregate reports do not advance the feed. Temporary
+intervals are reclaimed as all sampled policies advance, retaining one cursor
+row. An abandoned policy can delay cleanup. Event history accumulates in
+behavior.sqlite without automatic pruning. Monitor disk usage and protect
+review IDs and operator labels. No external alerts are sent.
