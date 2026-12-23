@@ -17,6 +17,7 @@ def initialize(db):
 
 def track(db, receipt, plan, entries, parent):
     control, *candidates = receipt["trials"]
+    ids = []
     for row in candidates:
         name = plan["choices"][row["component"]]["name"]
         pair = dict(parent=parent["id"], scope=_digest([_identity(parent), parent["sandbox_id"]]),
@@ -24,9 +25,11 @@ def track(db, receipt, plan, entries, parent):
         if "canary" in plan:
             pair["canary"] = plan["canary"]
         submitted = row["state"] == control["state"] == "submitted"
-        db.execute("INSERT INTO observations(lesson,candidate,pair,outcome) VALUES (?,?,?,?)",
+        cursor = db.execute("INSERT INTO observations(lesson,candidate,pair,outcome) VALUES (?,?,?,?)",
                    (entries[name]["pin"], row.get("session_id"),
                     json.dumps(pair), "pending" if submitted else "incomplete"))
+        ids.append(cursor.lastrowid)
+    return ids
 
 
 def _read(client, pair):
@@ -72,6 +75,8 @@ def refresh(registry, client, limit):
                                  ("pending" if outcome == "unavailable" else outcome, index, raw))
             if updated.rowcount:
                 result[outcome] += 1
+                if outcome not in ("improved", "pending", "unavailable"):
+                    registry._stop_failed(db)
     return dict(result)
 
 
