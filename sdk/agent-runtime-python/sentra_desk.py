@@ -7,7 +7,7 @@ import time
 from contextlib import contextmanager
 
 from sentra_behavior import _journal
-from sentra_experiments import _id, _require
+from sentra_experiments import _id, _name, _require
 from sentra_harness import _digest
 
 _STATES = ("alert", "reserved", "cancelled", "unconfirmed", "interrupted", "already-reserved")
@@ -27,6 +27,8 @@ def _desk(directory):
             review TEXT, revision INTEGER, actor TEXT, action TEXT, at INTEGER)""")
         db.execute("CREATE TABLE IF NOT EXISTS progress(id INTEGER PRIMARY KEY, cursor INTEGER)")
         db.execute("INSERT OR IGNORE INTO progress VALUES(1,0)")
+        db.execute("""CREATE TABLE IF NOT EXISTS handoffs(
+            review TEXT PRIMARY KEY, revision INTEGER, recipient TEXT, expires INTEGER)""")
         yield db
 
 
@@ -55,19 +57,52 @@ def queue(directory, *, status="open", after=0, limit=50):
                      revision=revision, status=status) for seq, sid, raw, owner, revision in rows]
 
 
-def _transition(db, review, revision, actor, action):
-    _require(action in ("claim", "release", "resolve") and type(revision) is int,
-             "invalid incident action")
+def _offers(db):
+    """Only expose offers for the exact claimed revision reviewed by the sender."""
+    return {review: dict(recipient=recipient, expires=expires)
+            for review, recipient, expires in db.execute("""
+                SELECT review,recipient,expires FROM handoffs JOIN cases USING(review,revision)
+                WHERE status='claimed' AND expires>?""", (int(time.time()),))}
+
+
+def _transition(db, review, revision, actor, action, *, recipient=None):
+    _require(action in ("claim", "release", "resolve", "offer", "accept", "decline", "withdraw")
+             and type(revision) is int, "invalid incident action")
     _sync(db)
     row = db.execute("SELECT status,owner FROM cases WHERE review=? AND revision=?",
                      (review, revision)).fetchone()
-    _require(row == (("open", None) if action == "claim" else ("claimed", actor)),
-             "stale incident or wrong owner")
-    status = {"claim": "claimed", "release": "open", "resolve": "resolved"}[action]
-    owner = None if action == "release" else actor
+    _require(row is not None, "stale incident")
+    status, owner = row
+    now = int(time.time())
+    entry = action
+    if action == "claim":
+        _require(status == "open" and owner is None, "already claimed")
+        status, owner = "claimed", actor
+    else:
+        _require(status == "claimed", "incident not claimed")
+        pending = db.execute("""SELECT recipient FROM handoffs WHERE review=? AND revision=?
+            AND expires>?""", (review, revision, now)).fetchone()
+        if action in ("accept", "decline"):
+            _require(pending == (actor,), "no pending handoff for actor")
+            if action == "accept":
+                owner = actor
+        else:
+            _require(owner == actor, "wrong owner")
+            if action == "offer":
+                _require(not pending and _name(recipient) != owner, "invalid handoff")
+                entry = "offered to " + recipient
+            elif action == "withdraw":
+                _require(pending, "no pending handoff")
+            elif action == "release":
+                status, owner = "open", None
+            else:
+                status = "resolved"
+    db.execute("DELETE FROM handoffs WHERE review=?", (review,))
+    if action == "offer":
+        db.execute("INSERT INTO handoffs VALUES(?,?,?,?)", (review, revision+1, recipient, now+900))
     db.execute("UPDATE cases SET status=?,owner=?,revision=revision+1 WHERE review=?",
                (status, owner, review))
-    db.execute("INSERT INTO triage VALUES(?,?,?,?,?)", (review, revision+1, actor, action, int(time.time())))
+    db.execute("INSERT INTO triage VALUES(?,?,?,?,?)", (review, revision+1, actor, entry, now))
     return dict(status=status, revision=revision+1, owner=owner)
 
 
@@ -96,6 +131,7 @@ class TeamsDesk:
         self.users = {_id(key): value for key, value in users.items()}
         self.responders = {_id(key) for key in responders}
         _require(self.responders <= self.users.keys() and
+                 len({self.users[u] for u in self.responders}) == len(self.responders) and
                  all(re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,31}", v) for v in self.users.values()),
                  "invalid roster")
 
@@ -119,17 +155,50 @@ class TeamsDesk:
                     body=[dict(type="TextBlock", text=text, wrap=True)])
         return dict(contentType="application/vnd.microsoft.card.adaptive", content=card)
 
+    def incoming(self, tenant, user):
+        """List pending review IDs for the authenticated responder's personal chat."""
+        self._principal(tenant, user)
+        _require(_id(user) in self.responders, "responder required")
+        with _desk(self.directory) as db:
+            _sync(db)
+            return [review for review, offer in _offers(db).items()
+                    if offer["recipient"] == self.users[_id(user)]]
+
+    def offer_card(self, tenant, user, review, recipient):
+        """Build a confirmation card for the current owner after a roster selection."""
+        principal = self._principal(tenant, user)
+        sender, target = _id(user), _id(recipient)
+        _require(sender in self.responders and target in self.responders
+                 and self.users[sender] != self.users[target], "distinct responders required")
+        with _desk(self.directory) as db:
+            _sync(db)
+            row = db.execute("""SELECT seq,revision FROM cases WHERE review=?
+                AND status='claimed' AND owner=?""", (review, self.users[sender])).fetchone()
+            _require(row and review not in _offers(db), "handoff unavailable")
+        return self._card(principal, f"Offer incident {row[0]} to {self.users[target]} for 15 minutes?",
+                          [("Offer", dict(kind="incident", review=review, revision=row[1],
+                                          action="offer", target=target, recipient=self.users[target]))])
+
     def incident(self, tenant, user, review):
         principal = self._principal(tenant, user)
         _require(_id(user) in self.responders, "responder required")
         with _desk(self.directory) as db:
             _sync(db)
             row = db.execute("SELECT event,status,owner,revision,seq FROM cases WHERE review=?", (review,)).fetchone()
+            offer = _offers(db).get(review)
         _require(row is not None, "unknown incident")
         raw, status, owner, revision, seq = row
         choices = ["claim"] if status == "open" else (
             ["release", "resolve"] if status == "claimed" and owner == self.users[_id(user)] else [])
-        return self._card(principal, f"Sentra incident {seq} · {json.loads(raw)['state']} · {status}",
+        if offer:
+            if owner == self.users[_id(user)]:
+                choices.append("withdraw")
+            elif offer["recipient"] == self.users[_id(user)]:
+                choices = ["accept", "decline"]
+        text = f"Sentra incident {seq} · {json.loads(raw)['state']} · {status}"
+        if offer and choices:
+            text += f" · {owner} offered to {offer['recipient']}"
+        return self._card(principal, text,
                           [(a.title(), dict(kind="incident", review=review, revision=revision, action=a))
                            for a in choices])
 
@@ -168,7 +237,11 @@ class TeamsDesk:
                 AND json_extract(body,'$.group')=?""", (item["group"],))
             if item["kind"] == "incident":
                 _require(_id(user) in self.responders, "responder required")
-                return _transition(db, item["review"], item["revision"], self.users[_id(user)], item["action"])
+                if item["action"] == "offer":
+                    _require(item["target"] in self.responders and
+                             self.users[item["target"]] == item["recipient"], "recipient changed")
+                return _transition(db, item["review"], item["revision"], self.users[_id(user)],
+                                   item["action"], recipient=item.get("recipient"))
             _require(client is not None, "runtime client required")
             db.execute("UPDATE actions SET state='reserved' WHERE token=?", (token,))
         # Reserve before the network call. Never replay an ambiguous decision.

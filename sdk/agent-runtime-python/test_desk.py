@@ -114,3 +114,44 @@ class Desk(unittest.TestCase):
         status = decision_status(self.root, uid(5))
         self.assertEqual((status["decision"], status["state"]), ("denied", "reserved"))
         self.assertEqual(sum(c.args[0]=="POST" for c in self.client._request.call_args_list), 1)
+
+    def start_offer(self):
+        self.event("alert")
+        self.click(self.desk.incident(uid(1), uid(2), "a"))
+        return self.desk.offer_card(uid(1), uid(2), "a", uid(3))
+
+    def test_handoff_and_stale_owner(self):
+        offer = self.start_offer()
+        self.assertEqual(self.click(offer)["owner"], "amy")
+        self.assertEqual(self.desk.incoming(uid(1), uid(3)), ["a"])
+        self.assertEqual(self.desk.incoming(uid(1), uid(2)), [])
+        sender = self.desk.incident(uid(1), uid(2), "a")
+        receiver = self.desk.incident(uid(1), uid(3), "a")
+        with self.assertRaises(ValueError):
+            self.click(receiver)
+        self.assertEqual(self.click(receiver, user=3)["owner"], "bob")
+        with self.assertRaises(ValueError):
+            self.click(sender, index=1)
+        with self.assertRaises(ValueError):
+            self.click(receiver, user=3)
+        self.assertEqual(self.desk.incoming(uid(1), uid(3)), [])
+        self.assertEqual([r["action"] for r in audit(self.root, "a")], ["claim", "offered to bob", "accept"])
+
+    def test_offer_roster(self):
+        offer = self.start_offer()
+        with self.assertRaises(ValueError):
+            self.desk.offer_card(uid(1), uid(2), "a", uid(4))
+        self.desk.responders.remove(uid(3))
+        with self.assertRaises(ValueError):
+            self.click(offer)
+        with self.assertRaises(ValueError):
+            TeamsDesk(self.root, uid(1), {uid(2): "amy", uid(3): "amy"}, responders=[uid(2), uid(3)])
+
+    def test_new_evidence_invalidates_handoff(self):
+        self.click(self.start_offer())
+        receiver = self.desk.incident(uid(1), uid(3), "a")
+        self.event("unconfirmed")
+        with self.assertRaises(ValueError):
+            self.click(receiver, user=3)
+        self.assertEqual(self.desk.incoming(uid(1), uid(3)), [])
+        self.assertEqual(queue(self.root)[0]["status"], "open")

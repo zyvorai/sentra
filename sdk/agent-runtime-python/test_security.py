@@ -208,3 +208,33 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(page["results"][0]["observation"]["status"], "running")
         self.assertIsNone(page["next_after"])
         self.client.cancel.assert_not_called()
+
+    def test_offer_expiration_and_withdrawal(self):
+        self.claim()
+        offer = dict(self.stop, action="offer", recipient="bob")
+        with patch("sentra_desk.time.time", return_value=100):
+            act(self.root, "alice", offer)
+            case, = snapshot(self.root, "bob", True)["cases"]
+            self.assertEqual(case["handoff"], dict(recipient="bob", expires=1000))
+            self.assertFalse(case["can_stop"])
+        with patch("sentra_desk.time.time", return_value=1000):
+            with self.assertRaises(ValueError):
+                act(self.root, "bob", dict(offer, action="accept", revision=3))
+            self.assertIsNone(snapshot(self.root, "bob")["cases"][0]["handoff"])
+            act(self.root, "alice", dict(offer, revision=3))
+            act(self.root, "alice", dict(offer, action="withdraw", revision=4))
+            with self.assertRaises(ValueError):
+                act(self.root, "bob", dict(offer, action="accept", revision=4))
+            self.assertTrue(snapshot(self.root, "alice", True)["cases"][0]["can_stop"])
+
+    def test_decline_keeps_owner(self):
+        self.claim()
+        offer = dict(self.stop, action="offer")
+        for name in ("alice", "", "bad name"):
+            with self.assertRaises(ValueError):
+                act(self.root, "alice", dict(offer, recipient=name))
+        act(self.root, "alice", dict(offer, recipient="bob"))
+        with self.assertRaises(ValueError):
+            act(self.root, "mallory", dict(offer, action="accept", revision=3))
+        self.assertEqual(act(self.root, "bob", dict(offer, action="decline", revision=3))["owner"], "alice")
+        self.client.cancel.assert_not_called()
