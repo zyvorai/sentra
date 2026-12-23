@@ -30,7 +30,7 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType>({
   preference: DEFAULT_PREFERENCE,
-  theme: 'dark',
+  theme: 'light',
   setPreference: () => {},
   cyclePreference: () => {},
   toggleTheme: () => {},
