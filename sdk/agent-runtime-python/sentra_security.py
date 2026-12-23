@@ -99,6 +99,65 @@ def deadline_report(directory, deadlines=Deadlines()):
     return dict(counts=counts, attention=attention)
 
 
+def deadline_events(directory, deadlines=Deadlines(), *, after=0, limit=100):
+    """Sample current deadlines and replay observed changes after a durable cursor."""
+    _require(type(after) is int and 0 <= after < 2**63 and type(limit) is int and 1 <= limit <= 500,
+             "invalid deadline cursor or page size")
+    _require(os.path.isfile(os.path.join(directory, "behavior.sqlite")), "missing behavior journal")
+    policy = f"{deadlines.claim_minutes}/{deadlines.resolve_minutes}/{deadlines.warning_minutes}"
+    with _desk(directory) as db:
+        _sync(db)
+        db.execute("""CREATE TABLE IF NOT EXISTS deadline_active(
+            policy TEXT, review TEXT, body TEXT, PRIMARY KEY(policy,review))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS deadline_changes(
+            policy TEXT, cursor INTEGER, body TEXT, PRIMARY KEY(policy,cursor))""")
+        latest = db.execute("""SELECT cursor,body FROM deadline_changes WHERE policy=?
+            ORDER BY cursor DESC LIMIT 1""", (policy,)).fetchone()
+        cursor = latest[0] if latest else 0
+        _require(after <= cursor, "cursor beyond deadline history")
+        now = time.time_ns() // 1000000
+        if latest:
+            _require(now >= json.loads(latest[1])["observed_ms"], "clock precedes last deadline event")
+
+        def emit(kind, item):
+            nonlocal cursor
+            cursor += 1
+            body = dict(item, kind=kind, observed_ms=now)
+            db.execute("INSERT INTO deadline_changes VALUES(?,?,?)", (policy, cursor, json.dumps(body)))
+
+        rows = db.execute("""SELECT c.review,c.seq,c.event,c.status,c.owner,a.body
+            FROM cases c LEFT JOIN deadline_active a ON a.review=c.review AND a.policy=?
+            WHERE c.status!='resolved' OR a.body IS NOT NULL ORDER BY c.seq""", (policy,))
+        # Materialize before changing the joined table in this transaction.
+        for review, seq, raw, status, owner, old in rows.fetchall():
+            previous = json.loads(old) if old else None
+            deadline = deadlines.evaluate(status, json.loads(raw)["at_ns"] // 1000000, now)
+            current = None
+            if deadline and deadline["phase"] != "on-track":
+                current = dict(review=review, sequence=seq, owner=owner, **deadline)
+            if previous == current:
+                continue
+            if previous and (not current or previous["sequence"] != seq
+                             or previous["stage"] != current["stage"]):
+                reason = "new-evidence" if previous["sequence"] != seq else status
+                emit("cleared", dict(previous, reason=reason))
+                db.execute("DELETE FROM deadline_active WHERE policy=? AND review=?", (policy, review))
+                previous = None
+            if current:
+                if previous and previous["owner"] != owner:
+                    emit("reassigned", dict(current, previous_owner=previous["owner"]))
+                if not previous or previous["phase"] != current["phase"]:
+                    emit(current["phase"], current)
+                db.execute("INSERT OR REPLACE INTO deadline_active VALUES(?,?,?)",
+                           (policy, review, json.dumps(current)))
+
+        page = db.execute("""SELECT cursor,body FROM deadline_changes
+            WHERE policy=? AND cursor>? ORDER BY cursor LIMIT ?""", (policy, after, limit))
+        events = [dict(json.loads(raw), cursor=number) for number, raw in page]
+        end = events[-1]["cursor"] if events else after
+        return dict(policy=policy, events=events, next_after=end, has_more=end < cursor)
+
+
 def deadline_metrics(report):
     lines = ["# HELP sentra_incident_deadlines Active cases by next deadline and urgency.",
              "# TYPE sentra_incident_deadlines gauge"]
@@ -291,13 +350,15 @@ def main():
     parser.add_argument("--warning-minutes", type=int, default=5)
     parser.add_argument("--allow-cancel", action="store_true")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--report", choices=("json", "prometheus"), help="report local deadlines and exit")
+    mode.add_argument("--report", choices=("json", "prometheus", "events"), help="report local deadlines and exit")
     mode.add_argument("--allow-check", action="store_true", help="enable runtime status checks")
     mode.add_argument("--check-once", action="store_true", help="check up to 50 owned stops and exit")
-    parser.add_argument("--after", type=int, default=0, help="sequence cursor for --check-once")
+    parser.add_argument("--after", type=int, default=0, help="cursor for --check-once or --report events")
     args = parser.parse_args()
-    if args.after < 0 or (args.after and not args.check_once) or (args.check_once and args.allow_cancel):
-        parser.error("use --after with --check-once and omit --allow-cancel")
+    if args.after < 0 or (args.after and not args.check_once and args.report != "events"):
+        parser.error("use a nonnegative --after with --check-once or --report events")
+    if args.check_once and args.allow_cancel:
+        parser.error("omit --allow-cancel with --check-once")
     try:
         deadlines = Deadlines(args.claim_minutes, args.resolve_minutes, args.warning_minutes)
     except ValueError as exc:
@@ -306,6 +367,9 @@ def main():
         if args.allow_cancel:
             parser.error("reports cannot enable cancellation")
         try:
+            if args.report == "events":
+                print(json.dumps(deadline_events(args.directory, deadlines, after=args.after)))
+                return 0
             report = deadline_report(args.directory, deadlines)
         except ValueError as exc:
             parser.error(str(exc))
