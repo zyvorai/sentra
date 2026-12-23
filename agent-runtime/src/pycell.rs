@@ -11,6 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 mod snapshot;
 pub use snapshot::{Recovery, MAX_SNAPSHOT};
 
+#[path = "pycell_types.rs"]
+mod types;
+pub use types::{Kind, Signature, TypeIssue};
+
 pub const MAX_SOURCE: usize = 8192;
 const MAX_ITEMS: usize = 1024;
 const MAX_NAMES: usize = 128;
@@ -34,6 +38,7 @@ pub enum Error {
     Type,
     Arithmetic,
     InvalidSnapshot,
+    Check { line: usize, issue: TypeIssue },
     Index,
 }
 
@@ -66,6 +71,7 @@ enum Op {
     Push(Value),
     Load(String),
     Store(String),
+    AssertKind(Kind),
     Discard,
     Binary(String),
     Negate,
@@ -259,7 +265,13 @@ struct Line<'a> {
     words: Vec<&'a str>,
 }
 
-fn block(lines: &[Line<'_>], index: &mut usize, depth: usize, ops: &mut Vec<Op>) -> Result<()> {
+fn block(
+    lines: &[Line<'_>],
+    index: &mut usize,
+    depth: usize,
+    ops: &mut Vec<Op>,
+    locations: &mut Vec<(usize, usize)>,
+) -> Result<()> {
     if depth > MAX_DEPTH {
         return Err(Error::Limit);
     }
@@ -272,6 +284,7 @@ fn block(lines: &[Line<'_>], index: &mut usize, depth: usize, ops: &mut Vec<Op>)
         if line.indent != depth * 4 {
             return Err(bad);
         }
+        locations.push((ops.len(), line.number));
         *index += 1;
         let mut expr = Expr {
             rest: &line.words,
@@ -300,7 +313,7 @@ fn block(lines: &[Line<'_>], index: &mut usize, depth: usize, ops: &mut Vec<Op>)
             }
             let jump = ops.len();
             ops.push(Op::Branch(0));
-            block(lines, index, depth + 1, ops)?;
+            block(lines, index, depth + 1, ops, locations)?;
             if let Some(var) = binding {
                 ops.push(Op::Jump(jump));
                 ops[jump] = Op::Next(var.into(), ops.len());
@@ -308,10 +321,25 @@ fn block(lines: &[Line<'_>], index: &mut usize, depth: usize, ops: &mut Vec<Op>)
                 ops[jump] = Op::Branch(ops.len());
             }
         } else {
-            let target = if expr.rest.get(1) == Some(&"=") {
+            let mut annotation = None;
+            let target = if matches!(expr.rest.get(1).copied(), Some("=" | ":")) {
                 let var = expr.take()?;
                 if !name(var) {
                     return Err(bad);
+                }
+                if expr.eat(":") {
+                    annotation = Some(match expr.take()? {
+                        "int" => Kind::Int,
+                        "bool" => Kind::Bool,
+                        "None" => Kind::None,
+                        "list" => {
+                            expr.expect("[")?;
+                            expr.expect("int")?;
+                            expr.expect("]")?;
+                            Kind::List
+                        }
+                        _ => return Err(bad),
+                    });
                 }
                 expr.expect("=")?;
                 Some(var)
@@ -321,6 +349,9 @@ fn block(lines: &[Line<'_>], index: &mut usize, depth: usize, ops: &mut Vec<Op>)
             expr.parse(0, 0)?;
             if !expr.rest.is_empty() {
                 return Err(bad);
+            }
+            if let Some(kind) = annotation {
+                ops.push(Op::AssertKind(kind));
             }
             if let Some(var) = target {
                 ops.push(Op::Store(var.into()));
@@ -335,7 +366,12 @@ fn block(lines: &[Line<'_>], index: &mut usize, depth: usize, ops: &mut Vec<Op>)
     Ok(())
 }
 
-fn compile(source: &str) -> Result<Vec<Op>> {
+struct Program {
+    ops: Vec<Op>,
+    locations: Vec<(usize, usize)>,
+}
+
+fn compile(source: &str) -> Result<Program> {
     if source.len() > MAX_SOURCE {
         return Err(Error::Limit);
     }
@@ -357,8 +393,9 @@ fn compile(source: &str) -> Result<Vec<Op>> {
     }
     let mut ops = Vec::new();
     let mut index = 0;
-    block(&lines, &mut index, 0, &mut ops)?;
-    Ok(ops)
+    let mut locations = Vec::new();
+    block(&lines, &mut index, 0, &mut ops, &mut locations)?;
+    Ok(Program { ops, locations })
 }
 
 fn binary(a: i64, op: &str, b: i64) -> Result<Value> {
@@ -399,6 +436,7 @@ pub struct Session {
     vars: BTreeMap<String, Value>,
     saved: Option<BTreeMap<String, Value>>,
     tools: BTreeSet<String>,
+    contracts: Option<types::Contracts>,
     remaining: usize,
 }
 
@@ -413,6 +451,7 @@ impl Session {
         Ok(Self {
             vars: BTreeMap::new(),
             saved: None,
+            contracts: None,
             tools: tools.iter().map(|s| s.to_string()).collect(),
             remaining: fuel,
         })
@@ -453,7 +492,11 @@ impl Session {
         }
         let initial_fuel = self.remaining;
         charge(&mut self.remaining, 1 + source.len())?;
-        let ops = compile(source)?;
+        let program = compile(source)?;
+        if self.contracts.is_some() {
+            self.analyze(&program)?;
+        }
+        let ops = program.ops;
         // Reject unknown calls throughout the cell before exposing the first request.
         for op in &ops {
             match op {
@@ -526,6 +569,11 @@ impl<'a> Request<'a> {
         &self.args
     }
     pub fn resume(mut self, value: Value) -> Result<Step<'a>> {
+        if let Some(contracts) = &self.run.session.contracts {
+            if contracts.get(&self.name).ok_or(Error::Denied)?.1 != value.kind() {
+                return Err(Error::Type);
+            }
+        }
         charge(&mut self.run.session.remaining, value.cost()?)?;
         self.run.answers.push(value.clone());
         self.run.stack.push(value);
@@ -611,6 +659,11 @@ impl<'a> Run<'a> {
                     let v = self.vars.get(k).ok_or(Error::UnknownName)?;
                     charge(fuel, v.cost()?)?;
                     stack.push(v.clone());
+                }
+                Op::AssertKind(expected) => {
+                    if stack.last().ok_or(Error::Type)?.kind() != *expected {
+                        return Err(Error::Type);
+                    }
                 }
                 Op::Store(k) => store(&mut self.vars, k, pop(stack)?)?,
                 Op::Discard => {

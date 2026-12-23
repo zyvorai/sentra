@@ -5,12 +5,14 @@
 //! bytecode. Recompile the source and replay plain answers to recover a request.
 
 use super::{
-    name, Error, Request, Result, Session, Step, Value, BUILTINS, MAX_ITEMS, MAX_NAMES, MAX_SOURCE,
+    name, Error, Kind, Request, Result, Session, Signature, Step, Value, BUILTINS, MAX_ITEMS,
+    MAX_NAMES, MAX_SOURCE,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_SNAPSHOT: usize = 3 * 1024 * 1024;
 const MAGIC: &[u8] = b"SPYC\x01";
+const TYPED: &[u8] = b"SPYC\x02";
 const INVALID: Error = Error::InvalidSnapshot;
 type Bindings = BTreeMap<String, Value>;
 
@@ -75,11 +77,26 @@ impl Session {
     }
 
     fn encode(&self, pending: Option<&Request<'_>>) -> Result<Vec<u8>> {
-        let mut w = Writer(MAGIC.to_vec());
+        let mut w = Writer(
+            if self.contracts.is_some() {
+                TYPED
+            } else {
+                MAGIC
+            }
+            .to_vec(),
+        );
         w.count(self.remaining);
         w.count(self.tools.len());
         for tool in &self.tools {
             w.text(tool);
+            if let Some(contracts) = &self.contracts {
+                let (args, result) = contracts.get(tool).ok_or(INVALID)?;
+                w.count(args.len());
+                for kind in args {
+                    w.0.push(*kind as u8);
+                }
+                w.0.push(*result as u8);
+            }
         }
         w.bindings(&self.vars);
         w.0.push(u8::from(self.saved.is_some()));
@@ -171,6 +188,15 @@ impl<'a> Reader<'a> {
     fn values(&mut self, max: usize) -> Result<Vec<Value>> {
         (0..self.count(max)?).map(|_| self.value()).collect()
     }
+    fn kind(&mut self) -> Result<Kind> {
+        match self.byte()? {
+            0 => Ok(Kind::None),
+            1 => Ok(Kind::Bool),
+            2 => Ok(Kind::Int),
+            3 => Ok(Kind::List),
+            _ => Err(INVALID),
+        }
+    }
     fn bindings(&mut self, tools: &BTreeSet<String>) -> Result<Bindings> {
         let mut vars = Bindings::new();
         for _ in 0..self.count(MAX_NAMES)? {
@@ -202,6 +228,15 @@ impl Recovery {
     /// Supply the host's current fuel ceiling and approved subset of original tools.
     /// A snapshot exceeding the ceiling is rejected. Never trust agent-supplied bytes.
     pub fn open(bytes: &[u8], max_remaining: usize, tools: &[&str]) -> Result<Self> {
+        Self::decode(bytes, max_remaining, Session::new(1, tools)?)
+    }
+
+    /// Restore a checked session. Retained tools must have exactly the saved signatures.
+    pub fn open_typed(bytes: &[u8], max_remaining: usize, tools: &[Signature<'_>]) -> Result<Self> {
+        Self::decode(bytes, max_remaining, Session::typed(1, tools)?)
+    }
+
+    fn decode(bytes: &[u8], max_remaining: usize, mut session: Session) -> Result<Self> {
         if bytes.len() > MAX_SNAPSHOT || bytes.len() < MAGIC.len() + 4 {
             return Err(INVALID);
         }
@@ -210,7 +245,12 @@ impl Recovery {
             return Err(INVALID);
         }
         let mut r = Reader(body);
-        if r.take(MAGIC.len())? != MAGIC {
+        let magic = if session.contracts.is_some() {
+            TYPED
+        } else {
+            MAGIC
+        };
+        if r.take(magic.len())? != magic {
             return Err(INVALID);
         }
         let remaining = r.count(1_000_000)?;
@@ -219,11 +259,22 @@ impl Recovery {
         }
         let mut original = BTreeSet::new();
         for _ in 0..r.count(32)? {
-            if !original.insert(r.ident()?) {
+            let key = r.ident()?;
+            if let Some(contracts) = &session.contracts {
+                let args = (0..r.count(16)?)
+                    .map(|_| r.kind())
+                    .collect::<Result<Vec<_>>>()?;
+                let result = r.kind()?;
+                if let Some((expected, output)) = contracts.get(&key) {
+                    if args != *expected || result != *output {
+                        return Err(Error::Denied);
+                    }
+                }
+            }
+            if !original.insert(key) {
                 return Err(INVALID);
             }
         }
-        let mut session = Session::new(remaining.max(1), tools)?;
         session.remaining = remaining;
         if !session.tools.is_subset(&original) {
             return Err(Error::Denied);
