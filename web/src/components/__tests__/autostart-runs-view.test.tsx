@@ -28,7 +28,12 @@ const summary = (o: Partial<AutostartRunSummary> = {}): AutostartRunSummary => (
 })
 
 describe('autostart api', () => {
+  it('rejects a list response without runs', async () => {
+    await expect(listAutostartRuns()).rejects.toThrow('Unexpected response')
+  })
+
   it('lists, reads and starts runs', async () => {
+    vi.mocked(apiGet).mockResolvedValueOnce({ runs: [] })
     await listAutostartRuns()
     await getAutostartRun('a/b')
     await startAutostartRun()

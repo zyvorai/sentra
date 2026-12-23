@@ -580,8 +580,12 @@ export const listRedTeamRuns = (agent?: string) =>
 
 /** Admin only. The runtime returns the current vote per reviewer and run. */
 export type FeedbackVote = RunFeedback & { agent: string }
-export const listFeedback = (signal?: AbortSignal) =>
-  apiGet<{ items: FeedbackVote[] }>(agentPath('feedback'), signal)
+export const listFeedback = async (signal?: AbortSignal) => {
+  const body = await apiGet<{ items: FeedbackVote[] }>(agentPath('feedback'), signal)
+  // a body without a list would crash the pages that read it; fail the request instead
+  if (!Array.isArray(body?.items)) throw new Error('Unexpected response from the server')
+  return body
+}
 
 export type ControlStatus = 'enforced' | 'partial' | 'off' | 'not_applicable'
 export interface ControlMapRef { framework: string; ref: string; title: string | null }
