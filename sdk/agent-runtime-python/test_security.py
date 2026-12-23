@@ -350,7 +350,8 @@ class Dashboard(unittest.TestCase):
             event = dict(review=self.review, state="unconfirmed", at_ns=old["observed_ms"]*1000000)
             db.execute("INSERT INTO incidents(session,body) VALUES (?,?)", (SID, json.dumps(event)))
         page = self.feed(20, after=1)
-        cleared, new = page["events"]
+        cleared, warning, new = page["events"]
+        self.assertEqual((warning["kind"], new["kind"]), ("due-soon", "overdue"))
         self.assertEqual(cleared["reason"], "new-evidence")
         self.assertGreater(new["sequence"], old["sequence"])
         for value in (SID, KEY, "connect"):
@@ -372,3 +373,78 @@ class Dashboard(unittest.TestCase):
             pages = list(pool.map(deadline_events, [self.root]*4))
         self.assertTrue(all(page == pages[0] for page in pages))
         self.assertEqual(len(pages[0]["events"]), 1)
+
+    def at_minute(self, minute):
+        opened = snapshot(self.root, "alice")["cases"][0]["at"]
+        return patch("sentra_desk.time.time_ns", return_value=(opened+minute*60000)*1000000)
+
+    def test_replay_complete_case_between_polls(self):
+        self.feed(1)
+        with self.at_minute(21):
+            self.claim()
+        with self.at_minute(70):
+            act(self.root, "alice", dict(self.stop, action="resolve"))
+        page = self.feed(80)
+        events = page["events"]
+        self.assertEqual([e["kind"] for e in events], ["due-soon", "overdue", "cleared"]*2)
+        self.assertEqual([e["reason"] for e in events if e["kind"] == "cleared"], ["claimed", "resolved"])
+        self.assertEqual([e["stage"] for e in events], ["claim"]*3 + ["resolve"]*3)
+        self.assertEqual(self.feed(81), page)
+        self.assertEqual(self.feed(82, after=6)["events"], [])
+
+    def test_replay_before_deadline_and_release(self):
+        self.feed(0)
+        with self.at_minute(4):
+            self.claim()
+        with self.at_minute(22):
+            act(self.root, "alice", dict(self.stop, action="release"))
+        with self.at_minute(23):
+            act(self.root, "alice", dict(self.stop, action="claim", revision=3))
+        events = self.feed(25)["events"]
+        self.assertEqual([e["kind"] for e in events], ["overdue", "cleared"])
+        self.assertEqual(events[0]["stage"], "claim")
+
+    def test_replay_transfers_without_duplicate_breaches(self):
+        self.claim()
+        self.feed(50)
+        for minute, sender, target, rev in [(62, "alice", "bob", 2), (63, "bob", "alice", 4)]:
+            with self.at_minute(minute):
+                act(self.root, sender, dict(self.stop, action="offer", recipient=target, revision=rev))
+                act(self.root, target, dict(self.stop, action="accept", revision=rev+1))
+        events = self.feed(70)["events"]
+        self.assertEqual([e["kind"] for e in events], ["due-soon", "overdue", "reassigned", "reassigned"])
+        self.assertEqual([e["owner"] for e in events], ["alice", "alice", "bob", "alice"])
+
+    def test_replay_independent_clocks(self):
+        from sentra_security import Deadlines
+        slower = Deadlines(30, 60, 0)
+        self.feed(1)
+        self.feed(1, deadlines=slower)
+        with self.at_minute(20):
+            self.claim()
+        self.assertEqual(len(self.feed(21)["events"]), 3)
+        self.assertEqual(self.feed(21, deadlines=slower)["events"], [])
+        with self.assertRaisesRegex(ValueError, "clock"):
+            self.feed(19, deadlines=slower)
+
+    def test_first_poll_skips_preexisting_history(self):
+        self.claim()
+        with self.at_minute(75):
+            act(self.root, "alice", dict(self.stop, action="resolve"))
+        self.assertEqual(self.feed(80)["events"], [])
+
+    def test_replay_retention_waits_for_slowest_policy(self):
+        from sentra_security import Deadlines
+        slower = Deadlines(20, 60, 0)
+        self.feed(0)
+        self.feed(0, deadlines=slower)
+        with self.at_minute(25):
+            self.claim()
+        with self.at_minute(30):
+            act(self.root, "alice", dict(self.stop, action="resolve"))
+        self.feed(31)
+        with _journal(self.root) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM case_intervals").fetchone()[0], 2)
+        self.assertEqual([e["kind"] for e in self.feed(32, deadlines=slower)["events"]], ["overdue", "cleared"])
+        with _journal(self.root) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM case_intervals").fetchone()[0], 1)

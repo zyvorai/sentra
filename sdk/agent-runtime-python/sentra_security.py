@@ -111,6 +111,8 @@ def deadline_events(directory, deadlines=Deadlines(), *, after=0, limit=100):
             policy TEXT, review TEXT, body TEXT, PRIMARY KEY(policy,review))""")
         db.execute("""CREATE TABLE IF NOT EXISTS deadline_changes(
             policy TEXT, cursor INTEGER, body TEXT, PRIMARY KEY(policy,cursor))""")
+        offset = db.execute("SELECT interval_id,sampled_ms FROM deadline_offsets WHERE policy=?",
+                            (policy,)).fetchone()
         latest = db.execute("""SELECT cursor,body FROM deadline_changes WHERE policy=?
             ORDER BY cursor DESC LIMIT 1""", (policy,)).fetchone()
         cursor = latest[0] if latest else 0
@@ -125,23 +127,22 @@ def deadline_events(directory, deadlines=Deadlines(), *, after=0, limit=100):
             body = dict(item, kind=kind, observed_ms=now)
             db.execute("INSERT INTO deadline_changes VALUES(?,?,?)", (policy, cursor, json.dumps(body)))
 
-        rows = db.execute("""SELECT c.review,c.seq,c.event,c.status,c.owner,a.body
-            FROM cases c LEFT JOIN deadline_active a ON a.review=c.review AND a.policy=?
-            WHERE c.status!='resolved' OR a.body IS NOT NULL ORDER BY c.seq""", (policy,))
-        # Materialize before changing the joined table in this transaction.
-        for review, seq, raw, status, owner, old in rows.fetchall():
-            previous = json.loads(old) if old else None
-            deadline = deadlines.evaluate(status, json.loads(raw)["at_ns"] // 1000000, now)
+        active = {review: json.loads(body) for review, body in db.execute(
+            "SELECT review,body FROM deadline_active WHERE policy=?", (policy,))}
+
+        def observe(review, seq, status, owner, deadline):
+            previous = active.get(review)
             current = None
             if deadline and deadline["phase"] != "on-track":
                 current = dict(review=review, sequence=seq, owner=owner, **deadline)
             if previous == current:
-                continue
+                return
             if previous and (not current or previous["sequence"] != seq
                              or previous["stage"] != current["stage"]):
                 reason = "new-evidence" if previous["sequence"] != seq else status
                 emit("cleared", dict(previous, reason=reason))
                 db.execute("DELETE FROM deadline_active WHERE policy=? AND review=?", (policy, review))
+                del active[review]
                 previous = None
             if current:
                 if previous and previous["owner"] != owner:
@@ -150,7 +151,39 @@ def deadline_events(directory, deadlines=Deadlines(), *, after=0, limit=100):
                     emit(current["phase"], current)
                 db.execute("INSERT OR REPLACE INTO deadline_active VALUES(?,?,?)",
                            (policy, review, json.dumps(current)))
+                active[review] = current
 
+        # The first sample establishes a baseline. Later samples replay each closed
+        # interval before evaluating the final state, even for now-resolved cases.
+        starts = {}
+        if offset:
+            _require(now >= offset[1], "clock precedes previous sample")
+
+        def visit(review, seq, opened, status, owner, end):
+            start = max(opened, starts.get(review, offset[1] if offset else now))
+            end = max(start, min(now, end))
+            deadline = deadlines.evaluate(status, opened, end)
+            if deadline and deadline["phase"] == "overdue" and deadlines.warning_minutes:
+                # A warning window may have passed entirely between samples.
+                warning = deadline["due_ms"] - deadlines.warning_minutes * 60000
+                if start < deadline["due_ms"] and offset:
+                    observe(review, seq, status, owner, deadlines.evaluate(status, opened, max(start, warning)))
+            observe(review, seq, status, owner, deadline)
+            starts[review] = end
+
+        if offset:
+            for row in db.execute("""SELECT review,seq,opened_ms,status,owner,ended_ms
+                    FROM case_intervals WHERE id>? ORDER BY id""", (offset[0],)):
+                visit(*row)
+        for review, seq, raw, status, owner in db.execute(
+                "SELECT review,seq,event,status,owner FROM cases ORDER BY seq"):
+            if status != "resolved" or review in active:
+                visit(review, seq, json.loads(raw)["at_ns"] // 1000000, status, owner, now)
+        db.execute("""INSERT OR REPLACE INTO deadline_offsets
+            SELECT ?,COALESCE(MAX(id),0),? FROM case_intervals""", (policy, now))
+
+        # Retain the high-water row so SQLite never reuses an acknowledged ID.
+        db.execute("DELETE FROM case_intervals WHERE id < (SELECT MIN(interval_id) FROM deadline_offsets)")
         page = db.execute("""SELECT cursor,body FROM deadline_changes
             WHERE policy=? AND cursor>? ORDER BY cursor LIMIT ?""", (policy, after, limit))
         events = [dict(json.loads(raw), cursor=number) for number, raw in page]

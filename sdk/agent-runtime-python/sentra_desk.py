@@ -29,7 +29,19 @@ def _desk(directory):
         db.execute("INSERT OR IGNORE INTO progress VALUES(1,0)")
         db.execute("""CREATE TABLE IF NOT EXISTS handoffs(
             review TEXT PRIMARY KEY, revision INTEGER, recipient TEXT, expires INTEGER)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS case_intervals(
+            id INTEGER PRIMARY KEY, review TEXT, seq INTEGER, opened_ms INTEGER,
+            status TEXT, owner TEXT, ended_ms INTEGER)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS deadline_offsets(
+            policy TEXT PRIMARY KEY, interval_id INTEGER, sampled_ms INTEGER)""")
         yield db
+
+
+def _close_interval(db, review, ended_ms):
+    """Save only deadline inputs before replacing a case or changing responsibility."""
+    db.execute("""INSERT INTO case_intervals(review,seq,opened_ms,status,owner,ended_ms)
+        SELECT review,seq,json_extract(event,'$.at_ns') / 1000000,status,owner,?
+        FROM cases WHERE review=? AND EXISTS (SELECT 1 FROM deadline_offsets)""", (ended_ms, review))
 
 
 def _sync(db):
@@ -39,6 +51,7 @@ def _sync(db):
         event = json.loads(raw)
         if event["state"] not in _STATES:
             continue
+        _close_interval(db, event["review"], event.get("at_ns", 0) // 1000000)
         db.execute("""INSERT INTO cases(review,session,seq,event) VALUES(?,?,?,?)
             ON CONFLICT(review) DO UPDATE SET seq=excluded.seq,event=excluded.event,
             revision=cases.revision+1,status='open',owner=NULL""", (event["review"], sid, seq, raw))
@@ -100,6 +113,8 @@ def _transition(db, review, revision, actor, action, *, recipient=None):
     db.execute("DELETE FROM handoffs WHERE review=?", (review,))
     if action == "offer":
         db.execute("INSERT INTO handoffs VALUES(?,?,?,?)", (review, revision+1, recipient, now+900))
+    if action in ("claim", "release", "resolve", "accept"):
+        _close_interval(db, review, time.time_ns() // 1000000)
     db.execute("UPDATE cases SET status=?,owner=?,revision=revision+1 WHERE review=?",
                (status, owner, review))
     db.execute("INSERT INTO triage VALUES(?,?,?,?,?)", (review, revision+1, actor, entry, now))
