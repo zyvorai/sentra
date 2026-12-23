@@ -37,6 +37,9 @@ class Registry:
             db.execute("CREATE TABLE IF NOT EXISTS revisions(id INTEGER PRIMARY KEY, body TEXT NOT NULL)")
             self._head(db)
             sentra_monitor.initialize(db)
+            db.execute("""CREATE TABLE IF NOT EXISTS rollout_trials(
+                stage TEXT, parent TEXT, task TEXT, observation INTEGER UNIQUE,
+                PRIMARY KEY(stage,parent), UNIQUE(stage,task))""")
             db.execute("CREATE TABLE IF NOT EXISTS repairs(review TEXT PRIMARY KEY, receipt TEXT)")
 
     @contextmanager
@@ -101,7 +104,14 @@ class Registry:
             retired = set(head["retired"])
             held = head.get("quarantine", {})
             before = _active(previous, retired | set(held))
-            if action == "rollback":
+            if action in ("promote", "abort"):
+                _require(head.get("action") == "stage" and head["review"] == target, "stale rollout")
+                if action == "promote":
+                    _require(self._progress(db, head)["state"] == "ready", "rollout not ready")
+                    catalog = self._catalog(db, head["target"]["candidate"])
+                else:
+                    catalog = previous
+            elif action == "rollback":
                 row = db.execute("SELECT body FROM revisions WHERE id=?", (target,)).fetchone()
                 _require(row is not None, "unknown revision")
                 catalog = self._catalog(db, json.loads(row[0])["catalog"])
@@ -115,12 +125,16 @@ class Registry:
                 else:
                     retired.remove(key)
             pin = _digest(catalog)
-            _require(pin != head["catalog"] or sorted(retired) != head["retired"], "no change")
-            after = _active(catalog, retired | set(held))
+            _require(action == "abort" or pin != head["catalog"] or sorted(retired) != head["retired"], "no change")
+            if action == "stage":
+                _require(head["action"] != "stage", "rollout already active")
+                _require(target["candidate"] == pin, "candidate changed")
+                pin = head["catalog"]
+            after = before if action == "stage" else _active(catalog, retired | set(held))
             diff = dict(added=sorted(after.keys() - before.keys()),
                         removed=sorted(before.keys() - after.keys()),
                         changed=sorted(k for k in before.keys() & after.keys() if before[k] != after[k]),
-                        blocked=sorted(catalog["entries"].keys() - after.keys()))
+                        blocked=sorted((previous if action == "stage" else catalog)["entries"].keys() - after.keys()))
             plan = dict(self.scope, revision=head["revision"]+1, previous=head["review"],
                         action=action, target=target, catalog=pin, retired=sorted(retired),
                         quarantine=held, since=head.get("since", {}), **diff)
@@ -128,7 +142,8 @@ class Registry:
             if expect is None:
                 return dict(plan, applied=False)
             _require(expect == plan["review"], "registry plan changed")
-            if action in ("publish", "repair"):
+            if action in ("publish", "repair", "stage"):
+                pin = _digest(catalog)
                 db.execute("INSERT OR IGNORE INTO catalogs VALUES (?,?)", (pin, json.dumps(catalog)))
                 self._catalog(db, pin)
             db.execute("INSERT INTO revisions VALUES (?,?)", (plan["revision"], json.dumps(plan)))
@@ -172,6 +187,88 @@ class Registry:
             entries = self._catalog(db, plan["catalog"])["entries"]
             receipt = probe(client, parent_id, task, plan["edits"], confirm=True, expected_identity=identity)
             sentra_monitor.track(db, receipt, plan, entries, parent)
+            return receipt
+
+    def _progress(self, db, head):
+        rows = db.execute("""SELECT COALESCE(o.outcome,'uncertain') FROM rollout_trials r
+            LEFT JOIN observations o ON o.id=r.observation WHERE stage=?""", (head["review"],))
+        outcomes = [row[0] for row in rows]
+        required = head["target"]["samples"]
+        if any(x not in ("pending", "improved", "uncertain") for x in outcomes):
+            state = "failed"
+        elif "uncertain" in outcomes:
+            state = "uncertain"
+        elif len(outcomes) < required:
+            state = "sampling"
+        else:
+            state = "ready" if "pending" not in outcomes else "waiting"
+        return dict(state=state, required=required, submitted=len(outcomes),
+                    improved=outcomes.count("improved"), pending=outcomes.count("pending"))
+
+    def rollout_status(self):
+        with self._db() as db:
+            head = self._head(db)
+            if head.get("action") != "stage":
+                return dict(state="inactive", revision=head["revision"])
+            return dict(self._progress(db, head), stage=head["review"], name=head["target"]["name"])
+
+    def promote(self, stage, *, expect=None):
+        return self._change("promote", stage, expect)
+
+    def abort(self, stage, *, expect=None):
+        return self._change("abort", stage, expect)
+
+    def _stop_failed(self, db):
+        head = self._head(db)
+        if head.get("action") != "stage":
+            return
+        progress = self._progress(db, head)
+        if progress["state"] != "failed":
+            return
+        # Normal traffic never left the previous snapshot. Remove the canary route.
+        plan = dict(head, revision=head["revision"]+1, previous=head["review"],
+                    action="auto-abort", target=progress)
+        del plan["review"]
+        plan["review"] = _digest([str(self.path), plan])
+        db.execute("INSERT INTO revisions VALUES (?,?)", (plan["revision"], json.dumps(plan)))
+
+    def rollout_trial(self, client, parent_id, task, *, stage, expect=None):
+        """Offer a paired trial only to enrolled parents. Reserve before remote writes."""
+        parent_id = _id(parent_id)
+        parent = client.get_session(parent_id)
+        identity = _identity(parent)
+        _require(parent["id"] == parent_id and parent["status"] == "running"
+                 and identity[:2] == (self.scope["agent"], self.scope["version"]), "parent mismatch")
+        task_pin = _digest(_instruction(task))
+        with self._db() as db:
+            head = self._head(db)
+            _require(head.get("action") == "stage" and head["review"] == stage, "stale rollout")
+            policy = head["target"]
+            _require(self._progress(db, head)["state"] == "sampling", "sampling stopped")
+            bucket = int(_digest([stage, parent_id]), 16) % 100
+            if bucket >= policy["percent"]:
+                _require(expect is None, "parent outside cohort")
+                return dict(state="holdout", forks=0)
+            catalog = self._catalog(db, policy["candidate"])
+            name = policy["name"]
+            entries = {name: catalog["entries"][name]}
+            catalog["entries"] = entries
+            plan = _select(catalog, policy["candidate"], task, 1, True)
+            plan["canary"] = task_pin
+            plan["review"] = _digest([stage, parent_id, parent["sandbox_id"], identity, plan["review"]])
+            if expect is None:
+                return plan
+            _require(plan["edits"] and expect == plan["review"], "empty or stale selection")
+            row = db.execute("INSERT OR IGNORE INTO rollout_trials(stage,parent,task) VALUES (?,?,?)",
+                             (stage, parent_id, task_pin))
+            _require(row.rowcount == 1, "duplicate parent or task")
+        with self._db() as db:
+            _require(self._head(db)["review"] == stage, "stale rollout")
+            receipt = probe(client, parent_id, task, plan["edits"], confirm=True, expected_identity=identity)
+            observation, = sentra_monitor.track(db, receipt, plan, entries, parent)
+            db.execute("""UPDATE rollout_trials SET observation=?
+                          WHERE stage=? AND parent=?""", (observation, stage, parent_id))
+            self._stop_failed(db)
             return receipt
 
     def reconcile(self, *, wins=3, apply=False):

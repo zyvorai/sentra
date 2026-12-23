@@ -264,3 +264,53 @@ write transaction. It creates a new lesson digest under the same name,
 keeps the routing terms and preserves all other entries. The new lesson
 starts with a fresh monitoring history. Rolling back to the prior catalog
 restores its quarantine. A registry change invalidates the draft.
+
+## Stage a repair for paired canary trials
+
+To evaluate a validated draft before broad publication, pass a rollout
+policy during both preview and approval. Normal selection continues using
+the original catalog with the old guidance quarantined.
+
+```python
+policy = dict(percent=10, samples=5)
+change = publish(registry, client, tasks, draft, rollout=policy)
+# After reviewing the candidate and policy, for a qualifying change
+stage = publish(registry, client, tasks, draft, rollout=policy,
+                expect=change["review"])["review"]
+```
+
+Offer new running parents to the SDK explicitly. The percentage (1–100)
+assigns each parent to a stable bucket for this stage. Holdouts start no
+forks. Each approved sample uses two additional forks outside the initial
+benchmark budget. Choose 2–32 samples with distinct parents and distinct
+task text. The registry checks uniqueness within this stage only.
+
+```python
+plan = registry.rollout_trial(client, parent_id, task, stage=stage)
+if plan["state"] == "selected":
+    # Review the task and proposed guidance before authorizing this pair.
+    receipt = registry.rollout_trial(client, parent_id, task, stage=stage,
+                                     expect=plan["review"])
+```
+
+Call refresh periodically to collect results. A completed comparison
+without a strict gain on fully passing host checks automatically closes
+the stage, as does either sibling failing or an incomplete submission.
+The registry records an auto-abort revision and keeps the prior catalog.
+Already submitted forks may finish. Unavailable evidence stays pending.
+An interrupted reservation stops sampling with uncertain status. Inspect
+the runtime before aborting. Any other registry revision also ends the
+stage. Only one stage can be active per registry.
+
+```python
+registry.refresh(client)
+progress = registry.rollout_status()
+if progress["state"] == "ready" and progress["stage"] == stage:
+    promotion = registry.promote(stage)
+    # Review the evidence and catalog diff before approval.
+    registry.promote(stage, expect=promotion["review"])
+```
+
+To stop early, preview with `registry.abort(stage)` and repeat with the
+returned review digest as `expect`. Promotion requires every sample to
+improve. After promotion, use ordinary registry monitoring and reconciliation.

@@ -100,7 +100,7 @@ def status(registry, review):
     return json.loads(row[0]) if row[0] else dict(state="uncertain")
 
 
-def publish(registry, client, tasks, draft, *, expect=None):
+def publish(registry, client, tasks, draft, *, expect=None, rollout=None):
     """Preview a validated replacement or commit the exact reviewed revision."""
     body = dict(draft)
     review = body.pop("review")
@@ -122,4 +122,11 @@ def publish(registry, client, tasks, draft, *, expect=None):
     _validate(catalog)
     _require(len(json.dumps(catalog).encode()) <= 4 << 20, "catalog too large")
     target = dict(name=name, repair=review, scores=result["scores"])
+    if rollout is not None:
+        _require(isinstance(rollout, dict) and set(rollout) == {"percent", "samples"}
+                 and type(rollout["percent"]) is int and 1 <= rollout["percent"] <= 100
+                 and type(rollout["samples"]) is int and 2 <= rollout["samples"] <= 32,
+                 "invalid rollout policy")
+        target.update(rollout, candidate=_digest(catalog))
+        return registry._change("stage", target, expect, catalog, expected_head=head["review"])
     return registry._change("repair", target, expect, catalog, expected_head=head["review"])

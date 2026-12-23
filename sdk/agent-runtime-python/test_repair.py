@@ -131,3 +131,80 @@ class Repair(unittest.TestCase):
         self.assertEqual(status(self.reg, plan["review"])["state"], "uncertain")
         with self.assertRaisesRegex(ValueError, "already reserved"):
             submit(*self.args, plan, expect=plan["review"])
+
+    def stage(self, percent=100):
+        draft = self.run_repair()
+        policy = dict(percent=percent, samples=2)
+        change = publish(*self.args, draft, rollout=policy)
+        self.assertEqual(self.reg.rollout_status()["state"], "inactive")
+        self.assertEqual(change["added"], [])
+        with self.assertRaises(ValueError):
+            publish(*self.args, draft, expect=change["review"])
+        publish(*self.args, draft, rollout=policy, expect=change["review"])
+        self.assertEqual(self.reg.select("fixture")["state"], "abstained")
+        return change["review"]
+
+    def sample(self, stage, i, task):
+        args = self.client, uid(i), task
+        preview = self.reg.rollout_trial(*args, stage=stage)
+        return self.reg.rollout_trial(*args, stage=stage, expect=preview["review"])
+
+    def test_rollout_promote(self):
+        stage = self.stage()
+        self.sample(stage, 1, "fixture one")
+        for i, task in [(1, "fixture two"), (2, "fixture one")]:
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                self.sample(stage, i, task)
+        self.sample(stage, 2, "fixture two")
+        self.assertEqual(self.reg.rollout_status()["state"], "waiting")
+        with self.assertRaisesRegex(ValueError, "sampling stopped"):
+            self.sample(stage, 3, "fixture three")
+        with self.assertRaisesRegex(ValueError, "not ready"):
+            self.reg.promote(stage)
+        for i in range(10, 14):
+            self.finish(i, "passed" if i % 2 else "failed")
+        self.reg.refresh(self.client)
+        self.assertEqual(self.reg.rollout_status()["state"], "ready")
+        change = self.reg.promote(stage)
+        self.assertEqual(self.reg.select("fixture")["state"], "abstained")
+        self.reg.promote(stage, expect=change["review"])
+        self.assertEqual(self.reg.select("fixture")["state"], "selected")
+        self.assertEqual(self.reg.rollout_status()["state"], "inactive")
+
+    def test_regression_stops_rollout(self):
+        stage = self.stage()
+        self.sample(stage, 1, "fixture one")
+        self.finish(10, "passed")
+        self.finish(11, "failed")
+        self.reg.refresh(self.client)
+        self.assertEqual(self.reg.history()[0]["action"], "auto-abort")
+        self.assertEqual(self.reg.health()["quarantined"], ["guide"])
+        with self.assertRaisesRegex(ValueError, "stale"):
+            self.sample(stage, 2, "fixture two")
+        with self.assertRaises(ValueError):
+            self.reg.promote(stage)
+
+    def test_rollout_incomplete(self):
+        stage = self.stage()
+        self.client.fork_session.side_effect = TimeoutError()
+        self.sample(stage, 1, "fixture one")
+        self.assertEqual(self.reg.history()[0]["action"], "auto-abort")
+
+    def test_rollout_holdout_and_abort(self):
+        stage = self.stage(1)
+        parent = next(uid(i) for i in range(1, 4) if int(_digest([stage, uid(i)]), 16) % 100)
+        for _ in range(2):
+            plan = self.reg.rollout_trial(self.client, parent, "fixture one", stage=stage)
+            self.assertEqual(plan, dict(state="holdout", forks=0))
+        self.assertEqual(self.client.fork_session.call_count, 4)
+        self.reg.abort(stage, expect=self.reg.abort(stage)["review"])
+        self.assertEqual(self.reg.health()["quarantined"], ["guide"])
+
+    def test_rollout_uncertain(self):
+        stage = self.stage()
+        with patch("sentra_registry.probe", side_effect=TimeoutError()):
+            with self.assertRaises(TimeoutError):
+                self.sample(stage, 1, "fixture one")
+        self.assertEqual(self.reg.rollout_status()["state"], "uncertain")
+        with self.assertRaisesRegex(ValueError, "sampling stopped"):
+            self.sample(stage, 2, "fixture two")
