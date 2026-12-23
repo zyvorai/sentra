@@ -65,6 +65,21 @@ class Fanout(unittest.TestCase):
         self.assertEqual(disks[1].read_bytes(), original + b"restored")
         self.assertEqual(self.disk.read_bytes(), original)
 
+    def test_bound_fanout(self):
+        from sentra_file_policy import authorize, binding, install
+        stale = self.fan()["plan_sha256"]
+        pin = install(self.source, "example", 1, {})
+        with self.assertRaisesRegex(ValueError, "plan changed"):
+            self.fan(expect=stale)
+        plan = self.fan()
+        self.assertEqual(plan["workspace_policy"]["pin"], pin)
+        result = self.fan(expect=plan["plan_sha256"])
+        for child in result["children"]:
+            machine = Machine(self.out / child)
+            self.assertEqual(binding(machine.root)["pin"], pin)
+            with self.assertRaises(PermissionError):
+                authorize(machine, ["blocked"], "pull")
+
     def test_plan_binding_and_budget(self):
         pin = self.fan(max_virtual_bytes=1024)["plan_sha256"]
         with self.assertRaisesRegex(ValueError, "budget exceeded"):

@@ -65,9 +65,58 @@ to preview. Add `apply=True` to copy. Unclassified and restricted paths
 are denied for the entire batch before file reads. Internal and public
 paths require explicit push or pull permission. Review decisions and
 transfer states with `project.evidence(after=0)` and paginate by sequence.
-The path digest allows matching a known path. This boundary applies only
-to Project.sync. Direct Machine methods, guest processes and the editor
-have separate access paths. This is not guest-wide DLP or server RBAC.
+The path digest allows matching a known path. Project.sync checks the
+current project rules. To extend enforcement to the shared machine file
+operations, bind a reviewed policy snapshot as described below.
+
+### Bind file policy to a machine
+
+Stop the machine and use its private host directory. Bind before sharing
+the machine with any workspace tools. Every tool must use this SDK version
+or later. Unbound machines retain their original behavior.
+
+```python
+from sentra_file_policy import binding, evidence
+
+pin = project.bind(machine, revision=revision)
+print(binding(machine.root))
+# After configuring and reviewing a newer revision, while stopped
+new_pin = project.bind(machine, revision=next_revision, previous=pin)
+events = evidence(machine.root, after=0)
+```
+
+The snapshot includes only exact paths, classification, permissions,
+project name and revision. Project edits do not automatically change an
+installed snapshot. Rotate every affected machine independently. Review
+the project name, revision and pin before rotation. The local host owner
+controls the database, so keep it private and back it up with the disk.
+
+| Permission | Managed operations |
+| --- | --- |
+| push | Write guest files through sync |
+| pull | Browse visible files and parent folders, read, compare, pull and collect |
+| push and pull | Read and save through the editor |
+| publish and pull | Use the reviewed GitHub draft publisher |
+
+A digest lookup is available for managed files with a transfer grant.
+Restricted files cannot have grants. The machine checks the complete
+selection before sync or review reads. The guest directory listing is
+filtered on the host before returning it to the editor. An explicit
+publish grant applies to all reviewed destinations for that path.
+The publication preview binds the actual repository, branch and base.
+
+The local SQLite decisions record contains path digests, classifications,
+actions, policy identifiers and allow or deny decisions. It records
+authorization, not proof of successful I/O. Read up to 500 records at
+a time and use the last sequence as the next cursor. A restored branch
+or fan-out worker inherits the snapshot with its own decision log.
+Portable machine export is blocked because the bundle format cannot
+preserve policy. Missing, unsafe or damaged database content after the
+file is opened can require operator repair.
+
+This is a managed file protocol control. A trusted host operator can
+remove the database. Raw guest execution, direct QGA calls, independent
+Git clients and processes inside the VM remain outside its scope.
 
 ## Publish a reviewed draft
 

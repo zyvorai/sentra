@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from sentra_file_policy import binding, inherit
 from sentra_bundle import check_disk, load_spec, require
 
 
@@ -64,6 +65,7 @@ def _restore(root, stage, spec, report, result):
     subprocess.run(["cp", "--reflink=auto", "--sparse=always", "--",
                     str(root / disk), str(stage / disk)], check=True)
     (stage / "Sentrafile").write_text(json.dumps(spec))
+    inherit(root, stage)
     _run(stage, "snapshot", "-f", "qcow2", "-a", result["checkpoint"], disk)
     for name in result["omitted"]:
         _run(stage, "snapshot", "-f", "qcow2", "-d", name, disk)
@@ -144,6 +146,9 @@ def fanout(machine, destination, selector, count, *, keep=1, expect=None, max_vi
                       total_vcpus=count * spec["cpus"],
                       total_memory_mib=count * spec["memoryMiB"], total_virtual_bytes=size,
                       source_sha256=_digest(root / "disk.qcow2"))
+        policy = binding(root)
+        if policy:
+            result["workspace_policy"] = policy
         encoded = json.dumps(result, sort_keys=True, separators=(",", ":")).encode()
         result.update(plan_sha256=hashlib.sha256(encoded).hexdigest(), created=False,
                       within_budget=max_virtual_bytes is None or size <= max_virtual_bytes)
@@ -167,6 +172,7 @@ def fanout(machine, destination, selector, count, *, keep=1, expect=None, max_vi
                 subprocess.run(["cp", "--reflink=auto", "--sparse=always", "--",
                                 str(disk), str(copy)], check=True)
                 (child / "Sentrafile").write_text(json.dumps(spec))
+                inherit(first, child)
                 inventory(child, verify=True)
                 require(not copy.samefile(disk) and _digest(copy) == digest, "invalid child copy")
             _publish(stage, target)
