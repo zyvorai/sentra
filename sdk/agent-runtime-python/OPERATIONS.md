@@ -323,3 +323,31 @@ session in the watch journal before issuing one request. The runtime may
 change between verification and cancellation. If the result is unconfirmed
 or remains reserved after a crash, reconcile directly with the runtime.
 The dashboard will not retry a reserved session.
+
+### Check uncertain cancellations
+
+After a timeout or process interruption, configure SENTRA_URL and SENTRA_TOKEN
+for the watched runtime with access to session metadata, recording export
+and verification. Use a credential without cancellation privileges when
+possible. Start the dashboard with `--allow-check`. This flag enables checks
+independently of `--allow-cancel`.
+
+Select **Uncertain stops**, claim a reserved or unconfirmed incident, and
+choose **Check runtime**. This requires a stop reservation and the original
+signer and sandbox scope. The check compares the verified recording with a
+fresh session lookup. A mismatch or change of ownership prevents the write.
+On success the dashboard shows the latest observed status, timestamp,
+operator and recording digest. The journal retains previous observations.
+Each observation advances the case revision, so refresh older Teams cards.
+
+A cancelled status confirms the session state at observation time. It cannot
+establish which request caused it. A running status can still change.
+Review and resolve manually. Checks never retry cancellation, release a stop
+reservation, close a case or lower the risk score.
+
+For a single JSON report of checks on incidents already claimed by alice, run
+`sentra-security /path/to/private-watch-directory --actor alice --check-once`.
+Each page checks up to 50 cases in journal sequence order. Pass a non-null
+next_after as `--after NUMBER` to continue. A failed check yields a generic
+error for that case and exit code 1 for the page. Other cases still run.
+Restart without a cursor to revisit failed checks or newly claimed older cases.

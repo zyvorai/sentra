@@ -118,10 +118,14 @@ def history(directory, session_id, *, after=0):
         return [dict(json.loads(body), sequence=i) for i, body in rows]
 
 
+def _session_scope(session):
+    return _digest([_identity(session), _id(session["sandbox_id"])])
+
+
 def _scope(client, sid, *, details=False):
     session = client.get_session(sid)
     _require(session["id"] == sid and session["status"] == "running", "session no longer running")
-    scope = _digest([_identity(session), _id(session["sandbox_id"])])
+    scope = _session_scope(session)
     return (scope, session["agent"]) if details else scope
 
 

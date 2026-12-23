@@ -7,7 +7,7 @@ import secrets
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from sentra_behavior import _scope
+from sentra_behavior import _scope, _session_scope
 from sentra_desk import _desk, _sync, _transition, audit
 from sentra_experiments import _name, _require
 from sentra_operator import connect
@@ -17,7 +17,12 @@ _WEIGHTS = {"alert": 55, "reserved": 80, "unconfirmed": 90, "already-reserved": 
             "interrupted": 30, "cancelled": 15}
 
 
-def snapshot(directory, actor, enabled=False):
+def _checkable(event):
+    return bool(event["state"] in ("reserved", "unconfirmed") and event.get("scope")
+                and event.get("signer"))
+
+
+def snapshot(directory, actor, enabled=False, *, checks=False):
     with _desk(directory) as db:
         _sync(db)
         rows = db.execute("""SELECT review,session,seq,event,status,owner,revision,
@@ -34,6 +39,9 @@ def snapshot(directory, actor, enabled=False):
             cases.append(dict(review=review, session=sid, sequence=seq, state=event["state"],
                               agent=agent, counters=counters, at=event["at_ns"]//1000000,
                               status=status, owner=owner, revision=rev, points=points,
+                              observation=event.get("observation"),
+                              can_check=bool(checks and reserved and _checkable(event)
+                                             and status == "claimed" and owner == actor),
                               can_stop=bool(enabled and not reserved and event.get("scope")
                                             and event.get("signer") and event["state"] == "alert"
                                             and status == "claimed" and owner == actor)))
@@ -54,8 +62,69 @@ def details(directory, review):
                          for e in events if e["state"] == "sample"], audit=audit(directory, review))
 
 
-def act(directory, actor, request, client=None):
+def reconcile(directory, actor, review, revision, client):
+    """Record the observed runtime state without retrying or releasing a stop."""
+    _require(client is not None and type(revision) is int, "runtime check unavailable")
+
+    def read(db):
+        _sync(db)
+        row = db.execute("""SELECT cases.session,event FROM cases JOIN stops USING(session)
+            WHERE review=? AND revision=? AND status='claimed' AND owner=?""",
+                         (review, revision, actor)).fetchone()
+        _require(row, "stale or unowned incident")
+        event = json.loads(row[1])
+        _require(_checkable(event), "no verifiable pending stop")
+        return row[0], event
+
+    with _desk(directory) as db:
+        sid, event = read(db)
+    report = timeline(client, sid, event["signer"])
+    session = client.get_session(sid)
+    _require(session["id"] == sid and session["status"] == report["status"]
+             and _session_scope(session) == event["scope"], "session changed")
+    observation = dict(status=report["status"], recording=report["recording_digest"],
+                       actor=actor, at=int(time.time()))
+    with _desk(directory) as db:
+        _require(read(db) == (sid, event), "case changed during verification")
+        db.execute("INSERT INTO incidents(session,body) VALUES (?,?)",
+                   (sid, json.dumps(dict(state="observation", at_ns=time.time_ns(),
+                                         review=review, observation=observation))))
+        db.execute("UPDATE cases SET event=?,revision=revision+1 WHERE review=?",
+                   (json.dumps(dict(event, observation=observation)), review))
+        db.execute("INSERT INTO triage VALUES(?,?,?,?,?)",
+                   (review, revision+1, actor, "observed " + report["status"], observation["at"]))
+    return observation
+
+
+def check_pending(directory, actor, client, *, limit=50, after=0):
+    """Visit one page of owned pending stops. Never include raw runtime errors."""
+    _require(type(limit) is int and 1 <= limit <= 100 and type(after) is int and after >= 0,
+             "invalid page")
+    with _desk(directory) as db:
+        _sync(db)
+        rows = db.execute("""SELECT review,seq,revision,event FROM cases JOIN stops USING(session)
+            WHERE status='claimed' AND owner=? AND seq>? ORDER BY seq""", (_name(actor), after))
+        pending = []
+        for review, seq, revision, raw in rows:
+            if _checkable(json.loads(raw)):
+                pending.append(dict(review=review, sequence=seq, revision=revision))
+                if len(pending) > limit:
+                    break
+    results = []
+    for case in pending[:limit]:
+        row = dict(review=case["review"], sequence=case["sequence"])
+        try:
+            row["observation"] = reconcile(directory, actor, case["review"], case["revision"], client)
+        except Exception:
+            row["error"] = "verification unavailable or incident changed"
+        results.append(row)
+    return dict(results=results, next_after=results[-1]["sequence"] if len(pending) > limit else None)
+
+
+def act(directory, actor, request, client=None, *, verifier=None):
     action, review, revision = (request[k] for k in ("action", "review", "revision"))
+    if action == "check":
+        return reconcile(directory, actor, review, revision, verifier)
     if action != "cancel":
         with _desk(directory) as db:
             return _transition(db, review, revision, actor, action)
@@ -101,7 +170,7 @@ def act(directory, actor, request, client=None):
     return dict(status="cancelled")
 
 
-def serve(directory, actor, client=None):
+def serve(directory, actor, client=None, *, verifier=None):
     actor = _name(actor)
     key = secrets.token_urlsafe(32)
 
@@ -138,11 +207,11 @@ def serve(directory, actor, client=None):
                 _require(0 < size <= 4096, "invalid length")
                 body = json.loads(self.rfile.read(size))
                 if self.path == "/snapshot":
-                    result = snapshot(directory, actor, client is not None)
+                    result = snapshot(directory, actor, client is not None, checks=verifier is not None)
                 elif self.path == "/details":
                     result = details(directory, body["review"])
                 elif self.path == "/action":
-                    result = act(directory, actor, body, client)
+                    result = act(directory, actor, body, client, verifier=verifier)
                 else:
                     return self.reply(404, {})
             except Exception:
@@ -160,9 +229,22 @@ def main():
     parser.add_argument("directory")
     parser.add_argument("--actor", required=True)
     parser.add_argument("--allow-cancel", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--allow-check", action="store_true", help="enable runtime status checks")
+    mode.add_argument("--check-once", action="store_true", help="check up to 50 owned stops and exit")
+    parser.add_argument("--after", type=int, default=0, help="sequence cursor for --check-once")
     args = parser.parse_args()
-    client = connect(os.environ["SENTRA_URL"], os.environ["SENTRA_TOKEN"]) if args.allow_cancel else None
-    server, url = serve(args.directory, args.actor, client)
+    if args.after < 0 or (args.after and not args.check_once) or (args.check_once and args.allow_cancel):
+        parser.error("use --after with --check-once and omit --allow-cancel")
+    client = None
+    if args.allow_cancel or args.allow_check or args.check_once:
+        client = connect(os.environ["SENTRA_URL"], os.environ["SENTRA_TOKEN"])
+    if args.check_once:
+        page = check_pending(args.directory, args.actor, client, after=args.after)
+        print(json.dumps(page))
+        return int(any("error" in row for row in page["results"]))
+    server, url = serve(args.directory, args.actor, client if args.allow_cancel else None,
+                        verifier=client if args.allow_check else None)
     print("Private dashboard", url, flush=True)
     with server:
         try:
@@ -181,7 +263,7 @@ PAGE = """<!doctype html>
 <p role="alert" id="error"></p>
 <section><div><nav><input type="search" aria-label="Search incidents" placeholder="Agent, session or counter">
 <select aria-label="Incident status"><option value="active">Unresolved</option>
-<option>open</option><option>claimed</option><option>resolved</option><option>all</option></select></nav>
+<option value="pending">Uncertain stops</option><option>open</option><option>claimed</option><option>resolved</option><option>all</option></select></nav>
 <div id="rows"></div></div><aside></aside></section></main></body></html>"""
 
 CSS = """
@@ -243,7 +325,8 @@ function render() {
   panel.replaceChildren();
   const filter = $('select').value, query = $('input').value.toLowerCase();
   const cases = data.cases.filter(c =>
-    (filter === 'all' || filter === c.status || (filter === 'active' && c.status !== 'resolved')) &&
+    (filter === 'all' || filter === c.status ||
+     (filter === 'pending' && c.status !== 'resolved' && ['reserved','unconfirmed'].includes(c.state)) || (filter === 'active' && c.status !== 'resolved')) &&
     [c.agent,c.session,c.owner,c.state,c.review,...c.counters].join(' ').toLowerCase().includes(query));
   const item = cases.find(c => c.review === selected) || cases[0];
   if (!item) {
@@ -265,8 +348,13 @@ function render() {
   add(panel,'small',item.session);
   add(panel,'p',new Date(item.at).toLocaleString()+' · '+item.state+' · '+item.points+' points');
   add(panel,'p',item.status+(item.owner ? ' by '+item.owner : '')+' · revision '+item.revision);
+  if (item.observation) {
+    const o = item.observation;
+    add(panel,'p','Observed '+o.status+' at '+new Date(o.at*1000).toLocaleString()+' by '+o.actor);
+    add(panel,'small','Recording '+o.recording);
+  }
   function action(name, cls) {
-    const btn = add(panel,'button',name === 'cancel' ? 'Cancel session' : name,cls);
+    const btn = add(panel,'button',name === 'cancel' ? 'Cancel session' : name === 'check' ? 'Check runtime' : name,cls);
     btn.onclick = async () => {
       if (busy) return;
       const request = {action:name,review:item.review,revision:item.revision};
@@ -285,6 +373,7 @@ function render() {
   if (item.status === 'claimed' && item.owner === data.actor) {
     action('resolve','primary');
     action('release');
+    if (item.can_check) action('check');
     if (item.can_stop) action('cancel','danger');
   }
   post('details',{review:item.review}).then(d => {
@@ -322,4 +411,4 @@ setInterval(refresh,5000);
 """
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
