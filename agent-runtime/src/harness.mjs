@@ -341,32 +341,35 @@ function runCli() {
           : error.message,
       });
     });
-    const consume = (stream, chunks) => {
+    let approval = null;
+    const consume = (stream, name) => {
       let pending = "";
-      stream.on("data", (buf) => {
-        pending += buf.toString("utf8");
-        const lines = pending.split("\n");
-        pending = lines.pop() || "";
-        for (const line of lines) {
-          if (!line) continue;
-          chunks.push(line);
-          emit("session.log", { stream: stream === spawned.stdout ? "stdout" : "stderr", line });
-          if (line.startsWith("ZYVOR_APPROVAL ")) {
-            emit("approval.requested", { prompt: line.slice("ZYVOR_APPROVAL ".length).trim() });
+      const line = (raw) => {
+        const text = raw.replace(/\r$/, "");
+        if (!text) return;
+        emit("session.log", { stream: name, line: text });
+        if (name === "stdout" && !approval && text.startsWith("ZYVOR_APPROVAL ")) {
+          const prompt = text.slice("ZYVOR_APPROVAL ".length).trim();
+          if (prompt) {
+            approval = prompt;
+            emit("approval.requested", { prompt });
           }
         }
+      };
+      // Decode across chunk boundaries and flush a final line without a newline.
+      stream.setEncoding("utf8");
+      stream.on("data", (chunk) => {
+        pending += chunk;
+        const lines = pending.split("\n");
+        pending = lines.pop() || "";
+        lines.forEach(line);
       });
+      stream.on("end", () => line(pending));
     };
-    const stdout = [];
-    consume(spawned.stdout, stdout);
-    consume(spawned.stderr, []);
-    spawned.on("exit", (code) => {
-      const approval = stdout.find((line) => line.startsWith("ZYVOR_APPROVAL "));
-      finish({
-        code: code ?? 1,
-        approval: approval ? approval.slice("ZYVOR_APPROVAL ".length).trim() : null,
-      });
-    });
+    consume(spawned.stdout, "stdout");
+    consume(spawned.stderr, "stderr");
+    // Process exit may precede delivery of the last stdout bytes.
+    spawned.on("close", (code) => finish({ code: code ?? 1, approval }));
   });
 }
 
