@@ -180,3 +180,51 @@ and `sentra-operator pending UUID`. Review the action before using
 `sentra-operator decide UUID --decision approved --review DIGEST` or the
 denied decision. Keep the pending preview private. Device authentication
 requirements stay in force.
+
+### Monitor successive windows
+
+Use a trusted collector in the workload kernel. Verify the cgroup belongs
+exclusively to this workload and stays assigned throughout the watch.
+The runtime signer authenticates the recording only. The operator owns
+the mapping between cgroup, sandbox and session. Never use an untrusted
+agent as the collector. Do not enable cancellation on shared cgroups.
+
+```python
+from uuid import uuid4
+from sentra_behavior import baseline, watch, history
+
+# Supply 10–1,000 trusted, equal-duration samples from healthy runs.
+policy = dict(baseline(healthy_samples, factor=2, margin=1), cgroup_id=cgroup_id)
+policy["limits"]["connect"] = 0
+directory = "/var/lib/sentra/operator/incidents"
+settings = dict(run_id=str(uuid4()), windows=12, consecutive=3, action="alert")
+args = client, session_id, signer, policy, directory
+preview = watch(*args, **settings)
+print(preview)
+# After reviewing the exact settings and session
+result = watch(*args, **settings, expect=preview["review"])
+print(result["state"])
+print(history(directory, session_id, after=0))
+```
+
+Baseline limits are the nearest-rank 90th percentile times the factor
+plus the margin for each counter. Review them against the workload.
+Preview reads the active session without starting a probe. Each watch
+takes 2–360 sequential samples. The same counter must exceed its limit
+in consecutive windows. Equality resets that counter. Collection and
+recording checks have gaps between samples. This is a bounded foreground
+operation. Pass a threading event as stop to interrupt between probes.
+
+The first confirmed incident ends the watch. Alert mode leaves the
+session running. To preauthorize cancellation set action to cancel
+and review a fresh preview. The monitor checks the session scope and
+verified recording and reserves one cancellation per session in the
+private SQLite directory before sending it. All workers supervising a
+runtime must share that directory. Separate directories cannot deduplicate
+each other. Never reuse it across runtimes.
+
+An interruption raises an exception. Inspect history for the last event.
+A reserved or unconfirmed stop may already have reached the host. Reconcile
+against the runtime before any manual intervention. A new watch requires
+a fresh run UUID and starts all streaks at zero. History returns up to
+500 records per page. Pass the last sequence as after for the next page.
