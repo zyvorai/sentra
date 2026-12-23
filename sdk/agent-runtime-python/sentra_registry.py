@@ -37,6 +37,7 @@ class Registry:
             db.execute("CREATE TABLE IF NOT EXISTS revisions(id INTEGER PRIMARY KEY, body TEXT NOT NULL)")
             self._head(db)
             sentra_monitor.initialize(db)
+            db.execute("CREATE TABLE IF NOT EXISTS repairs(review TEXT PRIMARY KEY, receipt TEXT)")
 
     @contextmanager
     def _db(self):
@@ -91,9 +92,11 @@ class Registry:
     def reinstate(self, name, *, expect=None):
         return self._change("reinstate", _name(name), expect)
 
-    def _change(self, action, target, expect, catalog=None):
+    def _change(self, action, target, expect, catalog=None, *, expected_head=None):
         with self._db() as db:
             head = self._head(db)
+            if expected_head is not None:
+                _require(head["review"] == expected_head, "registry changed")
             previous = self._catalog(db, head["catalog"])
             retired = set(head["retired"])
             held = head.get("quarantine", {})
@@ -125,7 +128,7 @@ class Registry:
             if expect is None:
                 return dict(plan, applied=False)
             _require(expect == plan["review"], "registry plan changed")
-            if action == "publish":
+            if action in ("publish", "repair"):
                 db.execute("INSERT OR IGNORE INTO catalogs VALUES (?,?)", (pin, json.dumps(catalog)))
                 self._catalog(db, pin)
             db.execute("INSERT INTO revisions VALUES (?,?)", (plan["revision"], json.dumps(plan)))
