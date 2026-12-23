@@ -10,6 +10,14 @@ fn main() -> Result<(), Error> {
         .read_to_string(&mut code)
         .map_err(|_| Error::Syntax(1))?;
     let mut session = Session::new(100_000, &[])?;
+    match std::env::args().nth(1).as_deref() {
+        Some("--check") => {
+            println!("{:?}", session.check(&code)?);
+            return Ok(());
+        }
+        Some(_) => return Err(Error::Denied),
+        None => {}
+    }
     let Step::Complete { value, output } = session.start(&code)? else {
         return Err(Error::Denied);
     };

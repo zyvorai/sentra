@@ -56,6 +56,53 @@ Bindings and buffered output commit on successful completion. An error or
 rejection discards cell changes. Neither rollback nor restoring the one
 in-memory checkpoint refunds work or undoes external side effects.
 
+## Check a cell before execution
+
+Use `Session::check` to infer the final expression type without running the
+cell, requesting tools, changing bindings or spending execution fuel. The
+caller should bound preview frequency. The example accepts a check-only flag.
+
+```sh
+printf 'xs: list[int] = [2, 3]\nsum(xs)\n' | cargo run --locked --example pycell -- --check
+```
+
+Use `Session::typed` to require analysis on every start. A signature declares
+both the allowed tool name and its positional argument and result types.
+Validate arguments and authorization in the host before performing any action.
+
+```rust
+use sentra_agent_runtime::pycell::{Error, Kind, Session, Signature, Step, Value};
+
+fn checked_score() -> Result<Value, Error> {
+    let tools = [Signature { name: "weight", args: &[Kind::Int], result: Kind::Int }];
+    let mut session = Session::typed(5_000, &tools)?;
+    let code = "xs: list[int] = [2, 3]\nn: int = weight(7)\nsum(xs) * n";
+    assert_eq!(session.check(code)?, Kind::Int);
+    let Step::Request(req) = session.start(code)? else { return Err(Error::Denied) };
+    if req.name() != "weight" || req.args() != [Value::Int(7)] {
+        return Err(Error::Denied);
+    }
+    let Step::Complete { value, .. } = req.resume(Value::Int(2))? else {
+        return Err(Error::Denied);
+    };
+    Ok(value)
+}
+```
+
+Analysis checks both reachable and unreachable statements. It conservatively
+assumes that loops and conditional blocks can be skipped. Initialize names
+before the block if you need them afterwards. A checked binding keeps one
+type throughout a cell, including its initial value from earlier cells.
+The host can replace bindings between cells. Supported assignment annotations
+are `int`, `list[int]`, `bool` and `None`. They apply at the assignment.
+Analysis reports the first type error with its one-based source line.
+Arithmetic overflow, division by zero, bounds and fuel remain runtime checks.
+
+`Session::new` retains dynamic execution. Annotations still enforce assignment
+types at runtime. A preview on a dynamic session cannot infer external tool
+signatures. Use a typed session to check those calls. An incorrect tool
+answer ends a checked cell and discards its uncommitted bindings.
+
 ## Language and limits
 
 - Use one statement per line and four spaces per block. Assign names,
@@ -77,7 +124,7 @@ in-memory checkpoint refunds work or undoes external side effects.
   not a wall-clock or process memory guarantee.
 - No imports, attribute access, file or network primitives, strings,
   dictionaries, user functions, async execution or full Python compatibility.
-  Types are checked at execution.
+  Static checks are optional.
   Keep FluxVM isolation for workloads requiring a system security boundary.
 
 ## Restart across processes
@@ -111,7 +158,10 @@ answers and the outstanding request. These may contain sensitive data.
    already ran. Resume or drop the request, then use into_session when no
    request is outstanding.
 
-Version 1 accepts up to 3 MiB. The checksum detects accidental damage only.
+Dynamic snapshots keep version 1. Checked snapshots use version 2 and
+require Recovery::open_typed with the same signatures for retained tools.
+The host can remove tools but cannot change their types or switch modes
+during restoration. Both formats accept up to 3 MiB. The checksum detects accidental damage only.
 Never load snapshots supplied by an agent or an untrusted store. The host
 must authenticate storage, reject stale generations and coordinate consumers.
 Opening the same bytes twice can produce two pending requests. A snapshot

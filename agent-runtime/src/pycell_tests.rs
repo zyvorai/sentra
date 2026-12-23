@@ -321,3 +321,209 @@ fn reject_truncation_damage_and_oversize() {
     }
     assert!(Recovery::open(&vec![0; MAX_SNAPSHOT + 1], 100_000, &[]).is_err());
 }
+
+fn score_signature() -> Signature<'static> {
+    Signature {
+        name: "score",
+        args: &[Kind::Int, Kind::List],
+        result: Kind::Int,
+    }
+}
+
+#[test]
+fn check_is_pure_and_checks_past_requests() {
+    let mut s = Session::typed(5000, &[score_signature()]).unwrap();
+    s.bind("x", Int(8)).unwrap();
+    let before = s.snapshot().unwrap();
+    let src = "# line 1\nx = score(1, [2])\n\nif False:\n    print(sum(True))";
+    let expected = Error::Check {
+        line: 5,
+        issue: TypeIssue::Expected {
+            expected: Kind::List,
+            actual: Kind::Bool,
+        },
+    };
+    assert_eq!(s.check(src), Err(expected));
+    assert_eq!(s.snapshot().unwrap(), before);
+    assert!(matches!(s.start(src),Err(e) if e==expected));
+    assert_eq!(run(&mut s, "x"), Ok(Int(8)));
+}
+
+#[test]
+fn typed_tool_roundtrip() {
+    let mut s = Session::typed(5000, &[score_signature()]).unwrap();
+    let code = "n = 1\nfor i in range(2):\n    if i > 0:\n        n = score(i,[n])\nn";
+    assert_eq!(s.check(code), Ok(Kind::Int));
+    let Step::Request(request) = s.start(code).unwrap() else {
+        panic!()
+    };
+    assert_eq!(request.args(), &[Int(1), List(vec![1])]);
+    assert!(matches!(request.resume(Bool(false)), Err(Error::Type)));
+    assert_eq!(
+        s.check("n"),
+        Err(Error::Check {
+            line: 1,
+            issue: TypeIssue::Unbound
+        })
+    );
+    let Step::Request(request) = s.start(code).unwrap() else {
+        panic!()
+    };
+    let Step::Complete { value, .. } = request.resume(Int(17)).unwrap() else {
+        panic!()
+    };
+    assert_eq!(value, Int(17));
+    assert_eq!(s.check("n + 3"), Ok(Kind::Int));
+}
+
+#[test]
+fn branch_and_loop_definite_assignment() {
+    let s = Session::typed(10000, &[]).unwrap();
+    for code in [
+        "if True:\n    x = 0\nx",
+        "for i in []:\n    x = 4\nx",
+        "for i in [2]:\n    x = 4\ni",
+        "if True:\n    x = 4\nif True:\n    print(x)",
+        "for i in [1]:\n    if True:\n        x = 4\n    print(x)",
+    ] {
+        assert!(
+            matches!(
+                s.check(code),
+                Err(Error::Check {
+                    issue: TypeIssue::Unbound,
+                    ..
+                })
+            ),
+            "{code}"
+        );
+    }
+    assert_eq!(s.check("if True:\n    x = 0\nx = 2\nx"), Ok(Kind::Int));
+    assert_eq!(
+        s.check("v = 0\nfor i in range(2):\n    v = v+i\nv"),
+        Ok(Kind::Int)
+    );
+    assert!(s.check("a = 0\nif True:\n    a = [2]").is_err());
+}
+
+#[test]
+fn check_operations_and_arity() {
+    let s = Session::typed(5000, &[score_signature()]).unwrap();
+    for code in [
+        "sum(1)",
+        "1[0]",
+        "[1][False]",
+        "if 1:\n    print(2)",
+        "-[1]",
+        "[False]",
+        "1 < None",
+        "print(1,2)",
+        "range(True)",
+        "score(2, False)",
+        "score([2], 0)",
+        "for i in 1:\n    print(i)",
+        "print = 1",
+        "score = 1",
+        "x = unknown(1)",
+    ] {
+        assert!(matches!(s.check(code), Err(Error::Check { .. })), "{code}");
+    }
+    assert_eq!(
+        s.check("score(1)"),
+        Err(Error::Check {
+            line: 1,
+            issue: TypeIssue::Arity {
+                expected: 2,
+                actual: 1
+            }
+        })
+    );
+    assert_eq!(s.check("print(True)"), Ok(Kind::None));
+    assert_eq!(s.check("range(3)"), Ok(Kind::List));
+    assert_eq!(s.check("abs(-7) > max([1])"), Ok(Kind::Bool));
+    assert_eq!(s.check("v = 1"), Ok(Kind::None));
+}
+
+#[test]
+fn typed_recovery_preserves_contracts() {
+    let mut s = Session::typed(5000, &[score_signature()]).unwrap();
+    let Step::Request(r) = s.start("score(1,[2]) + score(3,[4])").unwrap() else {
+        panic!()
+    };
+    let Step::Request(r) = r.resume(Int(9)).unwrap() else {
+        panic!()
+    };
+    let bytes = r.snapshot().unwrap();
+    assert!(Recovery::open(&bytes, 5000, &["score"]).is_err());
+    assert!(Recovery::open_typed(&bytes, 5000, &[]).is_err());
+    for changed in [
+        Signature {
+            result: Kind::Bool,
+            ..score_signature()
+        },
+        Signature {
+            args: &[Kind::List],
+            ..score_signature()
+        },
+    ] {
+        assert!(matches!(
+            Recovery::open_typed(&bytes, 5000, &[changed]),
+            Err(Error::Denied)
+        ));
+    }
+    let mut restored = Recovery::open_typed(&bytes, 5000, &[score_signature()]).unwrap();
+    let r = restored.recover_request().unwrap();
+    assert_eq!(r.args(), &[Int(3), List(vec![4])]);
+    let Step::Complete { value, .. } = r.resume(Int(5)).unwrap() else {
+        panic!()
+    };
+    assert_eq!(value, Int(14));
+    let mut copy = restored.into_session().unwrap();
+    assert!(matches!(copy.start("score(1)"), Err(Error::Check { .. })));
+}
+
+#[test]
+fn idle_typed_recovery_can_remove_tools() {
+    let mut s = Session::typed(5000, &[score_signature()]).unwrap();
+    s.bind("data", List(vec![1, 2])).unwrap();
+    let bytes = s.snapshot().unwrap();
+    let mut copy = Recovery::open_typed(&bytes, 5000, &[])
+        .unwrap()
+        .into_session()
+        .unwrap();
+    assert_eq!(run(&mut copy, "sum(data)"), Ok(Int(3)));
+    assert!(copy.start("score(1,data)").is_err());
+    assert!(Recovery::open_typed(&fresh().snapshot().unwrap(), 100000, &[]).is_err());
+    assert!(Session::typed(10, &[score_signature(), score_signature()]).is_err());
+}
+
+#[test]
+fn unchecked_mode_still_allows_dynamic_rebinding() {
+    let mut s = fresh();
+    let code = "x = True\nx = 3\nx";
+    assert!(s.check(code).is_err());
+    assert_eq!(run(&mut s, code), Ok(Int(3)));
+    assert_eq!(s.check("1//0"), Ok(Kind::Int));
+    assert_eq!(run(&mut s, "1//0"), Err(Error::Arithmetic));
+}
+
+#[test]
+fn annotated_assignments() {
+    let mut s = Session::typed(5000, &[score_signature()]).unwrap();
+    let source = "xs: list[int] = [2,3]\nx: int = sum(xs)\ny: bool = x > 4\nz: None = None\ny";
+    assert_eq!(s.check(source), Ok(Kind::Bool));
+    assert_eq!(run(&mut s, source), Ok(Bool(true)));
+    assert!(matches!(
+        s.start("n: bool = score(1, xs)"),
+        Err(Error::Check {
+            line: 1,
+            issue: TypeIssue::Expected {
+                expected: Kind::Bool,
+                actual: Kind::Int
+            }
+        })
+    ));
+    for invalid in ["x: str = 1", "x: list[bool] = []", "x: int", "x: = 1"] {
+        assert_eq!(s.check(invalid), Err(Error::Syntax(1)));
+    }
+    assert_eq!(run(&mut fresh(), "x: int = False"), Err(Error::Type));
+}
