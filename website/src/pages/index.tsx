@@ -141,7 +141,7 @@ export default function Home(): ReactNode {
               </Link>
             </>
           }
-          media={<Shot name="approvals" alt="Sentra console: an agent waiting for approval, with Deny and Approve buttons" hero />}
+          media={<Shot name="approvals" alt="Sentra console: an agent’s file changes waiting for review" hero />}
           stats={[
             ['1', 'microVM per session'],
             ['3', 'coding runtimes'],

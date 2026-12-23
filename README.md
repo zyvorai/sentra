@@ -43,7 +43,7 @@
 <table>
 <tr>
 <td width="50%"><img src="docs/assets/sentra/overview-dark.png" alt="Overview: agents running, approvals waiting, success rate, and a prompt to start a task."><br><sub><b>Overview.</b> What is running, what needs you, what failed.</sub></td>
-<td width="50%"><img src="docs/assets/sentra/approvals-light.png" alt="Approvals inbox with a pending change and Review, Deny and Approve buttons."><br><sub><b>Approvals.</b> The longest wait first, the diff one click away.</sub></td>
+<td width="50%"><img src="docs/assets/sentra/approvals-light.png" alt="Approvals inbox with a pending change, a second opinion and a Review button."><br><sub><b>Approvals.</b> The longest wait first, the diff one click away.</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/assets/sentra/runs-dark.png" alt="Runs list with status, cost and duration."><br><sub><b>Runs.</b> Every session with its timeline, cost and replay.</sub></td>
