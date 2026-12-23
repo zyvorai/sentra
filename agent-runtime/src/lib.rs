@@ -81,6 +81,7 @@ pub mod pool;
 pub mod preview;
 pub mod projects;
 pub mod proxy;
+pub mod pycell;
 pub mod receipts;
 pub mod recording;
 pub mod redteam;
