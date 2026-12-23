@@ -124,3 +124,87 @@ class Dashboard(unittest.TestCase):
             response = conn.getresponse()
             self.assertEqual(response.status, status)
             self.assertNotIn(token, response.read().decode())
+
+    def uncertain(self):
+        self.claim()
+        self.client.cancel.side_effect = TimeoutError
+        with self.assertRaises(TimeoutError):
+            act(self.root, "alice", self.stop, self.client)
+        self.client.cancel.reset_mock()
+        case, = snapshot(self.root, "alice")["cases"]
+        act(self.root, "alice", dict(self.stop, action="claim", revision=case["revision"]))
+        return dict(action="check", review=self.review, revision=case["revision"]+1)
+
+    def test_verified_observation_does_not_retry_or_close(self):
+        req = self.uncertain()
+        self.client.get_session.return_value["status"] = self.report["status"] = "cancelled"
+        self.assertFalse(snapshot(self.root, "alice")["cases"][0]["can_check"])
+        result = act(self.root, "alice", req, verifier=self.client)
+        case, = snapshot(self.root, "alice", checks=True)["cases"]
+        self.assertEqual(case["observation"], result)
+        self.assertEqual((case["state"], case["status"]), ("unconfirmed", "claimed"))
+        self.assertTrue(case["can_check"])
+        self.assertFalse(case["can_stop"])
+        self.assertEqual(details(self.root, self.review)["audit"][-1]["action"], "observed cancelled")
+        with self.assertRaises(ValueError):
+            act(self.root, "alice", dict(req, action="resolve"))
+        with _journal(self.root) as db:
+            self.assertEqual(db.execute("SELECT session FROM stops").fetchall(), [(SID,)])
+        self.client.cancel.assert_not_called()
+
+    def test_check_permissions(self):
+        self.claim()
+        req = dict(self.stop, action="check")
+        with self.assertRaises(ValueError):
+            act(self.root, "alice", req, verifier=self.client)
+        self.verify.assert_not_called()
+        with self.assertRaises(ValueError):
+            act(self.root, "alice", self.stop, verifier=self.client)
+        self.client.cancel.assert_not_called()
+
+    def test_verification_failures_preserve_case(self):
+        req = self.uncertain()
+        before = snapshot(self.root, "alice")
+        for change in (dict(status="completed"), dict(id=uid(7)), dict(agent_version="changed"),
+                       dict(sandbox_id=uid(777))):
+            self.client.get_session.return_value = dict(session(1), **change)
+            with self.assertRaises(ValueError):
+                act(self.root, "alice", req, verifier=self.client)
+        with self.assertRaises(ValueError):
+            act(self.root, "bob", req, verifier=self.client)
+        with self.assertRaises(ValueError):
+            act(self.root, "alice", req)
+        self.assertEqual(snapshot(self.root, "alice"), before)
+        self.client.cancel.assert_not_called()
+
+    def test_check_race(self):
+        req = self.uncertain()
+
+        def race(*args):
+            act(self.root, "alice", dict(req, action="release"))
+            return self.report
+
+        self.verify.side_effect = race
+        with self.assertRaises(ValueError):
+            act(self.root, "alice", req, verifier=self.client)
+        self.assertIsNone(snapshot(self.root, "alice")["cases"][0]["observation"])
+        self.client.cancel.assert_not_called()
+
+    def test_batch_cursor_and_redaction(self):
+        from sentra_security import check_pending
+        self.uncertain()
+        with _journal(self.root) as db:
+            event = json.loads(db.execute("SELECT event FROM cases").fetchone()[0])
+            event.update(review=KEY, state="reserved")
+            db.execute("INSERT INTO incidents(session,body) VALUES (?,?)", (SID, json.dumps(event)))
+        act(self.root, "alice", dict(review=KEY, revision=1, action="claim"))
+        self.verify.side_effect = [ValueError("private details"), self.report]
+        self.assertEqual(check_pending(self.root, "bob", self.client)["results"], [])
+        page = check_pending(self.root, "alice", self.client, limit=1)
+        self.assertIn("error", page["results"][0])
+        self.assertNotIn("private details", json.dumps(page))
+        self.assertIsNotNone(page["next_after"])
+        page = check_pending(self.root, "alice", self.client, after=page["next_after"])
+        self.assertEqual(page["results"][0]["observation"]["status"], "running")
+        self.assertIsNone(page["next_after"])
+        self.client.cancel.assert_not_called()
