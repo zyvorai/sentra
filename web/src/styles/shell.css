@@ -1,27 +1,15 @@
 /* Copyright 2026 Zyvor AI Labs · https://zyvor.dev
  * SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0 */
 
-/* Sentra shell: an aurora canvas with a floating glass top bar and sidebar. Loaded after main.css,
+/* Sentra shell: flat surfaces on a grey canvas, a thin frosted top bar, one blue accent. Loaded after main.css,
    reads only the --zf-* tokens, so light and dark both work. */
 
 :root {
-  --sn-aurora-a: rgba(255, 90, 21, 0.16);
-  --sn-aurora-b: rgba(0, 113, 227, 0.16);
-  --sn-aurora-c: rgba(130, 90, 255, 0.12);
-  --sn-glass: rgba(255, 255, 255, 0.7);
-  --sn-glass-border: rgba(0, 0, 0, 0.07);
-  --sn-glass-shadow: 0 10px 40px rgba(20, 20, 40, 0.1), 0 1px 0 rgba(255, 255, 255, 0.8) inset;
-  --sn-grad: linear-gradient(120deg, #0071e3 0%, #5e5ce6 55%, #bf5af2 100%);
-}
-:root[data-theme='dark'] {
-  --sn-aurora-a: rgba(255, 106, 43, 0.22);
-  --sn-aurora-b: rgba(41, 151, 255, 0.2);
-  --sn-aurora-c: rgba(140, 100, 255, 0.2);
-  --sn-glass: rgba(28, 28, 30, 0.62);
-  --sn-glass-border: rgba(255, 255, 255, 0.1);
-  --sn-glass-shadow: 0 18px 60px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.06) inset;
-  /* The light-theme blues are 3.6-4.4:1 on the black canvas, dim for a 70px headline and a 44px number; lighter stops of the same hues. */
-  --sn-grad: linear-gradient(120deg, #2997ff 0%, #7d7aff 55%, #d68cff 100%);
+  --sn-glass: var(--zf-surface);
+  --sn-glass-border: transparent;
+  --sn-glass-shadow: none;
+  /* solid accent; kept as an image so `background: var(--sn-grad)` works for text and fills */
+  --sn-grad: linear-gradient(var(--zf-link), var(--zf-link));
 }
 
 .console-shell {
@@ -30,29 +18,26 @@
   background: var(--zf-canvas);
 }
 
-/* Floating top bar */
+/* Top bar: full width, thin, frosted */
 .console-topbar {
   position: sticky;
-  top: 12px;
-  margin: 12px 16px 0;
-  height: 56px;
-  padding: 0 14px 0 18px;
-  border: 1px solid var(--sn-glass-border);
-  border-radius: 20px;
-  background: var(--sn-glass);
-  backdrop-filter: saturate(180%) blur(24px);
-  -webkit-backdrop-filter: saturate(180%) blur(24px);
-  box-shadow: var(--sn-glass-shadow);
+  top: 0;
+  height: 48px;
+  padding: 0 20px;
+  background: var(--zf-nav-surface);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid var(--zf-nav-border);
 }
 .console-brand {
-  font-size: 18px;
-  letter-spacing: -0.03em;
+  font-size: 15px;
+  letter-spacing: -0.02em;
 }
 .console-topbar-search {
   min-width: 17rem;
   justify-content: space-between;
   border-radius: 999px !important;
-  background: var(--zf-hover-tint);
+  background: var(--zf-surface);
   color: var(--zf-muted) !important;
 }
 
@@ -104,27 +89,32 @@
 .glass-panel,
 .zf-panel,
 .console-main .zf-card {
-  border-radius: 26px;
+  border-radius: 18px;
   border: 1px solid var(--sn-glass-border);
   background: var(--sn-glass);
-  backdrop-filter: saturate(160%) blur(18px);
-  -webkit-backdrop-filter: saturate(160%) blur(18px);
   box-shadow: var(--sn-glass-shadow);
 }
 
 /* Gradient headline text */
 .sn-gradient-text {
-  background: var(--sn-grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--zf-ink);
 }
 
 /* Dashboard hero */
 .sn-hero {
   padding: clamp(1.75rem, 4vw, 3.25rem) !important;
-  border-radius: 32px !important;
+  border-radius: 18px !important;
   min-height: 19rem;
+}
+.sn-hero-center {
+  text-align: center;
+}
+.sn-hero-center > .relative,
+.sn-hero-center :is(.sn-headline, .sn-lede, .sn-ask) {
+  margin-inline: auto;
+}
+.sn-hero-center .sn-chips {
+  justify-content: center;
 }
 .sn-eyebrow {
   display: inline-flex;
@@ -151,10 +141,10 @@
 .sn-headline {
   margin: 1rem 0 0;
   font-size: clamp(2.25rem, 5.4vw, 4rem);
-  line-height: 1.02;
-  font-weight: 700;
-  letter-spacing: -0.04em;
-  max-width: 14ch;
+  line-height: 1.07;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  max-width: 18ch;
 }
 .sn-headline .sn-gradient-text {
   display: block;
@@ -181,12 +171,11 @@
   font-size: 1.0625rem;
   text-align: left;
   cursor: text;
-  box-shadow: 0 8px 30px rgba(0, 113, 227, 0.1), 0 0 0 1px color-mix(in srgb, var(--zf-link) 14%, transparent);
-  transition: box-shadow 0.2s ease, transform 0.2s ease;
+  border-color: var(--zf-hairline);
+  transition: border-color 0.2s ease;
 }
 .sn-ask:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 12px 40px rgba(0, 113, 227, 0.18), 0 0 0 1px color-mix(in srgb, var(--zf-link) 35%, transparent);
+  border-color: var(--zf-link);
 }
 .sn-ask > span:first-of-type {
   flex: 1;
@@ -198,7 +187,7 @@
   height: 2.5rem;
   border-radius: 999px;
   color: #fff;
-  background: var(--sn-grad);
+  background: var(--zf-link-fill);
 }
 .sn-chips {
   display: flex;
@@ -228,25 +217,20 @@
 }
 
 @media (max-width: 1023px) {
-  .console-topbar {
-    margin: 8px 8px 0;
-    top: 8px;
-  }
   .console-body {
     padding: 8px 8px 0;
   }
   .console-sidebar.is-sheet {
-    top: 76px;
+    top: 56px;
     height: auto;
-    max-height: calc(100vh - 92px);
+    max-height: calc(100vh - 72px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .sn-eyebrow::before {
     animation: none;
   }
-  .console-nav-link:hover,
-  .sn-ask:hover {
+  .console-nav-link:hover {
     transform: none;
   }
 }
@@ -262,11 +246,9 @@
   flex-direction: column;
   gap: 0.25rem;
   padding: 1.25rem 1.5rem;
-  border-radius: 24px;
+  border-radius: 18px;
   border: 1px solid var(--sn-glass-border);
   background: var(--sn-glass);
-  backdrop-filter: saturate(160%) blur(18px);
-  -webkit-backdrop-filter: saturate(160%) blur(18px);
   box-shadow: var(--sn-glass-shadow);
   color: var(--zf-ink);
   text-decoration: none;
@@ -283,8 +265,8 @@
 .sn-stat-value {
   font-size: 2.75rem;
   line-height: 1.05;
-  font-weight: 700;
-  letter-spacing: -0.04em;
+  font-weight: 600;
+  letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
 }
 .sn-stat-value[data-hot] {
@@ -479,7 +461,7 @@
 }
 .topnav-panel {
   position: absolute;
-  top: calc(100% + 14px);
+  top: calc(100% + 9px);
   left: 0;
   min-width: 15rem;
   padding: 0.5rem;
@@ -493,13 +475,14 @@
 }
 .topnav-panel-wide {
   position: fixed;
-  top: 84px;
-  left: 16px;
-  right: 16px;
+  top: 48px;
+  left: 0;
+  right: 0;
+  border-radius: 0 0 18px 18px;
   grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
   gap: 0.25rem 1.25rem;
   padding: 1.25rem;
-  max-height: calc(100vh - 108px);
+  max-height: calc(100vh - 64px);
   overflow-y: auto;
 }
 .topnav-col {
@@ -543,10 +526,10 @@
 .console-sheet {
   position: fixed;
   z-index: 50;
-  top: 76px;
+  top: 56px;
   left: 8px;
   right: 8px;
-  max-height: calc(100vh - 92px);
+  max-height: calc(100vh - 72px);
   overflow-y: auto;
   padding: 0.75rem;
   border: 1px solid var(--sn-glass-border);

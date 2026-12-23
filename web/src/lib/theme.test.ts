@@ -10,11 +10,11 @@ describe('parsePreference', () => {
     expect(parsePreference('dark')).toBe('dark')
     expect(parsePreference('system')).toBe('system')
   })
-  it('treats a missing or unknown value as dark, so first visits are dark', () => {
-    expect(parsePreference(null)).toBe('dark')
-    expect(parsePreference(undefined)).toBe('dark')
-    expect(parsePreference('')).toBe('dark')
-    expect(parsePreference('midnight')).toBe('dark')
+  it('treats a missing or unknown value as light, so first visits are light', () => {
+    expect(parsePreference(null)).toBe('light')
+    expect(parsePreference(undefined)).toBe('light')
+    expect(parsePreference('')).toBe('light')
+    expect(parsePreference('midnight')).toBe('light')
   })
 })
 

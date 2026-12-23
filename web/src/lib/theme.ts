@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-/** What the person chose: dark (the default), light, or follow the operating system. */
+/** What the person chose: light (the default), dark, or follow the operating system. */
 export type ThemePreference = 'system' | 'light' | 'dark'
 /** What is actually painted. */
 export type ResolvedTheme = 'light' | 'dark'
@@ -9,9 +9,9 @@ export type ResolvedTheme = 'light' | 'dark'
 export const THEME_STORAGE_KEY = 'sentrad-theme'
 
 /** What a first visit (nothing saved, or an unknown value) gets. */
-export const DEFAULT_PREFERENCE: ThemePreference = 'dark'
+export const DEFAULT_PREFERENCE: ThemePreference = 'light'
 
-/** A stored value is trusted only if it is one of the three choices; anything else means the dark default. */
+/** A stored value is trusted only if it is one of the three choices; anything else means the light default. */
 export function parsePreference(raw: string | null | undefined): ThemePreference {
   return raw === 'light' || raw === 'dark' || raw === 'system' ? raw : DEFAULT_PREFERENCE
 }
