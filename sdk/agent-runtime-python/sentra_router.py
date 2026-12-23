@@ -114,6 +114,10 @@ def route(client, request, profiles, history, *, complexity, max_cost_usd, max_l
 
 def observe(client, receipt):
     """Summarize a terminal routed session without retaining its input or result text."""
+    return _evidence(client, receipt)[0]
+
+
+def _evidence(client, receipt):
     sid = _id(receipt["session_id"])
     session = client.get_session(sid)
     status = session["status"]
@@ -127,7 +131,7 @@ def observe(client, receipt):
     _require(end >= start, "invalid session timing")
     delta = end - start
     latency = (delta.days*86400 + delta.seconds)*1000 + (delta.microseconds+999)//1000
-    success, cost = False, None
+    success, cost, checks = False, None, []
     if status == "completed":
         report = client.report(sid)
         _require(report["agent"] == session["agent"] and report["session_id"] == sid
@@ -147,4 +151,64 @@ def observe(client, receipt):
                     cost = data["cost"]
         _require(cursor == session["last_event_seq"] and results == 1, "incomplete or ambiguous results")
     return dict(agent=session["agent"], pin=receipt["pin"], session_id=sid,
-                complexity=receipt["complexity"], success=success, cost_usd=cost, latency_ms=latency)
+                complexity=receipt["complexity"], success=success, cost_usd=cost, latency_ms=latency), session, checks
+
+
+def escalate(client, receipt, request, profiles, history, *, budget_usd, latency_ms,
+             replay_safe, min_success_pct=0, expect=None):
+    """Review a one-step fallback policy, then evaluate it against the original run."""
+    _require(replay_safe is True, "only replay-safe tasks can escalate")
+    _require(isinstance(request, dict) and not {"agent", "expected_digest_sha256"} & request.keys()
+             and request.get("request_id") == receipt["request_id"]
+             and not receipt["request_id"].startswith("escalate-"), "invalid escalation source")
+    _require(receipt["state"] in ("accepted", "existing") and isinstance(profiles, dict)
+             and receipt["agent"] in profiles and profiles[receipt["agent"]]["pin"] == receipt["pin"],
+             "source deployment changed")
+    source = receipt["agent"]
+    sid = _id(receipt["session_id"])
+    # Validate the entire allowlist, even deployments excluded for insufficient capacity.
+    route(client, request, profiles, history, complexity=receipt["complexity"],
+          max_cost_usd=budget_usd, max_latency_ms=latency_ms, min_success_pct=min_success_pct)
+    floor = _level(profiles[source]["capacity"])
+    _require(floor >= _level(receipt["complexity"]), "invalid source capacity")
+    stronger = {name: p for name, p in profiles.items()
+                if _level(p["capacity"]) > floor and p["pin"] != receipt["pin"]}
+    key = "escalate-" + _digest([sid, source, receipt["request_id"]])
+    retry = dict(request, request_id=key)
+    review = _digest(["escalate-v1", receipt, request, profiles, history,
+                      budget_usd, latency_ms, min_success_pct])
+    if expect is None:
+        return dict(state="planned" if stronger else "no-upgrade", review=review,
+                    source=source, eligible=sorted(stronger), request_id=key,
+                    budget_usd=budget_usd, latency_ms=latency_ms, min_success_pct=min_success_pct)
+    _require(expect == review, "escalation policy changed")
+    if not stronger:
+        return dict(state="no-upgrade")
+    sample, session, checks = _evidence(client, receipt)
+    original = dict(request, agent=source, expected_digest_sha256=receipt["pin"])
+    _require(_match(original, session) and request.get("user_id") == session.get("user_id"),
+             "original request mismatch")
+    if session["status"] != "completed":
+        return dict(state="runtime-failure")
+    if sample["success"]:
+        return dict(state="passed")
+    if not checks or not all(c.get("result") in ("passed", "failed") for c in checks):
+        return dict(state="unverified")
+    if sample["cost_usd"] is None:
+        return dict(state="unknown-cost")
+    money = Fraction(str(budget_usd)) - Fraction(str(sample["cost_usd"]))
+    time_left = Fraction(str(latency_ms)) - sample["latency_ms"]
+    if money <= 0 or time_left <= 0:
+        return dict(state="exhausted")
+    limits = dict(complexity=receipt["complexity"], max_cost_usd=float(money),
+                  max_latency_ms=float(time_left), min_success_pct=min_success_pct)
+    plan = route(client, retry, stronger, history, **limits)
+    if not plan["agent"]:
+        return plan
+    estimate = plan["candidates"][plan["agent"]]
+    # Rounded float limits must never admit an estimate over the exact remainder.
+    if Fraction(str(estimate["cost_usd"])) > money or Fraction(str(estimate["latency_ms"])) > time_left:
+        return dict(state="exhausted")
+    result = route(client, retry, stronger, history, expect=plan["review"], **limits)
+    return dict(result, escalated_from=sid, policy=review, original_cost_usd=sample["cost_usd"],
+                original_latency_ms=sample["latency_ms"])

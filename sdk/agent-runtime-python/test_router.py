@@ -111,3 +111,85 @@ class Routing(unittest.TestCase):
         self.history.extend([sample, sample])
         with self.assertRaises(ValueError):
             self.plan()
+
+    def upgrade(self, **options):
+        from sentra_router import escalate
+        policy = dict(budget_usd=.075, latency_ms=650, replay_safe=True)
+        policy.update(options)
+        return escalate(self.client, self.receipt, self.request, self.profiles, self.history, **policy)
+
+    def failed_check(self):
+        self.receipt = self.accept()
+        self.client.create_session.reset_mock()
+        self.client.report.return_value["checked"] = [dict(result="failed")]
+        self.client.create_session.side_effect = lambda **row: dict(
+            row, id=uid(2), agent_version=row["expected_digest_sha256"][:12])
+
+    def test_upgrade_exact_budget_and_reuse(self):
+        self.failed_check()
+        plan = self.upgrade()
+        self.assertEqual(plan["eligible"], ["deep"])
+        self.assertNotIn("private", str(plan))
+        self.client.get_session.assert_not_called()
+        result = self.upgrade(expect=plan["review"])
+        self.assertEqual(result["escalated_from"], uid(1))
+        self.assertEqual(result["agent"], "deep")
+        self.assertEqual(result["request_id"], plan["request_id"])
+        row = self.client.create_session.call_args.kwargs
+        self.assertEqual(row["expected_digest_sha256"], "b"*64)
+        self.assertEqual(row["input"], self.request["input"])
+        self.client.list_sessions.return_value = [dict(row, agent_version="b"*12, id=uid(2))]
+        self.assertEqual(self.upgrade(expect=plan["review"])["state"], "existing")
+        self.client.create_session.assert_called_once()
+        self.receipt = result
+        self.request["request_id"] = result["request_id"]
+        with self.assertRaisesRegex(ValueError, "source"):
+            self.upgrade()
+
+    def test_upgrade_rejects_policy_and_input_drift(self):
+        self.failed_check()
+        plan = self.upgrade()
+        with self.assertRaisesRegex(ValueError, "policy changed"):
+            self.upgrade(expect=plan["review"], budget_usd=1)
+        with self.assertRaisesRegex(ValueError, "replay-safe"):
+            self.upgrade(replay_safe=False)
+        self.request["input"] = "different task"
+        with self.assertRaisesRegex(ValueError, "request mismatch"):
+            self.upgrade(expect=self.upgrade()["review"])
+        self.client.create_session.assert_not_called()
+
+    def test_upgrade_budget_and_latency(self):
+        self.failed_check()
+        for options, state in [({"budget_usd": .074}, "abstained"), ({"latency_ms": 649}, "abstained"),
+                               ({"budget_usd": .025}, "exhausted"), ({"min_success_pct": 100}, "abstained")]:
+            plan = self.upgrade(**options)
+            self.assertEqual(self.upgrade(expect=plan["review"], **options)["state"], state)
+        self.client.create_session.assert_not_called()
+
+    def test_upgrade_requires_explicit_failure_and_usage(self):
+        self.failed_check()
+        review = self.upgrade()["review"]
+        for checks, state in [([], "unverified"), ([dict(result="passed")], "passed"),
+                              ([dict(result="unknown")], "unverified")]:
+            self.client.report.return_value["checked"] = checks
+            self.assertEqual(self.upgrade(expect=review)["state"], state)
+        self.client.report.return_value["checked"] = [dict(result="failed")]
+        self.client.events.return_value[0]["data"].pop("cost")
+        self.assertEqual(self.upgrade(expect=review)["state"], "unknown-cost")
+        self.session["status"] = "failed"
+        self.assertEqual(self.upgrade(expect=review)["state"], "runtime-failure")
+        self.client.create_session.assert_not_called()
+
+    def test_upgrade_no_stronger_deployment(self):
+        self.failed_check()
+        self.profiles["deep"]["capacity"] = "standard"
+        plan = self.upgrade()
+        self.assertEqual(self.upgrade(expect=plan["review"])["state"], "no-upgrade")
+        self.client.create_session.assert_not_called()
+
+    def test_upgrade_timeout_no_fallthrough(self):
+        self.failed_check()
+        self.client.create_session.side_effect = TimeoutError()
+        with self.assertRaises(TimeoutError):
+            self.upgrade(expect=self.upgrade()["review"])
+        self.client.create_session.assert_called_once()
