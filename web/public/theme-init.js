@@ -4,7 +4,7 @@
 // Applies the theme before first paint. Kept as an external file so the
 // daemon's Content-Security-Policy can forbid inline scripts. The rules match
 // src/lib/theme.ts: a saved "light" or "dark" always wins, a saved "system"
-// follows the operating system, and no saved choice (first visit) is dark.
+// follows the operating system, and no saved choice (first visit) is light.
 /* global localStorage, document, window */
 (function () {
   try {
@@ -12,13 +12,13 @@
     try {
       stored = localStorage.getItem('sentrad-theme');
     } catch (_e) {
-      /* storage unavailable: use the dark default */
+      /* storage unavailable: use the light default */
     }
-    var dark = true;
-    if (stored === 'light') dark = false;
+    var dark = false;
+    if (stored === 'dark') dark = true;
     else if (stored === 'system') dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     if (dark) document.documentElement.setAttribute('data-theme', 'dark');
   } catch (_e) {
-    document.documentElement.setAttribute('data-theme', 'dark');
+    /* leave the light default */
   }
 })();
