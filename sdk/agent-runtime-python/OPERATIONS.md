@@ -292,3 +292,34 @@ Reserved means delivery is uncertain. Apply-error means the decision
 was recorded but the action failed. Handle either in the console.
 Automatic replay is disabled. A local journal does not coordinate
 independent hosts or prevent a decision through another channel.
+
+## Local security dashboard
+
+Run `sentra-security /path/to/private-watch-directory --actor alice` with the
+same private directory used by behavior watches and the Teams desk. Open the
+printed loopback URL in a trusted local browser. Treat the entire URL as a
+credential. Its fragment becomes a tab-scoped token for this process.
+Stop with Ctrl-C. Keep the terminal private and do not forward the port.
+The actor is an audit label chosen by the local operator. Use one trusted
+operator and one runtime per directory.
+
+The dashboard polls every five seconds. Search by agent, counter, owner,
+session or review ID. Select an incident to inspect samples from the last
+30 journal entries for that review and its triage history. Claim, release and
+resolve update the shared queue. New incident evidence reopens a case.
+
+Risk is a queue priority heuristic, never an automatic decision. Each unresolved
+alert contributes 55 points, reserved 80, already-reserved 70, unconfirmed 90,
+interrupted 30 and cancelled 15. Add 10 per triggered counter. Sum across
+sessions by agent name, capped at 100. Resolved cases contribute zero.
+Older incidents without an agent are grouped by session.
+
+Cancellation is disabled by default. To enable it, configure SENTRA_URL and
+SENTRA_TOKEN for the watched runtime and add `--allow-cancel`. Claim a new
+alert and confirm the session ID in the dialog. Older alerts without signer
+and sandbox scope cannot be cancelled. The server checks the signed timeline,
+running session and scope, rechecks ownership and revision, and reserves the
+session in the watch journal before issuing one request. The runtime may
+change between verification and cancellation. If the result is unconfirmed
+or remains reserved after a crash, reconcile directly with the runtime.
+The dashboard will not retry a reserved session.

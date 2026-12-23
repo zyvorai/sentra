@@ -118,10 +118,11 @@ def history(directory, session_id, *, after=0):
         return [dict(json.loads(body), sequence=i) for i, body in rows]
 
 
-def _scope(client, sid):
+def _scope(client, sid, *, details=False):
     session = client.get_session(sid)
     _require(session["id"] == sid and session["status"] == "running", "session no longer running")
-    return _digest([_identity(session), _id(session["sandbox_id"])])
+    scope = _digest([_identity(session), _id(session["sandbox_id"])])
+    return (scope, session["agent"]) if details else scope
 
 
 def watch(client, session_id, signer, policy, directory, *, run_id, windows=12, consecutive=3,
@@ -136,7 +137,7 @@ def watch(client, session_id, signer, policy, directory, *, run_id, windows=12, 
              and type(policy["cgroup_id"]) is int and 0 < policy["cgroup_id"] < 2**64,
              "invalid watch scope")
     policy = dict(policy, limits=_counts(policy["limits"]))
-    scope = _scope(client, sid)
+    scope, agent = _scope(client, sid, details=True)
     directory = Path(directory).absolute()
     plan = dict(session=sid, signer=signer, scope=scope, policy=policy, run_id=_id(run_id),
                 windows=windows, consecutive=consecutive, action=action, directory=str(directory))
@@ -146,7 +147,8 @@ def watch(client, session_id, signer, policy, directory, *, run_id, windows=12, 
     _require(expect == review, "watch changed")
 
     def log(db, state, **fields):
-        event = dict(state=state, review=review, at_ns=time.time_ns(), **fields)
+        event = dict(state=state, review=review, at_ns=time.time_ns(), agent=agent,
+                     scope=scope, signer=signer, **fields)
         db.execute("INSERT INTO incidents(session,body) VALUES (?,?)", (sid, json.dumps(event)))
         return event
 

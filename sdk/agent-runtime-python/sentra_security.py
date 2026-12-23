@@ -1,0 +1,325 @@
+# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+"""Loopback security dashboard for a single trusted operator and runtime."""
+import argparse
+import json
+import os
+import secrets
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from sentra_behavior import _scope
+from sentra_desk import _desk, _sync, _transition, audit
+from sentra_experiments import _name, _require
+from sentra_operator import connect
+from sentra_timeline import timeline
+
+_WEIGHTS = {"alert": 55, "reserved": 80, "unconfirmed": 90, "already-reserved": 70,
+            "interrupted": 30, "cancelled": 15}
+
+
+def snapshot(directory, actor, enabled=False):
+    with _desk(directory) as db:
+        _sync(db)
+        rows = db.execute("""SELECT review,session,seq,event,status,owner,revision,
+            EXISTS(SELECT 1 FROM stops WHERE stops.session=cases.session)
+            FROM cases ORDER BY seq DESC""")
+        cases, scores = [], {}
+        for review, sid, seq, raw, status, owner, rev, reserved in rows:
+            event = json.loads(raw)
+            agent = event.get("agent")
+            counters = event.get("counters", [])
+            points = 0 if status == "resolved" else _WEIGHTS[event["state"]] + 10*len(counters)
+            key = agent or sid
+            scores[key] = min(100, scores.get(key, 0) + points)
+            cases.append(dict(review=review, session=sid, sequence=seq, state=event["state"],
+                              agent=agent, counters=counters, at=event["at_ns"]//1000000,
+                              status=status, owner=owner, revision=rev, points=points,
+                              can_stop=bool(enabled and not reserved and event.get("scope")
+                                            and event.get("signer") and event["state"] == "alert"
+                                            and status == "claimed" and owner == actor)))
+    for case in cases:
+        case["risk"] = scores[case["agent"] or case["session"]]
+    cases.sort(key=lambda c: (c["status"] == "resolved", -c["risk"], -c["sequence"]))
+    return dict(actor=actor, cases=cases)
+
+
+def details(directory, review):
+    with _desk(directory) as db:
+        _sync(db)
+        sid, = db.execute("SELECT session FROM cases WHERE review=?", (review,)).fetchone()
+        rows = db.execute("""SELECT body FROM incidents WHERE session=? AND json_extract(body,'$.review')=?
+            ORDER BY id DESC LIMIT 30""", (sid, review))
+        events = [json.loads(raw) for raw, in rows]
+    return dict(samples=[dict(window=e["window"], counts=e["counts"], violations=e["violations"])
+                         for e in events if e["state"] == "sample"], audit=audit(directory, review))
+
+
+def act(directory, actor, request, client=None):
+    action, review, revision = (request[k] for k in ("action", "review", "revision"))
+    if action != "cancel":
+        with _desk(directory) as db:
+            return _transition(db, review, revision, actor, action)
+    _require(client is not None, "containment disabled")
+
+    def read(db):
+        _sync(db)
+        row = db.execute("""SELECT session,event FROM cases WHERE review=? AND revision=?
+            AND status='claimed' AND owner=?""", (review, revision, actor)).fetchone()
+        _require(row and request.get("confirm") == row[0], "stale or unconfirmed incident")
+        event = json.loads(row[1])
+        _require(event["state"] == "alert" and event.get("scope") and event.get("signer"),
+                 "incident not eligible for containment")
+        return row[0], event
+
+    with _desk(directory) as db:
+        sid, event = read(db)
+    report = timeline(client, sid, event["signer"])
+    _require(report["status"] == "running" and _scope(client, sid) == event["scope"], "scope changed")
+
+    def record(db, state):
+        data = dict(event, state=state, actor=actor, at_ns=time.time_ns(),
+                    recording=report["recording_digest"])
+        db.execute("INSERT INTO incidents(session,body) VALUES (?,?)", (sid, json.dumps(data)))
+        _sync(db)
+        db.execute("""INSERT INTO triage SELECT review,revision,?,?,? FROM cases WHERE review=?""",
+                   (actor, state, int(time.time()), review))
+
+    with _desk(directory) as db:
+        _require(read(db) == (sid, event), "incident changed")
+        _require(db.execute("INSERT OR IGNORE INTO stops VALUES (?)", (sid,)).rowcount,
+                 "stop already reserved")
+        record(db, "reserved")
+    try:
+        reply = client.cancel(sid)
+        _require(reply["id"] == sid and reply["status"] == "cancelled", "unconfirmed")
+    except Exception:
+        with _desk(directory) as db:
+            record(db, "unconfirmed")
+        raise
+    with _desk(directory) as db:
+        record(db, "cancelled")
+    return dict(status="cancelled")
+
+
+def serve(directory, actor, client=None):
+    actor = _name(actor)
+    key = secrets.token_urlsafe(32)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def reply(self, status, payload, mime="application/json"):
+            raw = (payload if mime.startswith("text") else json.dumps(payload)).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", mime + "; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy", "default-src 'none'; connect-src 'self'; "
+                             "script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            pages = {"/": (PAGE, "text/html"), "/app.js": (SCRIPT, "text/javascript"),
+                     "/app.css": (CSS, "text/css")}
+            if self.headers.get("Host") != host or self.path not in pages:
+                return self.reply(404, {})
+            self.reply(200, *pages[self.path])
+
+        def do_POST(self):
+            if (self.headers.get("Host") != host or self.headers.get("Origin") != origin
+                    or not secrets.compare_digest(self.headers.get("Authorization", "").encode(),
+                                                  ("Bearer " + key).encode())):
+                return self.reply(403, {})
+            try:
+                size = int(self.headers["Content-Length"])
+                _require(0 < size <= 4096, "invalid length")
+                body = json.loads(self.rfile.read(size))
+                if self.path == "/snapshot":
+                    result = snapshot(directory, actor, client is not None)
+                elif self.path == "/details":
+                    result = details(directory, body["review"])
+                elif self.path == "/action":
+                    result = act(directory, actor, body, client)
+                else:
+                    return self.reply(404, {})
+            except Exception:
+                return self.reply(409, {})
+            self.reply(200, result)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    host = "127.0.0.1:" + str(server.server_port)
+    origin = "http://" + host
+    return server, origin + "/#" + key
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory")
+    parser.add_argument("--actor", required=True)
+    parser.add_argument("--allow-cancel", action="store_true")
+    args = parser.parse_args()
+    client = connect(os.environ["SENTRA_URL"], os.environ["SENTRA_TOKEN"]) if args.allow_cancel else None
+    server, url = serve(args.directory, args.actor, client)
+    print("Private dashboard", url, flush=True)
+    with server:
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sentra · Security operations</title>
+<link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script></head>
+<body><header><strong>SENTRA</strong> Security operations <span id="live">Connecting</span></header>
+<main><h1>Incident queue</h1><div id="stats"></div>
+<p role="alert" id="error"></p>
+<section><div><nav><input type="search" aria-label="Search incidents" placeholder="Agent, session or counter">
+<select aria-label="Incident status"><option value="active">Unresolved</option>
+<option>open</option><option>claimed</option><option>resolved</option><option>all</option></select></nav>
+<div id="rows"></div></div><aside></aside></section></main></body></html>"""
+
+CSS = """
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7fa;color:#14243b;font:15px/1.5 system-ui,sans-serif}
+header,nav,#stats,.row{display:flex;align-items:center;gap:12px}
+header{padding:18px 5%;background:#11233d;color:white;flex-wrap:wrap}
+strong{letter-spacing:3px;color:#80e8cd}
+#live{margin-left:auto;font-size:13px}
+main{width:90%;max-width:1200px;margin:auto}
+h1{font-size:28px;margin:32px 0 12px}
+h2,h3{margin:0 0 8px}
+h3{margin-top:22px;font-size:15px}
+#stats{flex-wrap:wrap;color:#475974}
+section{display:grid;grid-template-columns:1.25fr 1fr;gap:20px;align-items:start}
+section>div,aside{min-width:0;background:white;border:1px solid #dbe3eb;border-radius:14px;overflow:hidden}
+aside,nav,#rows>p{padding:20px;overflow-wrap:anywhere}
+button,input,select{font:inherit;background:white;border:1px solid #cad5e1;border-radius:8px;padding:8px 12px;color:inherit}
+input{flex:1;min-width:0}
+button{cursor:pointer}
+.row{text-align:left;width:100%;border:0;border-radius:0;border-top:1px solid #e2e8ef;padding:16px}
+.row:hover,.row[aria-pressed=true]{background:#edf5ff}
+.row[aria-pressed=true]{box-shadow:inset 4px 0 #1664cc}
+.row span{flex:1;overflow-wrap:anywhere}
+small{display:block;color:#536580}
+b{background:#e4edf8;border-radius:8px;padding:7px;min-width:44px;text-align:center}
+.high,#error{color:#ac3028}
+.high{background:#ffebe7}
+aside button{margin:12px 8px 0 0;text-transform:capitalize}
+.primary{background:#135cc0;color:white}
+.danger{color:#ac3028;border-color:#da867e}
+aside p{font-size:14px;margin:6px 0}
+@media(max-width:800px){section{grid-template-columns:1fr}#rows{max-height:40vh;overflow:auto}nav{padding:12px}header{font-size:13px}}
+"""
+
+SCRIPT = r"""
+const $ = q => document.querySelector(q);
+const key = location.hash.slice(1) || sessionStorage.keyForDesk;
+history.replaceState(null, '', '/');
+if (key) sessionStorage.keyForDesk = key;
+let data = {cases:[]}, selected, generation = 0, busy = false;
+async function post(path, body) {
+  const r = await fetch('/'+path, {method:'POST', body:JSON.stringify(body),
+    headers:{Authorization:'Bearer '+key, 'Content-Type':'application/json'}});
+  if (!r.ok) throw Error(r.status);
+  return r.json();
+}
+function add(parent, tag, text, cls='') {
+  const el = document.createElement(tag);
+  el.className = cls;
+  el.textContent = text;
+  parent.append(el);
+  return el;
+}
+function render() {
+  const current = ++generation;
+  const rows = $('#rows'), panel = $('aside');
+  rows.replaceChildren();
+  panel.replaceChildren();
+  const filter = $('select').value, query = $('input').value.toLowerCase();
+  const cases = data.cases.filter(c =>
+    (filter === 'all' || filter === c.status || (filter === 'active' && c.status !== 'resolved')) &&
+    [c.agent,c.session,c.owner,c.state,c.review,...c.counters].join(' ').toLowerCase().includes(query));
+  const item = cases.find(c => c.review === selected) || cases[0];
+  if (!item) {
+    add(rows,'p','No matching incidents');
+    add(panel,'small','Select an incident to review evidence.');
+    return;
+  }
+  selected = item.review;
+  for (const c of cases) {
+    const row = add(rows,'button','','row');
+    row.setAttribute('aria-pressed',c === item);
+    add(row,'b',c.risk,c.risk >= 80 ? 'high' : '').title = 'Risk out of 100';
+    const title = add(row,'span',c.agent || c.session);
+    add(title,'small',[c.state,...c.counters].join(' · '));
+    add(row,'small',c.status);
+    row.onclick = () => { selected = c.review; render(); };
+  }
+  add(panel,'h2',item.agent || 'Session review');
+  add(panel,'small',item.session);
+  add(panel,'p',new Date(item.at).toLocaleString()+' · '+item.state+' · '+item.points+' points');
+  add(panel,'p',item.status+(item.owner ? ' by '+item.owner : '')+' · revision '+item.revision);
+  function action(name, cls) {
+    const btn = add(panel,'button',name === 'cancel' ? 'Cancel session' : name,cls);
+    btn.onclick = async () => {
+      if (busy) return;
+      const request = {action:name,review:item.review,revision:item.revision};
+      if (name === 'cancel') {
+        if (!confirm('Cancel running session '+item.session+'? This cannot be undone.')) return;
+        request.confirm = item.session;
+      }
+      busy = true;
+      $('#error').textContent = '';
+      try { await post('action',request); }
+      catch { $('#error').textContent = 'Action unconfirmed. Check the latest evidence and history before proceeding.'; }
+      finally { busy = false; refresh(); }
+    };
+  }
+  if (item.status === 'open') action('claim','primary');
+  if (item.status === 'claimed' && item.owner === data.actor) {
+    action('resolve','primary');
+    action('release');
+    if (item.can_stop) action('cancel','danger');
+  }
+  post('details',{review:item.review}).then(d => {
+    if (generation !== current) return;
+    add(panel,'h3','Recent samples');
+    if (!d.samples.length) add(panel,'small','No recent samples');
+    for (const s of d.samples) {
+      const line = add(panel,'p','Window '+s.window+' · '+Object.entries(s.counts)
+        .map(([k,v]) => k+' '+v).join(' · '));
+      if (s.violations.length) add(line,'small','Exceeded '+s.violations.join(', '),'high');
+    }
+    add(panel,'h3','Review history');
+    if (!d.audit.length) add(panel,'small','No actions yet');
+    for (const a of d.audit) add(panel,'p',new Date(a.at*1000).toLocaleString()+' · '+a.actor+' · '+a.action);
+  }).catch(() => { if (generation === current) add(panel,'p','Evidence unavailable'); });
+}
+async function refresh() {
+  if (busy) return;
+  busy = true;
+  try {
+    data = await post('snapshot',{});
+    $('#live').textContent = data.actor+' · Updated '+new Date().toLocaleTimeString();
+    $('#stats').textContent = ['open','claimed','resolved']
+      .map(s => data.cases.filter(c => c.status === s).length+' '+s).join('    /    ')+' · Sorted by agent risk (0–100)';
+    render();
+  } catch {
+    $('#live').textContent = 'Offline · Reopen the private URL';
+    data = {cases:[]};
+    render();
+  } finally { busy = false; }
+}
+$('input').oninput = $('select').onchange = render;
+refresh();
+setInterval(refresh,5000);
+"""
+
+if __name__ == "__main__":
+    main()
