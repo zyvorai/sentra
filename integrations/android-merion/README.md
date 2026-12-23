@@ -33,3 +33,18 @@ The six `merionkit` tests were run on 2026-10-27 in a `gradle:8.10-jdk17` contai
 - Enrolment is manual: the app shows its public key and an operator enrols it (`POST /v1/users/<you>/devices`).
 - Not built: chat, goals, memory and the Done list that the iPhone app has. No signing key or Play listing exists.
 - A Keystore key made with `setInvalidatedByBiometricEnrollment(true)` stops working when a fingerprint is added; enrol the new key.
+
+## Retrying signed decisions
+
+The app saves each signed decision in private preferences before attempting
+delivery. It stores a signature, decision, expiry, approval ID and hashes of
+the signing payload and destination scope. No user token is stored. Backup
+is disabled. After a connection failure, refresh the inbox. Use **Retry
+signed decisions for this device** with the original host and device ID.
+This checks the current inbox and sends only matching, unexpired signed
+decisions. A changed action or challenge requires fresh review. Expired
+entries are pruned at the next send or retry. The queue holds 64 entries.
+
+Device testing should cover a lost response after acceptance, an offline
+signature followed by restart, host and device changes, expiry, changed
+challenge, cancellation and biometric lockout. Retry is user initiated.
