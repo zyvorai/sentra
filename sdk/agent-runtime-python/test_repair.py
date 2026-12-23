@@ -298,3 +298,106 @@ class Repair(unittest.TestCase):
             with self.subTest(schedule=schedule), self.assertRaises(ValueError):
                 publish(*self.args, draft, rollout=policy)
         self.assertEqual(self.reg.rollout_status()["state"], "inactive")
+
+    def metered(self, **options):
+        draft = self.run_repair()
+        resources = dict(budget_usd=0.3, reserve_usd=0.15, max_latency_ms=500, max_pending=2)
+        resources.update(options)
+        policy = dict(percent=100, samples=2, resources=resources)
+        stage = publish(*self.args, draft, rollout=policy)["review"]
+        publish(*self.args, draft, rollout=policy, expect=stage)
+        self.events = {}
+        self.client.events.side_effect = self.events.__getitem__
+        return stage
+
+    def measure_pair(self, receipt, costs, ms=500):
+        self.complete_pair(receipt)
+        requests = {call.args[0]: call.args[1] for call in self.client.steer.call_args_list}
+        for row, cost in zip(receipt["trials"], costs):
+            sid = row["session_id"]
+            self.sessions[sid]["last_event_seq"] = 2
+            self.events[sid] = [
+                dict(session_id=sid, seq=1, kind="session.steer.requested", data=requests[sid],
+                     timestamp="2026-01-01T00:00:00Z"),
+                dict(session_id=sid, seq=2, kind="session.result", data=dict(cost=cost),
+                     timestamp=f"2026-01-01T00:00:00.{ms:03d}Z")]
+
+    def test_metered_throttle_and_resume(self):
+        stage = self.metered(max_pending=1)
+        one = self.sample(stage, 1, "fixture secret one")
+        progress = self.reg.rollout_status()
+        self.assertEqual(progress["state"], "throttled")
+        self.assertEqual(progress["resources"]["reserved_usd"], .15)
+        with self.assertRaisesRegex(ValueError, "sampling stopped"):
+            self.sample(stage, 2, "fixture two")
+        self.measure_pair(one, [.05, .1])
+        self.reg.refresh(self.client)
+        self.assertEqual(self.reg.rollout_status()["state"], "sampling")
+        self.measure_pair(self.sample(stage, 2, "fixture two"), [.1, .05])
+        self.reg.refresh(self.client)
+        self.reg = Registry(self.root / "registry", **self.reg.scope)
+        progress = self.reg.rollout_status()
+        self.assertEqual(progress["state"], "ready")
+        self.assertEqual(progress["resources"]["spent_usd"], .3)
+        self.assertEqual(progress["resources"]["peak_latency_ms"], 500)
+        with self.reg._db() as db:
+            self.assertNotIn("secret", str(db.execute("SELECT pair FROM observations").fetchall()))
+        self.reg.promote(stage, expect=self.reg.promote(stage)["review"])
+
+    def test_metered_latency_abort(self):
+        stage = self.metered()
+        self.measure_pair(self.sample(stage, 1, "fixture one"), [.05, .05], 501)
+        self.reg.refresh(self.client)
+        self.assertTrue(self.reg.history()[0]["target"]["resources"]["over_latency"])
+        self.assertEqual(self.reg.health()["quarantined"], ["guide"])
+
+    def test_metered_budget_exceeded(self):
+        stage = self.metered()
+        self.measure_pair(self.sample(stage, 1, "fixture one"), [.2, .11])
+        self.reg.refresh(self.client)
+        self.assertTrue(self.reg.history()[0]["target"]["resources"]["over_budget"])
+
+    def test_metered_insufficient_reserve(self):
+        stage = self.metered(budget_usd=.2)
+        self.measure_pair(self.sample(stage, 1, "fixture one"), [.05, .05])
+        self.assertEqual(self.reg.rollout_status()["state"], "throttled")
+        self.reg.refresh(self.client)
+        self.assertEqual(self.reg.history()[0]["action"], "auto-abort")
+        self.assertEqual(self.reg.history()[0]["target"]["resources"]["available_usd"], .1)
+
+    def test_metered_untrusted_events_stay_pending(self):
+        stage = self.metered(max_pending=1)
+        pair = self.sample(stage, 1, "fixture one")
+        self.measure_pair(pair, [.05, None])
+        self.assertEqual(self.reg.refresh(self.client), {"unavailable": 1})
+        events = self.events[pair["trials"][1]["session_id"]]
+        events[1]["data"]["cost"] = .05
+        events[0]["data"] = dict(instruction="unrelated")
+        self.assertEqual(self.reg.refresh(self.client), {"unavailable": 1})
+        self.assertEqual(self.reg.rollout_status()["state"], "throttled")
+        self.assertEqual(self.reg.rollout_status()["resources"]["spent_usd"], 0)
+
+    def test_metered_invalid_policy(self):
+        draft = self.run_repair()
+        for invalid in [dict(budget_usd=True), dict(reserve_usd=4), dict(max_pending=.1),
+                        dict(max_latency_ms=0), dict(extra=1), dict(budget_usd=float("nan"))]:
+            resources = dict(budget_usd=1, reserve_usd=.1, max_latency_ms=1, max_pending=1)
+            resources.update(invalid)
+            with self.assertRaisesRegex(ValueError, "invalid rollout resources"):
+                publish(*self.args, draft, rollout=dict(percent=100, samples=2, resources=resources))
+
+    def test_resources_carry_across_phases(self):
+        draft = self.run_repair()
+        resources = dict(budget_usd=.3, reserve_usd=.1, max_latency_ms=500, max_pending=2)
+        policy = dict(phases=[dict(percent=p, samples=2) for p in (50, 100)], resources=resources)
+        stage = publish(*self.args, draft, rollout=policy)["review"]
+        publish(*self.args, draft, rollout=policy, expect=stage)
+        self.events = {}
+        self.client.events.side_effect = self.events.__getitem__
+        for i in self.cohort(stage, 0, 50):
+            self.measure_pair(self.sample(stage, i, f"fixture {i}"), [.05, .05])
+        self.reg.refresh(self.client)
+        progress = self.reg.rollout_status()
+        self.assertEqual(progress["phase"], 2)
+        self.assertEqual(progress["resources"]["spent_usd"], .2)
+        self.assertEqual(progress["resources"]["slots"], 1)

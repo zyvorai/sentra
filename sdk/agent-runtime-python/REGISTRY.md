@@ -357,3 +357,39 @@ sampling. A failed comparison closes the whole rollout and records the
 phase in the auto-abort revision. The remaining fork count excludes all
 reserved pairs. Expansion starts no remote work on its own. Even at
 100%, normal selection stays unchanged until reviewed promotion.
+
+### Limit rollout spending and latency
+
+Add a resources block to either rollout policy before previewing the
+stage. The same budget covers all phases. The original benchmark uses
+its own budget and limits.
+
+```python
+policy = dict(percent=25, samples=8, resources=dict(
+    budget_usd=2.00, reserve_usd=0.25, max_latency_ms=3000, max_pending=2,
+))
+```
+
+Each new pair reserves $0.25 for its two siblings in this example.
+At most two pairs can be outstanding. Set a positive reservation based
+on expected combined cost. Use a positive budget at least as large as
+one reservation, a positive latency limit and an integer pending limit
+from 1 through 32. All four fields are required when enabling metering.
+
+Call refresh to reconcile reservations. For a winning pair, Sentra checks
+both siblings' event histories against the submitted instructions using
+request digests. It sums both reported costs and checks each elapsed time
+from steering request to result. Missing cost, incomplete history or a
+mismatched request leaves the pair pending for another refresh.
+
+Inspect `registry.rollout_status()["resources"]` while the stage is active.
+It reports measured spend, reservations, available dollars, peak latency
+and slots for additional pairs in this phase. A throttled rollout resumes
+when refresh frees capacity. The rollout closes if either limit is
+exceeded or if no pending work can free enough budget for another
+required pair. Check the auto-abort revision's target for the reason.
+
+These are admission and post-run checks. Runtime charges can exceed the
+reservation. Already started work continues, and failed comparisons can
+close the stage before usage is available. Use runtime billing records
+for total charges. Run the same SDK version on all registry writers.

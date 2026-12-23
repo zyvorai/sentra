@@ -9,7 +9,7 @@ from sentra_catalog import _tokens, _validate
 from sentra_experiments import _require
 from sentra_harness import _digest, _instruction
 from sentra_registry import _key
-from sentra_transfer_trials import _limits, benchmark, score
+from sentra_transfer_trials import _limits, _number, benchmark, score
 
 
 _COMPONENT = {
@@ -103,6 +103,17 @@ def status(registry, review):
 def _rollout_policy(policy):
     """Preserve fixed policies and bind every progressive phase to the review."""
     _require(isinstance(policy, dict), "invalid rollout policy")
+    policy = dict(policy)
+    extras = {}
+    if "resources" in policy:
+        r = policy.pop("resources")
+        _require(isinstance(r, dict) and set(r) == {
+            "budget_usd", "reserve_usd", "max_latency_ms", "max_pending"}
+            and all(_number(v) and v > 0 for v in r.values())
+            and r["reserve_usd"] <= r["budget_usd"]
+            and type(r["max_pending"]) is int and r["max_pending"] <= 32,
+            "invalid rollout resources")
+        extras["resources"] = dict(r)
     progressive = set(policy) == {"phases"}
     phases = policy["phases"] if progressive else [policy]
     _require(isinstance(phases, list) and (2 if progressive else 1) <= len(phases) <= 16,
@@ -118,8 +129,8 @@ def _rollout_policy(policy):
     _require(total <= 32, "rollout exceeds 32 pairs")
     if progressive:
         _require(previous == 100, "final phase must reach 100 percent")
-        return dict(phases=[dict(phase) for phase in phases], samples=total)
-    return dict(policy)
+        return dict(phases=[dict(phase) for phase in phases], samples=total, **extras)
+    return dict(policy, **extras)
 
 
 def publish(registry, client, tasks, draft, *, expect=None, rollout=None):
