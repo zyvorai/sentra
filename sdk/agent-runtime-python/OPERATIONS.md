@@ -384,3 +384,46 @@ Card buttons expire after five minutes. Request a fresh card if the offer
 is still pending. Both channels share the journal and review history.
 Accepting changes case ownership only. Runtime credentials stay with each
 operator and no session action runs during transfer.
+
+### Incident deadlines and monitoring
+
+The dashboard marks open cases for claim within 15 minutes and claimed
+cases for resolution within 60 minutes. Both targets start at the latest
+incident event that opened or reopened the case. Claiming, handing off,
+checking the runtime or releasing a case never resets that timestamp.
+Releasing restores the original claim target. Resolved cases leave the
+active counts. These are current queue indicators, not historical SLA rates.
+
+Use **Due soon** and **Overdue** to see the earliest deadlines first.
+The default warning window is five minutes. Exactly at the target, the
+case becomes overdue. Configure targets on each dashboard and reporting
+process with the same options. For example, to track a shorter response
+window, run the following command.
+
+```sh
+sentra-security /path/to/private-watch-directory --actor alice \
+  --claim-minutes 10 --resolve-minutes 45 --warning-minutes 3
+```
+
+The claim target must be at least one minute. Resolution must be at least
+as long as the claim target and at most 30 days. Set the warning window
+between zero and the claim target. Zero disables advance warnings.
+
+Run either report against an existing private journal without credentials.
+
+```sh
+sentra-security /path/to/private-watch-directory --report json
+sentra-security /path/to/private-watch-directory --report prometheus
+```
+
+JSON includes counts and an attention list with review IDs, sequence numbers,
+owners and due times in Unix milliseconds. Keep it private. Exit code 1
+with a valid JSON report means at least one overdue incident. Check for
+execution failures before interpreting the output.
+
+Prometheus output contains six gauge series labelled only by stage
+(claim or resolve) and phase (on-track, due-soon or overdue). Successful
+collection exits zero even with overdue cases. For alerting, use
+`sum(sentra_incident_deadlines{phase="overdue"}) > 0` and monitor collector
+availability separately. Reports never call the runtime, send notifications,
+or transfer ownership.
