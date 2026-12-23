@@ -351,3 +351,36 @@ Each page checks up to 50 cases in journal sequence order. Pass a non-null
 next_after as `--after NUMBER` to continue. A failed check yields a generic
 error for that case and exit code 1 for the page. Other cases still run.
 Restart without a cursor to revisit failed checks or newly claimed older cases.
+
+### Shift handoffs
+
+Claim an incident and choose **Offer**. Enter the next responder's exact
+operator ID. The recipient can filter by **Offered to me** and accept or
+decline. The sender keeps responsibility until acceptance and may withdraw
+the offer. Offers expire after 15 minutes. Declining or expiry leaves the
+current owner in place. A new case revision, including a runtime observation,
+invalidates an outstanding offer. Refresh the case before acting again.
+
+Local actor names are trusted labels. Keep dashboard access limited to the
+trusted journal operator. Use unique, stable responder names across channels
+and never recycle them while offers are pending. Dashboard entries are
+free-form IDs without a roster lookup. Teams requires distinct responder
+names and validates both participants against its configured roster.
+
+For a Teams integration, authenticate personal chats as described above.
+After a roster selection, show the confirmation card only to the sender.
+Use the authenticated recipient's incoming list to show pending cards in
+their personal chat. The adapter does not send notifications.
+
+```python
+confirmation = desk.offer_card(tenant, sender_id, review, recipient_id)
+# Process the authenticated sender's confirmation with desk.handle_verified.
+# On the recipient's next authenticated inbox request
+cards = [desk.incident(tenant, recipient_id, review)
+         for review in desk.incoming(tenant, recipient_id)]
+```
+
+Card buttons expire after five minutes. Request a fresh card if the offer
+is still pending. Both channels share the journal and review history.
+Accepting changes case ownership only. Runtime credentials stay with each
+operator and no session action runs during transfer.

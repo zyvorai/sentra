@@ -8,7 +8,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from sentra_behavior import _scope, _session_scope
-from sentra_desk import _desk, _sync, _transition, audit
+from sentra_desk import _desk, _offers, _sync, _transition, audit
 from sentra_experiments import _name, _require
 from sentra_operator import connect
 from sentra_timeline import timeline
@@ -29,6 +29,7 @@ def snapshot(directory, actor, enabled=False, *, checks=False):
             EXISTS(SELECT 1 FROM stops WHERE stops.session=cases.session)
             FROM cases ORDER BY seq DESC""")
         cases, scores = [], {}
+        offers = _offers(db)
         for review, sid, seq, raw, status, owner, rev, reserved in rows:
             event = json.loads(raw)
             agent = event.get("agent")
@@ -39,6 +40,7 @@ def snapshot(directory, actor, enabled=False, *, checks=False):
             cases.append(dict(review=review, session=sid, sequence=seq, state=event["state"],
                               agent=agent, counters=counters, at=event["at_ns"]//1000000,
                               status=status, owner=owner, revision=rev, points=points,
+                              handoff=offers.get(review),
                               observation=event.get("observation"),
                               can_check=bool(checks and reserved and _checkable(event)
                                              and status == "claimed" and owner == actor),
@@ -127,7 +129,7 @@ def act(directory, actor, request, client=None, *, verifier=None):
         return reconcile(directory, actor, review, revision, verifier)
     if action != "cancel":
         with _desk(directory) as db:
-            return _transition(db, review, revision, actor, action)
+            return _transition(db, review, revision, actor, action, recipient=request.get("recipient"))
     _require(client is not None, "containment disabled")
 
     def read(db):
@@ -263,7 +265,7 @@ PAGE = """<!doctype html>
 <p role="alert" id="error"></p>
 <section><div><nav><input type="search" aria-label="Search incidents" placeholder="Agent, session or counter">
 <select aria-label="Incident status"><option value="active">Unresolved</option>
-<option value="pending">Uncertain stops</option><option>open</option><option>claimed</option><option>resolved</option><option>all</option></select></nav>
+<option value="incoming">Offered to me</option><option value="pending">Uncertain stops</option><option>open</option><option>claimed</option><option>resolved</option><option>all</option></select></nav>
 <div id="rows"></div></div><aside></aside></section></main></body></html>"""
 
 CSS = """
@@ -326,6 +328,7 @@ function render() {
   const filter = $('select').value, query = $('input').value.toLowerCase();
   const cases = data.cases.filter(c =>
     (filter === 'all' || filter === c.status ||
+     (filter === 'incoming' && c.handoff?.recipient === data.actor) ||
      (filter === 'pending' && c.status !== 'resolved' && ['reserved','unconfirmed'].includes(c.state)) || (filter === 'active' && c.status !== 'resolved')) &&
     [c.agent,c.session,c.owner,c.state,c.review,...c.counters].join(' ').toLowerCase().includes(query));
   const item = cases.find(c => c.review === selected) || cases[0];
@@ -341,7 +344,7 @@ function render() {
     add(row,'b',c.risk,c.risk >= 80 ? 'high' : '').title = 'Risk out of 100';
     const title = add(row,'span',c.agent || c.session);
     add(title,'small',[c.state,...c.counters].join(' · '));
-    add(row,'small',c.status);
+    add(row,'small',c.handoff ? 'Offered to '+c.handoff.recipient : c.status);
     row.onclick = () => { selected = c.review; render(); };
   }
   add(panel,'h2',item.agent || 'Session review');
@@ -358,6 +361,11 @@ function render() {
     btn.onclick = async () => {
       if (busy) return;
       const request = {action:name,review:item.review,revision:item.revision};
+      if (name === 'offer') {
+        const recipient = prompt('Offer this case for 15 minutes. Enter the responder ID.');
+        if (!recipient?.trim()) return;
+        request.recipient = recipient.trim();
+      }
       if (name === 'cancel') {
         if (!confirm('Cancel running session '+item.session+'? This cannot be undone.')) return;
         request.confirm = item.session;
@@ -369,10 +377,19 @@ function render() {
       finally { busy = false; refresh(); }
     };
   }
+  if (item.handoff) {
+    add(panel,'p','Offered to '+item.handoff.recipient+' until '+
+        new Date(item.handoff.expires*1000).toLocaleTimeString());
+    if (item.handoff.recipient === data.actor) {
+      action('accept','primary');
+      action('decline');
+    }
+  }
   if (item.status === 'open') action('claim','primary');
   if (item.status === 'claimed' && item.owner === data.actor) {
     action('resolve','primary');
     action('release');
+    action(item.handoff ? 'withdraw' : 'offer');
     if (item.can_check) action('check');
     if (item.can_stop) action('cancel','danger');
   }
