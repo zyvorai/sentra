@@ -228,3 +228,67 @@ A reserved or unconfirmed stop may already have reached the host. Reconcile
 against the runtime before any manual intervention. A new watch requires
 a fresh run UUID and starts all streaks at zero. History returns up to
 500 records per page. Pass the last sequence as after for the next page.
+
+## Incident queue and Teams approvals
+
+Use one private behavior journal directory per runtime and tenant. The
+operator queue consolidates monitor events across sessions on that host.
+A single watch produces one case. Later evidence for the same watch
+reopens the case and invalidates earlier cards. Resolution changes the
+triage record only. It never restarts a workload or confirms a stop.
+
+```python
+from sentra_desk import TeamsDesk, queue, audit, decision_status
+
+desk = TeamsDesk(directory, tenant_uuid, {entra_user_uuid: "amy"},
+                 responders=[entra_user_uuid])
+for case in queue(directory, status="open", after=0, limit=50):
+    attachment = desk.incident(tenant_uuid, entra_user_uuid, case["review"])
+    # Deliver only to the mapped responder's personal conversation.
+```
+
+Queue filters are open, claimed and resolved. Use the last sequence for
+pagination and start at zero to refresh after status changes. The first
+responder to claim a current card becomes the owner. Refresh the card for
+release or resolution. Inspect changes via `audit(directory, review)`.
+Use unique runtime accounts for responders. Queue access is a trusted
+operator function. Never expose a raw queue endpoint to a chat user.
+
+### Bot integration
+
+The SDK produces Adaptive Card attachments for an existing Teams bot.
+It does not provision a bot, publish messages, authenticate incoming HTTP
+requests or replace the runtime webhook. Follow the [Teams card actions
+guide](https://learn.microsoft.com/en-us/microsoftteams/platform/task-modules-and-cards/cards/cards-actions).
+Run this blocking adapter outside the bot event loop.
+
+1. Authenticate the incoming activity with the bot framework configured
+   for your application and tenant. Never pass a raw HTTP body directly to
+   the adapter. Take the tenant and Entra object ID from the authenticated
+   personal conversation. Keep the roster and credential mappings on the server.
+2. Use a runtime client scoped to that mapped user with inbox and approval
+   permissions. Never use a shared operator token. Obtain the review digest
+   from the user's trusted Sentra review flow after they have inspected the
+   exact approval. Never accept a digest supplied in chat as proof of review.
+3. Send the returned attachment only to that same user. Without a review
+   digest or with a signing challenge, the card directs them to the console
+   or phone. Prompts, request bodies, previews and credentials stay off cards.
+4. Pass an authenticated submit activity in Teams wire format to the handler.
+   Select the runtime client from the verified sender on each turn.
+
+```python
+attachment = desk.approval(tenant_uuid, entra_user_uuid, user_client,
+                           approval_uuid, reviewed=review_digest)
+# In a later, individually authenticated bot turn
+result = desk.handle_verified(activity, client=user_client)
+```
+
+Actions expire after five minutes. Submitting either choice consumes
+both buttons. The handler rechecks the pending record and reserves the
+approval ID before sending one decision with scope once. All bot workers
+must use the same journal. If delivery fails, check
+`decision_status(directory, approval_uuid)` and inspect runtime history.
+Reserved means delivery is uncertain. Apply-error means the decision
+was recorded but the action failed. Handle either in the console.
+Automatic replay is disabled. A local journal does not coordinate
+independent hosts or prevent a decision through another channel.
