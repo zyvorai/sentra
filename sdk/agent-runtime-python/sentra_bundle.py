@@ -54,6 +54,8 @@ def check_disk_header(header):
 
 
 def pack(root, output):
+    from sentra_file_policy import protected
+    require(not protected(root), "cannot export a machine with a workspace policy")
     spec = load_spec(root / "Sentrafile")
     disk = root / "disk.qcow2"
     check_disk(disk)

@@ -57,7 +57,8 @@ class Project:
             _require(isinstance(spec, dict) and set(spec) == {"class", "allow"}
                      and spec["class"] in ("public", "internal", "restricted")
                      and isinstance(spec["allow"], list)
-                     and set(spec["allow"]) <= {"push", "pull"}
+                     and set(spec["allow"]) <= {"push", "pull", "publish"}
+                     and ("publish" not in spec["allow"] or "pull" in spec["allow"])
                      and (spec["class"] != "restricted" or not spec["allow"]), "invalid file rule")
         body = dict(rules=_instruction(rules), memory=_instruction(memory) if memory else "",
                     team=team, files=files)
@@ -68,6 +69,14 @@ class Project:
             seq = db.execute("INSERT INTO context(body) VALUES (?)", (encoded,)).lastrowid
             self._event(db, action="configure", revision=seq, digest=_digest(body))
             return seq
+
+    def bind(self, machine, *, revision, previous=None):
+        """Install an explicit policy snapshot on this machine, independent of the project DB."""
+        from sentra_file_policy import install
+        with machine.offline(), self._db() as db:
+            current, context = self._current(db)
+            _require(current and current == revision, "stale project")
+            return install(machine.root, self.name, current, context["files"], previous=previous)
 
     def authorize(self, files, direction, revision):
         """Commit every decision, including denials, before reading any file."""

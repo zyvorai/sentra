@@ -10,6 +10,7 @@ from pathlib import Path
 import sentra_workspace as ws
 from sentra_bundle import require
 from sentra_projects import remote
+from sentra_file_policy import authorize
 
 
 def _text(data):
@@ -76,6 +77,7 @@ def review(machine, directory, files, *, preview=False, output=None, expect=None
     """Capture a bounded selection twice across review and export, pinning both sides."""
     require((output is None) == (expect is None), "use --output and --expect together")
     selected = _selection(files)
+    authorize(machine, selected, "pull")
     rows = []
     with tempfile.TemporaryDirectory(prefix="sentra-review-") as temp:
         root = Path(temp)
@@ -104,6 +106,8 @@ def _group(machines, files):
     require(len(workers) == len(machines), "duplicate worker name")
     selected = _selection(files)
     require(len(selected) * len(workers) <= 256, "limit collection to 256 guest reads")
+    for worker in workers.values():
+        authorize(worker, selected, "pull")
     return workers, selected
 
 

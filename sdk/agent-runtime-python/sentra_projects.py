@@ -9,16 +9,28 @@ import tempfile
 from pathlib import Path
 
 import sentra_workspace as ws
+from sentra_file_policy import authorize
 from sentra_bundle import require, unpack
 from sentra_recovery import _publish
 
 
 def remote(machine, op, name, **args):
+    action = {"get": "pull", "put": "push", "edit": "push", "digest": "digest", "list": "list"}
+    require(op in action, "unknown workspace operation")
+    visible = authorize(machine, [name], action[op])
     request = json.dumps(dict(op=op, name=name, **args)).encode()
     helper = Path(ws.__file__).read_text()
     result = machine.exec(["python3", "-I", "-c", helper], stdin=request)
     require(result["code"] == 0, "guest workspace operation failed")
-    return json.loads(result["stdout"])
+    value = json.loads(result["stdout"])
+    if op == "list" and visible is not None:
+        prefix = name + "/" if name else ""
+        allowed = set()
+        for path in visible:
+            leaf, separator, _ = path[len(prefix):].partition("/")
+            allowed.add((leaf, "dir" if separator else "file"))
+        value = [row for row in value if tuple(row) in allowed]
+    return value
 
 
 def sync(machine, directory, files, *, direction="push", apply=False, replace=False):
@@ -28,6 +40,7 @@ def sync(machine, directory, files, *, direction="push", apply=False, replace=Fa
     for name in files:
         ws.parts(name)
     require(len(files) == len(set(files)), "duplicate path")
+    authorize(machine, files, direction)
     plan = []
     for name in files:
         local = ws.digest(ws.access(directory, name))

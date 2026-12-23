@@ -8,7 +8,8 @@ from urllib.parse import quote
 
 from sentra_bundle import require
 from sentra_harness import _digest
-from sentra_review import _guest, review
+from sentra_review import _guest, _selection, review
+from sentra_file_policy import authorize
 from sentra_workspace import digest
 
 
@@ -31,6 +32,8 @@ def publish(machine, directory, files, *, repo, base, branch, title, description
                 and "//" not in name and not name.endswith("/"), "invalid branch")
     require(branch.startswith("sentra/") and base != branch, "use a fresh sentra/ branch")
     require(0 < len(title.strip()) <= 200 and len(description) <= 20000, "invalid PR details")
+    files = _selection(files)
+    authorize(machine, files, "publish")
     root = "repos/" + repo
     ref = root + "/git/ref/heads/" + quote(base, safe="")
     parent = _api(ref)["object"]["sha"]
