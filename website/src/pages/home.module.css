@@ -25,7 +25,7 @@
 
 .shot {
   display: block;
-  aspect-ratio: 1440 / 780; /* crops the console's own top bar off the screenshot */
+  aspect-ratio: 1440 / 760; /* crops the console's own top bar off the screenshot */
   overflow: hidden;
   border-radius: 18px 18px 0 0;
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.14);
@@ -39,11 +39,11 @@
 }
 
 .heroShot {
-  aspect-ratio: 1440 / 360; /* the approval card, without the empty page under it */
+  aspect-ratio: 1440 / 600; /* from the page title down to the waiting request */
 }
 
 .heroShot img {
-  object-position: 0 22%;
+  object-position: 0 47%;
 }
 
 .onlyDark,
