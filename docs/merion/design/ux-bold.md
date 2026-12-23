@@ -6,7 +6,7 @@ The [UX plan](ux-plan.md) made the console calm and consistent. This work makes 
 
 ## Rules
 
-- **Light is the default** for a first visit (`public/theme-init.js`); a stored choice, either way, still wins. Dark stays fully supported and the gate checks both.
+- **Dark is the default** for a first visit (`index.html`); a stored choice, either way, still wins. Light stays fully supported and the gate checks both.
 - **Inline SVG and CSS only**, on the `--zf-*` tokens. No new runtime dependency.
 - **Reduced motion:** every animation has a `prefers-reduced-motion` fallback, and `main.tsx` sets `data-paused` on `<html>` while the tab is hidden so the animations stop.
 - **Colour is never the only signal.** A state shown by a halo or a dot also has text (`StatusPulse` requires a `label`; `Donut` carries an sr-only table).

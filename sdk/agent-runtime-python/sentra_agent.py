@@ -144,6 +144,16 @@ class Client:
         from sentra_pool import admit
         return admit(self, requests, **options)
 
+    def route_model(self, request, profiles, history, **options):
+        """Preview or submit a verified model-specific deployment."""
+        from sentra_router import route
+        return route(self, request, profiles, history, **options)
+
+    def observe_route(self, receipt):
+        """Read a terminal routed session for future routing decisions."""
+        from sentra_router import observe
+        return observe(self, receipt)
+
     def list_agents(self):
         return self._request("GET", "agents")["items"]
 

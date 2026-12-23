@@ -17,10 +17,10 @@ function run(stored: string | null, osDark: boolean): string | null {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('theme-init.js (runs before first paint)', () => {
-  it('first visit is light, whatever the operating system says', () => {
-    expect(run(null, false)).toBeNull()
-    expect(run(null, true)).toBeNull()
-    expect(run('garbage', true)).toBeNull()
+  it('first visit is dark, whatever the operating system says', () => {
+    expect(run(null, false)).toBe('dark')
+    expect(run(null, true)).toBe('dark')
+    expect(run('garbage', false)).toBe('dark')
   })
   it('a saved choice wins', () => {
     expect(run('light', true)).toBeNull()
