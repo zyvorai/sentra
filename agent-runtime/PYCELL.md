@@ -77,5 +77,44 @@ in-memory checkpoint refunds work or undoes external side effects.
   not a wall-clock or process memory guarantee.
 - No imports, attribute access, file or network primitives, strings,
   dictionaries, user functions, async execution or full Python compatibility.
-  Types are checked at execution. There is no serialized continuation format.
+  Types are checked at execution.
   Keep FluxVM isolation for workloads requiring a system security boundary.
+
+## Restart across processes
+
+Run the two-process example from the agent-runtime directory. The first
+process answers one price request and writes the second suspension to a
+pipe. The second process verifies the pending call, answers it and prints 42.
+
+~~~sh
+cargo build --locked --example pycell_restart
+./target/debug/examples/pycell_restart save | ./target/debug/examples/pycell_restart resume
+~~~
+
+Use Session::snapshot between cells or Request::snapshot while paused.
+The caller owns persistence. Store bytes privately and atomically with the
+session identity, generation, remaining budget and approval record. Snapshots
+include bindings, the optional checkpoint, tool names and remaining fuel.
+A suspended snapshot also contains source, the original cell budget, prior
+answers and the outstanding request. These may contain sensitive data.
+
+1. Pass trusted bytes, the host's remaining fuel ceiling and currently
+   authorized tool names to Recovery::open. A higher stored balance or any
+   tool outside the original allowlist fails. The host may narrow permissions.
+2. If is_pending returns false, use into_session directly. Otherwise call
+   recover_request once. The interpreter recompiles and replays the cell
+   with recorded answers, without dispatching tools or publishing output.
+   The pending name, arguments and remaining work must match. Removing a
+   required tool blocks recovery. Discard a recovery object after any error.
+3. Confirm the recovered request against the host's current authorization
+   and prior operation history. Supply a recorded answer if the operation
+   already ran. Resume or drop the request, then use into_session when no
+   request is outstanding.
+
+Version 1 accepts up to 3 MiB. The checksum detects accidental damage only.
+Never load snapshots supplied by an agent or an untrusted store. The host
+must authenticate storage, reject stale generations and coordinate consumers.
+Opening the same bytes twice can produce two pending requests. A snapshot
+does not enforce exactly-once delivery. Budget replay CPU separately at the
+host. Each recovery can redo up to one cell's original work. Use the same
+interpreter version for both processes.

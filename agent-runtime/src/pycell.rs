@@ -7,6 +7,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "pycell_snapshot.rs"]
+mod snapshot;
+pub use snapshot::{Recovery, MAX_SNAPSHOT};
+
 pub const MAX_SOURCE: usize = 8192;
 const MAX_ITEMS: usize = 1024;
 const MAX_NAMES: usize = 128;
@@ -29,6 +33,7 @@ pub enum Error {
     Denied,
     Type,
     Arithmetic,
+    InvalidSnapshot,
     Index,
 }
 
@@ -446,6 +451,7 @@ impl Session {
         if source.len() > MAX_SOURCE {
             return Err(Error::Limit);
         }
+        let initial_fuel = self.remaining;
         charge(&mut self.remaining, 1 + source.len())?;
         let ops = compile(source)?;
         // Reject unknown calls throughout the cell before exposing the first request.
@@ -474,7 +480,9 @@ impl Session {
             stack: vec![],
             iters: vec![],
             output: String::new(),
-            calls: 0,
+            source: source.to_owned(),
+            initial_fuel,
+            answers: Vec::new(),
         }
         .drive()
     }
@@ -519,6 +527,7 @@ impl<'a> Request<'a> {
     }
     pub fn resume(mut self, value: Value) -> Result<Step<'a>> {
         charge(&mut self.run.session.remaining, value.cost()?)?;
+        self.run.answers.push(value.clone());
         self.run.stack.push(value);
         self.run.drive()
     }
@@ -532,7 +541,9 @@ struct Run<'a> {
     stack: Vec<Value>,
     iters: Vec<std::vec::IntoIter<i64>>,
     output: String,
-    calls: usize,
+    source: String,
+    initial_fuel: usize,
+    answers: Vec<Value>,
 }
 
 fn pop(stack: &mut Vec<Value>) -> Result<Value> {
@@ -620,8 +631,7 @@ impl<'a> Run<'a> {
                         if BUILTINS.contains(&k.as_str()) {
                             stack.push(builtin(k, items, &mut self.output, fuel)?);
                         } else {
-                            self.calls += 1;
-                            if self.calls > 16 || items.len() > 16 {
+                            if self.answers.len() >= 16 || items.len() > 16 {
                                 return Err(Error::Limit);
                             }
                             return Ok(Step::Request(Box::new(Request {
