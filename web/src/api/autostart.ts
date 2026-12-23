@@ -46,8 +46,11 @@ export interface AutostartRun {
   error?: string
 }
 
-export function listAutostartRuns(): Promise<{ runs: AutostartRunSummary[] }> {
-  return apiGet('/api/vms/autostart/reconcile')
+/** Rejects a body without a run list, so the page shows an error instead of crashing on it. */
+export async function listAutostartRuns(): Promise<{ runs: AutostartRunSummary[] }> {
+  const body = await apiGet<{ runs: AutostartRunSummary[] }>('/api/vms/autostart/reconcile')
+  if (!Array.isArray(body?.runs)) throw new Error('Unexpected response from the server')
+  return body
 }
 
 export function getAutostartRun(id: string): Promise<AutostartRun> {

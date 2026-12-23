@@ -609,6 +609,8 @@ const CLOUD_HOSTS = {
 export function mockBody(path) {
   const p = path.replace(/\/+$/, '')
   if (p === '/auth/me') return MOCK_USER
+  if (p === '/agent/feedback') return { items: [] }
+  if (p === '/vms/autostart/reconcile') return { runs: [] }
   if (p === '/ai/endpoints') return AI_ENDPOINTS
   if (p === '/ai/traces') return AI_TRACES
   if (p === '/ai/trace-policies') return [{ endpoint: 'assistant', sample_rate: 1, redact: false, capture_token_ids: true, auto_score: { kind: 'finish_stop' } }]
