@@ -238,3 +238,70 @@ class Dashboard(unittest.TestCase):
             act(self.root, "mallory", dict(offer, action="accept", revision=3))
         self.assertEqual(act(self.root, "bob", dict(offer, action="decline", revision=3))["owner"], "alice")
         self.client.cancel.assert_not_called()
+
+    def test_deadline_boundaries(self):
+        from sentra_security import Deadlines
+        policy = Deadlines(2, 10, 1)
+        for elapsed, expected in [(59999, "on-track"), (60000, "due-soon"),
+                                  (119999, "due-soon"), (120000, "overdue")]:
+            self.assertEqual(policy.evaluate("open", 0, elapsed)["phase"], expected)
+        self.assertEqual(policy.evaluate("claimed", 0, 600000)["phase"], "overdue")
+        self.assertIsNone(policy.evaluate("resolved", 0, 900000))
+        for args in [(0, 1, 0), (1, 2, 3), (2, 1, 0), (1, 43201, 0), (True, 2, 0)]:
+            with self.assertRaises(ValueError):
+                Deadlines(*args)
+
+    def test_transfer_does_not_extend_deadline(self):
+        first, = snapshot(self.root, "alice")["cases"]
+        self.claim()
+        claimed, = snapshot(self.root, "alice")["cases"]
+        act(self.root, "alice", dict(self.stop, action="offer", recipient="bob"))
+        act(self.root, "bob", dict(self.stop, action="accept", revision=3))
+        transferred, = snapshot(self.root, "bob")["cases"]
+        self.assertEqual(transferred["deadline"], claimed["deadline"])
+        self.assertEqual(transferred["deadline"]["due_ms"], first["at"]+3600000)
+        act(self.root, "bob", dict(self.stop, action="release", revision=4))
+        self.assertEqual(snapshot(self.root, "bob")["cases"][0]["deadline"], first["deadline"])
+
+    def test_resolution_and_reopening(self):
+        from sentra_security import deadline_report
+        self.claim()
+        act(self.root, "alice", dict(self.stop, action="resolve"))
+        self.assertEqual(sum(sum(p.values()) for p in deadline_report(self.root)["counts"].values()), 0)
+        with _journal(self.root) as db:
+            event = dict(review=self.review, state="unconfirmed", at_ns=1000000000)
+            db.execute("INSERT INTO incidents(session,body) VALUES (?,?)", (SID, json.dumps(event)))
+        row, = deadline_report(self.root)["attention"]
+        self.assertEqual((row["stage"], row["due_ms"], row["owner"]), ("claim", 901000, None))
+
+    def test_metrics_are_aggregate(self):
+        from sentra_security import deadline_report, deadline_metrics
+        self.claim()
+        self.trigger(10)
+        with patch("sentra_security.time.time_ns", return_value=10**20):
+            report = deadline_report(self.root)
+        self.assertEqual(report["counts"]["claim"]["overdue"], 1)
+        self.assertEqual(report["counts"]["resolve"]["overdue"], 1)
+        self.assertEqual([r["stage"] for r in report["attention"]], ["claim", "resolve"])
+        metrics = deadline_metrics(report)
+        self.assertEqual(len(metrics.splitlines()), 8)
+        for value in (SID, "alice", self.review, "ops"):
+            self.assertNotIn(value, metrics)
+        self.assertIn('stage="resolve",phase="overdue"} 1', metrics)
+
+    def test_deadline_command(self):
+        import io
+        from sentra_security import main
+        for fmt, code in [("json", 1), ("prometheus", 0)]:
+            with patch("sys.argv", ["sentra-security", self.root, "--report", fmt]), \
+                    patch("sentra_security.connect") as connect, patch("sys.stdout", new=io.StringIO()) as out, \
+                    patch("sentra_security.time.time_ns", return_value=10**20):
+                self.assertEqual(main(), code)
+                self.assertIn("overdue", out.getvalue())
+                connect.assert_not_called()
+
+    def test_missing_report_journal_fails(self):
+        from sentra_security import deadline_report
+        with tempfile.TemporaryDirectory() as empty:
+            with self.assertRaisesRegex(ValueError, "missing behavior journal"):
+                deadline_report(empty)

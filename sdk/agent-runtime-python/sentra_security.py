@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import time
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from sentra_behavior import _scope, _session_scope
@@ -22,7 +23,30 @@ def _checkable(event):
                 and event.get("signer"))
 
 
-def snapshot(directory, actor, enabled=False, *, checks=False):
+@dataclass(frozen=True)
+class Deadlines:
+    claim_minutes: int = 15
+    resolve_minutes: int = 60
+    warning_minutes: int = 5
+
+    def __post_init__(self):
+        values = self.warning_minutes, self.claim_minutes, self.resolve_minutes
+        _require(all(type(v) is int for v in values)
+                 and 0 <= self.warning_minutes <= self.claim_minutes <= self.resolve_minutes <= 43200
+                 and self.claim_minutes > 0, "invalid incident deadlines")
+
+    def evaluate(self, status, at, now):
+        if status == "resolved":
+            return None
+        stage = "claim" if status == "open" else "resolve"
+        minutes = self.claim_minutes if stage == "claim" else self.resolve_minutes
+        due = at + 60000 * minutes
+        phase = "overdue" if now >= due else (
+            "due-soon" if due - now <= 60000 * self.warning_minutes else "on-track")
+        return dict(stage=stage, due_ms=due, phase=phase)
+
+
+def snapshot(directory, actor, enabled=False, *, checks=False, deadlines=Deadlines()):
     with _desk(directory) as db:
         _sync(db)
         rows = db.execute("""SELECT review,session,seq,event,status,owner,revision,
@@ -30,6 +54,7 @@ def snapshot(directory, actor, enabled=False, *, checks=False):
             FROM cases ORDER BY seq DESC""")
         cases, scores = [], {}
         offers = _offers(db)
+        now = time.time_ns() // 1000000
         for review, sid, seq, raw, status, owner, rev, reserved in rows:
             event = json.loads(raw)
             agent = event.get("agent")
@@ -48,9 +73,39 @@ def snapshot(directory, actor, enabled=False, *, checks=False):
                                             and event.get("signer") and event["state"] == "alert"
                                             and status == "claimed" and owner == actor)))
     for case in cases:
+        case["deadline"] = deadlines.evaluate(case["status"], case["at"], now)
         case["risk"] = scores[case["agent"] or case["session"]]
     cases.sort(key=lambda c: (c["status"] == "resolved", -c["risk"], -c["sequence"]))
     return dict(actor=actor, cases=cases)
+
+
+def deadline_report(directory, deadlines=Deadlines()):
+    """Summarize current exposure without exporting session data or actor names in metrics."""
+    _require(os.path.isfile(os.path.join(directory, "behavior.sqlite")), "missing behavior journal")
+    cases = snapshot(directory, None, deadlines=deadlines)["cases"]
+    counts = {stage: {phase: 0 for phase in ("on-track", "due-soon", "overdue")}
+              for stage in ("claim", "resolve")}
+    attention = []
+    for case in cases:
+        deadline = case["deadline"]
+        if deadline is None:
+            continue
+        stage, phase = deadline["stage"], deadline["phase"]
+        counts[stage][phase] += 1
+        if phase != "on-track":
+            attention.append(dict(review=case["review"], owner=case["owner"],
+                                  sequence=case["sequence"], **deadline))
+    attention.sort(key=lambda row: (row["due_ms"], row["sequence"]))
+    return dict(counts=counts, attention=attention)
+
+
+def deadline_metrics(report):
+    lines = ["# HELP sentra_incident_deadlines Active cases by next deadline and urgency.",
+             "# TYPE sentra_incident_deadlines gauge"]
+    for stage, phases in report["counts"].items():
+        for phase, count in phases.items():
+            lines.append(f'sentra_incident_deadlines{{stage="{stage}",phase="{phase}"}} {count}')
+    return "\n".join(lines) + "\n"
 
 
 def details(directory, review):
@@ -172,7 +227,7 @@ def act(directory, actor, request, client=None, *, verifier=None):
     return dict(status="cancelled")
 
 
-def serve(directory, actor, client=None, *, verifier=None):
+def serve(directory, actor, client=None, *, verifier=None, deadlines=Deadlines()):
     actor = _name(actor)
     key = secrets.token_urlsafe(32)
 
@@ -209,7 +264,8 @@ def serve(directory, actor, client=None, *, verifier=None):
                 _require(0 < size <= 4096, "invalid length")
                 body = json.loads(self.rfile.read(size))
                 if self.path == "/snapshot":
-                    result = snapshot(directory, actor, client is not None, checks=verifier is not None)
+                    result = snapshot(directory, actor, client is not None, checks=verifier is not None,
+                                      deadlines=deadlines)
                 elif self.path == "/details":
                     result = details(directory, body["review"])
                 elif self.path == "/action":
@@ -229,15 +285,37 @@ def serve(directory, actor, client=None, *, verifier=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory")
-    parser.add_argument("--actor", required=True)
+    parser.add_argument("--actor")
+    parser.add_argument("--claim-minutes", type=int, default=15)
+    parser.add_argument("--resolve-minutes", type=int, default=60)
+    parser.add_argument("--warning-minutes", type=int, default=5)
     parser.add_argument("--allow-cancel", action="store_true")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--report", choices=("json", "prometheus"), help="report local deadlines and exit")
     mode.add_argument("--allow-check", action="store_true", help="enable runtime status checks")
     mode.add_argument("--check-once", action="store_true", help="check up to 50 owned stops and exit")
     parser.add_argument("--after", type=int, default=0, help="sequence cursor for --check-once")
     args = parser.parse_args()
     if args.after < 0 or (args.after and not args.check_once) or (args.check_once and args.allow_cancel):
         parser.error("use --after with --check-once and omit --allow-cancel")
+    try:
+        deadlines = Deadlines(args.claim_minutes, args.resolve_minutes, args.warning_minutes)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.report:
+        if args.allow_cancel:
+            parser.error("reports cannot enable cancellation")
+        try:
+            report = deadline_report(args.directory, deadlines)
+        except ValueError as exc:
+            parser.error(str(exc))
+        if args.report == "prometheus":
+            print(deadline_metrics(report), end="")
+            return 0
+        print(json.dumps(report))
+        return int(any(row["phase"] == "overdue" for row in report["attention"]))
+    if not args.actor:
+        parser.error("--actor is required unless using --report")
     client = None
     if args.allow_cancel or args.allow_check or args.check_once:
         client = connect(os.environ["SENTRA_URL"], os.environ["SENTRA_TOKEN"])
@@ -246,7 +324,7 @@ def main():
         print(json.dumps(page))
         return int(any("error" in row for row in page["results"]))
     server, url = serve(args.directory, args.actor, client if args.allow_cancel else None,
-                        verifier=client if args.allow_check else None)
+                        verifier=client if args.allow_check else None, deadlines=deadlines)
     print("Private dashboard", url, flush=True)
     with server:
         try:
@@ -265,6 +343,7 @@ PAGE = """<!doctype html>
 <p role="alert" id="error"></p>
 <section><div><nav><input type="search" aria-label="Search incidents" placeholder="Agent, session or counter">
 <select aria-label="Incident status"><option value="active">Unresolved</option>
+<option value="overdue">Overdue</option><option value="due-soon">Due soon</option>
 <option value="incoming">Offered to me</option><option value="pending">Uncertain stops</option><option>open</option><option>claimed</option><option>resolved</option><option>all</option></select></nav>
 <div id="rows"></div></div><aside></aside></section></main></body></html>"""
 
@@ -327,10 +406,13 @@ function render() {
   panel.replaceChildren();
   const filter = $('select').value, query = $('input').value.toLowerCase();
   const cases = data.cases.filter(c =>
-    (filter === 'all' || filter === c.status ||
+    (filter === 'all' || filter === c.status || filter === c.deadline?.phase ||
      (filter === 'incoming' && c.handoff?.recipient === data.actor) ||
      (filter === 'pending' && c.status !== 'resolved' && ['reserved','unconfirmed'].includes(c.state)) || (filter === 'active' && c.status !== 'resolved')) &&
     [c.agent,c.session,c.owner,c.state,c.review,...c.counters].join(' ').toLowerCase().includes(query));
+  if (['overdue','due-soon'].includes(filter)) {
+    cases.sort((a,b) => a.deadline.due_ms - b.deadline.due_ms);
+  }
   const item = cases.find(c => c.review === selected) || cases[0];
   if (!item) {
     add(rows,'p','No matching incidents');
@@ -344,6 +426,10 @@ function render() {
     add(row,'b',c.risk,c.risk >= 80 ? 'high' : '').title = 'Risk out of 100';
     const title = add(row,'span',c.agent || c.session);
     add(title,'small',[c.state,...c.counters].join(' · '));
+    if (c.deadline && c.deadline.phase !== 'on-track') {
+      add(title,'small',c.deadline.stage+' · '+c.deadline.phase.replace('-', ' '),
+          c.deadline.phase === 'overdue' ? 'high' : '');
+    }
     add(row,'small',c.handoff ? 'Offered to '+c.handoff.recipient : c.status);
     row.onclick = () => { selected = c.review; render(); };
   }
@@ -351,6 +437,11 @@ function render() {
   add(panel,'small',item.session);
   add(panel,'p',new Date(item.at).toLocaleString()+' · '+item.state+' · '+item.points+' points');
   add(panel,'p',item.status+(item.owner ? ' by '+item.owner : '')+' · revision '+item.revision);
+  if (item.deadline) {
+    const d = item.deadline;
+    add(panel,'p',(d.stage === 'claim' ? 'Claim' : 'Resolve')+' by '+
+        new Date(d.due_ms).toLocaleString()+' · '+d.phase.replace('-', ' '));
+  }
   if (item.observation) {
     const o = item.observation;
     add(panel,'p','Observed '+o.status+' at '+new Date(o.at*1000).toLocaleString()+' by '+o.actor);
@@ -414,7 +505,9 @@ async function refresh() {
     data = await post('snapshot',{});
     $('#live').textContent = data.actor+' · Updated '+new Date().toLocaleTimeString();
     $('#stats').textContent = ['open','claimed','resolved']
-      .map(s => data.cases.filter(c => c.status === s).length+' '+s).join('    /    ')+' · Sorted by agent risk (0–100)';
+      .map(s => data.cases.filter(c => c.status === s).length+' '+s).join(' / ')+' · '+
+        data.cases.filter(c => c.deadline?.phase === 'overdue').length+' overdue · '+
+        data.cases.filter(c => c.deadline?.phase === 'due-soon').length+' due soon';
     render();
   } catch {
     $('#live').textContent = 'Offline · Reopen the private URL';
