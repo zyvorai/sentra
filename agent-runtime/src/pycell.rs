@@ -15,6 +15,10 @@ pub use snapshot::{Recovery, MAX_SNAPSHOT};
 mod types;
 pub use types::{Kind, Signature, TypeIssue};
 
+#[path = "pycell_async.rs"]
+mod asynchronous;
+pub use asynchronous::Completion;
+
 pub const MAX_SOURCE: usize = 8192;
 const MAX_ITEMS: usize = 1024;
 const MAX_NAMES: usize = 128;
@@ -77,7 +81,7 @@ enum Op {
     Negate,
     List(usize),
     Index,
-    Call(String, usize),
+    Call(String, usize, bool),
     Branch(usize),
     Iter,
     Next(String, usize),
@@ -216,10 +220,19 @@ impl<'a> Expr<'a, '_> {
             }
             "True" | "False" => self.ops.push(Op::Push(Value::Bool(first == "True"))),
             "None" => self.ops.push(Op::Push(Value::None)),
+            "await" => {
+                let tool = self.take()?;
+                if !name(tool) || BUILTINS.contains(&tool) {
+                    return Err(Error::Syntax(self.line));
+                }
+                self.expect("(")?;
+                let count = self.args(")", depth)?;
+                self.ops.push(Op::Call(tool.into(), count, true));
+            }
             s if name(s) => {
                 if self.eat("(") {
                     let count = self.args(")", depth)?;
-                    self.ops.push(Op::Call(s.into(), count));
+                    self.ops.push(Op::Call(s.into(), count, false));
                 } else {
                     self.ops.push(Op::Load(s.into()));
                 }
@@ -487,6 +500,10 @@ impl Session {
     }
 
     pub fn start(&mut self, source: &str) -> Result<Step<'_>> {
+        self.prepare(source)?.drive()
+    }
+
+    fn prepare(&mut self, source: &str) -> Result<Run<'_>> {
         if source.len() > MAX_SOURCE {
             return Err(Error::Limit);
         }
@@ -500,7 +517,7 @@ impl Session {
         // Reject unknown calls throughout the cell before exposing the first request.
         for op in &ops {
             match op {
-                Op::Call(s, _) if !BUILTINS.contains(&s.as_str()) && !self.tools.contains(s) => {
+                Op::Call(s, _, _) if !BUILTINS.contains(&s.as_str()) && !self.tools.contains(s) => {
                     return Err(Error::Denied)
                 }
                 Op::Store(s) | Op::Next(s, _)
@@ -515,7 +532,7 @@ impl Session {
             charge(&mut self.remaining, v.cost()?)?;
         }
         let vars = self.vars.clone();
-        Run {
+        Ok(Run {
             session: self,
             vars,
             ops,
@@ -526,8 +543,7 @@ impl Session {
             source: source.to_owned(),
             initial_fuel,
             answers: Vec::new(),
-        }
-        .drive()
+        })
     }
 }
 
@@ -568,7 +584,11 @@ impl<'a> Request<'a> {
     pub fn args(&self) -> &[Value] {
         &self.args
     }
-    pub fn resume(mut self, value: Value) -> Result<Step<'a>> {
+    pub fn resume(self, value: Value) -> Result<Step<'a>> {
+        self.answer(value)?.drive()
+    }
+
+    fn answer(mut self, value: Value) -> Result<Run<'a>> {
         if let Some(contracts) = &self.run.session.contracts {
             if contracts.get(&self.name).ok_or(Error::Denied)?.1 != value.kind() {
                 return Err(Error::Type);
@@ -577,7 +597,7 @@ impl<'a> Request<'a> {
         charge(&mut self.run.session.remaining, value.cost()?)?;
         self.run.answers.push(value.clone());
         self.run.stack.push(value);
-        self.run.drive()
+        Ok(self.run)
     }
 }
 
@@ -643,9 +663,27 @@ fn builtin(name: &str, mut args: Vec<Value>, out: &mut String, fuel: &mut usize)
     Ok(Value::Int(n))
 }
 
+enum Progress<'a> {
+    Yield(Run<'a>),
+    Ready(Step<'a>),
+}
+
 impl<'a> Run<'a> {
     fn drive(mut self) -> Result<Step<'a>> {
+        loop {
+            match self.advance(usize::MAX)? {
+                Progress::Ready(step) => return Ok(step),
+                Progress::Yield(run) => self = run,
+            }
+        }
+    }
+
+    fn advance(mut self, mut quota: usize) -> Result<Progress<'a>> {
         while let Some(op) = self.ops.get(self.pc) {
+            if quota == 0 {
+                return Ok(Progress::Yield(self));
+            }
+            quota -= 1;
             let fuel = &mut self.session.remaining;
             charge(fuel, 1)?;
             self.pc += 1;
@@ -678,20 +716,20 @@ impl<'a> Run<'a> {
                     let a = pop(stack)?.int()?;
                     stack.push(binary(a, op, b)?);
                 }
-                Op::List(n) | Op::Call(_, n) => {
+                Op::List(n) | Op::Call(_, n, _) => {
                     let items = stack.split_off(stack.len().checked_sub(*n).ok_or(Error::Type)?);
-                    if let Op::Call(k, _) = op {
+                    if let Op::Call(k, _, _) = op {
                         if BUILTINS.contains(&k.as_str()) {
                             stack.push(builtin(k, items, &mut self.output, fuel)?);
                         } else {
                             if self.answers.len() >= 16 || items.len() > 16 {
                                 return Err(Error::Limit);
                             }
-                            return Ok(Step::Request(Box::new(Request {
+                            return Ok(Progress::Ready(Step::Request(Box::new(Request {
                                 name: k.clone(),
                                 args: items,
                                 run: self,
-                            })));
+                            }))));
                         }
                     } else {
                         stack.push(Value::List(
@@ -724,10 +762,10 @@ impl<'a> Run<'a> {
             }
         }
         self.session.vars = self.vars;
-        Ok(Step::Complete {
+        Ok(Progress::Ready(Step::Complete {
             value: self.stack.pop().unwrap_or(Value::None),
             output: self.output,
-        })
+        }))
     }
 }
 
