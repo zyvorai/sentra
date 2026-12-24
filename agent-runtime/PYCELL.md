@@ -49,7 +49,7 @@ fn score() -> Result<Value, Error> {
 ```
 
 A pending request owns a single-use in-memory continuation and borrows
-the session exclusively. The interpreter never invokes a host function.
+the session exclusively. The manual API never invokes a host function.
 The caller must enforce authorization, argument checks, any approvals,
 timeouts and idempotency for real operations. Drop the request to reject it.
 Bindings and buffered output commit on successful completion. An error or
@@ -103,6 +103,46 @@ types at runtime. A preview on a dynamic session cannot infer external tool
 signatures. Use a typed session to check those calls. An incorrect tool
 answer ends a checked cell and discards its uncommitted bindings.
 
+## Async host tools
+
+Rust 1.85 or newer supports async closures for the host handler. Use a
+typed session and write `await` before every external call. The interpreter
+checks the full cell before dispatch, including code inside skipped blocks.
+Built-ins are synchronous. Host requests run sequentially in expression
+order. This subset does not implement Python coroutines or asyncio.
+
+```rust
+use sentra_agent_runtime::pycell::{Completion, Error, Kind, Session, Signature, Value};
+
+async fn total() -> Result<Completion, Error> {
+    let tools = [Signature { name: "price", args: &[Kind::Int], result: Kind::Int }];
+    let mut session = Session::typed(5_000, &tools)?;
+    let source = "await price(1) + await price(2)";
+    assert_eq!(session.check_async(source)?, Kind::Int);
+    session.run_async(source, async |req| {
+        match (req.name(), req.args()) {
+            ("price", [Value::Int(1)]) => Ok(Value::Int(12)),
+            ("price", [Value::Int(2)]) => Ok(Value::Int(30)),
+            _ => Err(Error::Denied),
+        }
+    }).await
+}
+```
+
+Poll the returned future on your executor. The interpreter yields after
+256 instructions or a tool response. A pending handler must arrange its own
+wake-up. Keep handlers nonblocking and apply host timeouts. Work units bound
+interpreter work and do not measure time waiting for tools. Dropping the
+future discards local cell changes and buffered output. It cannot reverse
+an external operation or restore spent work units.
+
+For recovery, persist req.snapshot() before an external effect. Associate
+req.ordinal() with a unique host cell ID and the operation record. Ordinals
+start at one in each cell. Restore with Recovery::open_typed and verify the
+pending request. Pass its confirmed answer to req.resume_async(answer,
+handler). Only later requests go to that handler. Manual start and resume
+remain available to hosts that manage suspension themselves.
+
 ## Language and limits
 
 - Use one statement per line and four spaces per block. Assign names,
@@ -123,7 +163,7 @@ answer ends a checked cell and discards its uncommitted bindings.
   copied values and tool responses consume work. This is a logical budget,
   not a wall-clock or process memory guarantee.
 - No imports, attribute access, file or network primitives, strings,
-  dictionaries, user functions, async execution or full Python compatibility.
+  dictionaries, user functions or full Python compatibility.
   Static checks are optional.
   Keep FluxVM isolation for workloads requiring a system security boundary.
 

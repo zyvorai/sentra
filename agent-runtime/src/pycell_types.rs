@@ -211,7 +211,7 @@ impl Session {
                     }
                     stack.push(List);
                 }
-                Op::Call(k, n) => {
+                Op::Call(k, n, _) => {
                     let base = stack.len().checked_sub(*n).ok_or(Error::Type)?;
                     let result = call(k, &stack[base..], self.contracts.as_ref()).map_err(err)?;
                     stack.truncate(base);
