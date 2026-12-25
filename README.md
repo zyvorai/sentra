@@ -1,9 +1,6 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/social/sentra-banner-dark.png">
-  <img src="docs/social/sentra-banner-light.png" width="840" alt="Sentra: agents propose, you approve. AI agents on your own servers.">
-</picture>
+<img src="docs/assets/hero.svg" width="100%" alt="Sentra: agents propose, you approve. AI agents on your own servers.">
 
 [![CI](https://github.com/zyvorai/sentra/actions/workflows/ci.yml/badge.svg)](https://github.com/zyvorai/sentra/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/zyvorai/sentra?label=release&color=0071e3)](https://github.com/zyvorai/sentra/releases)
