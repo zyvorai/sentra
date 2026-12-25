@@ -33,7 +33,7 @@ EXCLUDED_DOCS = {"docs/merion/README.md"}
 
 # (source, section heading or None for the whole file, destination, front matter title, sidebar position, H1 or None)
 MIRRORS = [
-    ("README.md", "## Get started", "docs/start-here.md", "Start here: install and deploy", 1,
+    ("README.md", "## Quickstart", "docs/start-here.md", "Start here: install and deploy", 1,
      "Start here: install and deploy"),
     ("QUICKSTART.md", None, "docs/quickstart.md", "Quick start for developers", 2, None),
     ("agent-runtime/README.md", None, "docs/agents/runtime-readme.md", "Agent runtime overview", 9, None),
