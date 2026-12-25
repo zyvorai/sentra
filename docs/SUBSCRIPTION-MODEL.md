@@ -1,6 +1,6 @@
 # Sentra: support subscriptions
 
-Sentra is source-available software under the Zyvor Production Licence v2.0. A 30-day trial is available on request from sales@zyvor.dev (a paid evaluation Order at no charge); production and any other use needs a paid Order under the Zyvor Production Licence v2.0.
+Sentra is source-available software under the Zyvor Production Licence v2.0. Under the [Free Use Addendum](https://github.com/zyvorai/sentra/blob/main/FREE-USE-ADDENDUM.md), evaluation is free for 60 days on any number of nodes (no production use), and use on up to 3 nodes for your own internal operations, production included, is free; beyond that a paid Order is needed.
 
 Teams that want supported releases and defined response targets can buy an annual **support subscription** from Zyvor.
 
@@ -10,7 +10,7 @@ Teams that want supported releases and defined response targets can buy an annua
 | Supported | Standard plus priority queue and incident triage | Business hours, faster response |
 | Enterprise | Supported plus a named technical contact and 24x7 critical intake | One-hour initial response target for critical issues |
 
-Support is sized per worker node on the one Zyvor Support meter (per node per year; one meter covers all Zyvor infrastructure software on a node, never stacked per product): **Supported INR 59,999 per node per year in India (minimum 5 nodes, INR 299,995) / USD 600 elsewhere (minimum USD 3,000)**; **Supported Plus INR 119,999 per node per year in India (minimum 5 nodes, INR 599,995) / USD 1,200 elsewhere (minimum USD 6,000)**. INR figures include 18% GST; USD figures exclude tax. Minimums are annual contract values. The software is under the Zyvor Production Licence v2.0: a commercial license is required to run it (sales@zyvor.dev). Support is separate.
+Support is sized per worker node on the one Zyvor Support meter (per node per year; one meter covers all Zyvor infrastructure software on a node, never stacked per product): **Supported INR 59,999 per node per year in India (minimum 5 nodes, INR 299,995) / USD 600 elsewhere (minimum USD 3,000)**; **Supported Plus INR 119,999 per node per year in India (minimum 5 nodes, INR 599,995) / USD 1,200 elsewhere (minimum USD 6,000)**. INR figures include 18% GST; USD figures exclude tax. Minimums are annual contract values. The software is under the Zyvor Production Licence v2.0: a commercial license is required to run it beyond the free grants of the [Free Use Addendum](https://github.com/zyvorai/sentra/blob/main/FREE-USE-ADDENDUM.md) (sales@zyvor.dev). Support is separate.
 
 
 Buy / get a quote: [zyvor.dev/buy](https://zyvor.dev/buy). Prices: INR incl. 18% GST in India; US dollars excl. tax elsewhere (VAT, GST or sales tax added where applicable). Pay online by UPI, card or netbanking where a buy page exists; international cards work (charged in rupees); or request a US-dollar invoice by bank transfer. Custom pricing: contact [sales@zyvor.dev](mailto:sales@zyvor.dev).
