@@ -2,6 +2,8 @@
 
 <img src="docs/assets/hero.svg" width="100%" alt="Sentra: agents propose, you approve. AI agents on your own servers.">
 
+<p align="center"><b>Let coding agents do the work on your servers, and keep the final yes for a person.</b></p>
+
 [![CI](https://github.com/zyvorai/sentra/actions/workflows/ci.yml/badge.svg)](https://github.com/zyvorai/sentra/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/zyvorai/sentra?label=release&color=0071e3)](https://github.com/zyvorai/sentra/releases)
 [![License: Zyvor Production Licence v2.0](https://img.shields.io/badge/license-Zyvor_Production_Licence_v2.0-0071e3)](LICENSE)
@@ -55,14 +57,50 @@ Real agent sessions also need FluxVM on the host, an agent template (see [Tutori
 
 ## What you get
 
-| Feature | What it does |
-|---|---|
-| **Sealed sandboxes** | Each session gets its own FluxVM microVM. The host sets the network rules and injects credentials at the egress broker, so secrets never enter the sandbox. |
-| **Runtimes** | Claude, Codex, Gemini or OpenCode, with a repository, branch, task, egress allowlist and budget. |
-| **Approvals** | Changes wait as a changeset for a person to approve or deny. The agent cannot approve its own work. |
-| **Timeline and audit** | Model calls, tool calls, egress, approvals and cost on one replayable timeline, with a signed audit trail. |
-| **Evals and budgets** | Run agents against known cases, compare versions, and cap spend. |
-| **Private cloud underneath** | VM lifecycle, TC/eBPF networking, pluggable storage, security policy and OpenAI-compatible inference (Beta), from one daemon, `sentrad`. |
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Sealed sandboxes**<br>
+Each session gets its own FluxVM microVM. The host sets the network rules and injects credentials at the egress broker, so secrets never enter the sandbox.
+
+</td>
+<td width="50%" valign="top">
+
+**Runtimes**<br>
+Claude, Codex, Gemini or OpenCode, with a repository, branch, task, egress allowlist and budget.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Approvals**<br>
+Changes wait as a changeset for a person to approve or deny. The agent cannot approve its own work.
+
+</td>
+<td width="50%" valign="top">
+
+**Timeline and audit**<br>
+Model calls, tool calls, egress, approvals and cost on one replayable timeline, with a signed audit trail.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Evals and budgets**<br>
+Run agents against known cases, compare versions, and cap spend.
+
+</td>
+<td width="50%" valign="top">
+
+**Private cloud underneath**<br>
+VM lifecycle, TC/eBPF networking, pluggable storage, security policy and OpenAI-compatible inference (Beta), from one daemon, `sentrad`.
+
+</td>
+</tr>
+</table>
 
 ## How it works
 
