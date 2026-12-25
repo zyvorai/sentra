@@ -3,7 +3,7 @@ title: "Start here: install and deploy"
 sidebar_position: 1
 ---
 
-<!-- GENERATED FILE. Do not edit. Source: README.md (Get started). Run `python3 scripts/docs/sync_entry_docs.py` to regenerate. -->
+<!-- GENERATED FILE. Do not edit. Source: README.md (Quickstart). Run `python3 scripts/docs/sync_entry_docs.py` to regenerate. -->
 
 # Start here: install and deploy
 Requires a Linux server with KVM and systemd: Fedora, RHEL, Rocky, AlmaLinux, CentOS, Ubuntu or Debian. `setup.sh` installs the build packages (including `make`, a C/C++ compiler, libclang and the PAM and OpenSSL headers) and Rust. It does **not** upgrade Node.js: the web console needs **Node.js 22 or later**, and where the distribution ships an older one (Ubuntu 24.04 has 18) install it first.
@@ -26,7 +26,6 @@ sentractl create web-01 --image fedora-41 --cpus 2 --memory 4096 --tenant acme
 The daemon listens on `127.0.0.1:9095` by default. To reach the console from another machine, use an SSH tunnel (`ssh -L 9095:127.0.0.1:9095 USER@HOST`) or set `SENTRAD_LISTEN=0.0.0.0:9095` in `/etc/sentrad/sentrad.env` and restart the service (`setup.sh` rewrites that file when run again).
 
 Default ports: **9095** (API and UI) and **7788** (FluxVM on localhost). The full path table, verification commands and multi-tenant notes are in [Getting started](getting-started.md); a laptop dev setup is in [QUICKSTART.md](quickstart.md).
-
 
 ### Deploy your way
 

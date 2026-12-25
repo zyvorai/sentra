@@ -10,6 +10,8 @@ The agent runtime deploys JavaScript or TypeScript agents (or a coding-agent CLI
 
 The runtime is intentionally a standalone component in the Sentra repository. It consumes FluxVM's existing `/v1/sandboxes` API directly and does not alter the existing `sentrad` VM API or backend workspace.
 
+For bounded calculations in Rust, see [Native Python cells](https://github.com/zyvorai/sentra/blob/main/agent-runtime/PYCELL.md).
+
 ## Architecture
 
 ```text
