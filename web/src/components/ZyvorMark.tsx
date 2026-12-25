@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 /**
- * zyvor.dev top-left brand: open orange "Z" stroke + lowercase "zyvor" wordmark.
+ * zyvor.dev top-left brand: the Zyvor mark + lowercase "zyvor" wordmark.
  * Accent matches --hs-accent-fill / #ff5a15.
  */
 
@@ -17,25 +17,20 @@ export default function ZyvorMark({
 }) {
   return (
     <svg
-      viewBox="0 0 18 18"
+      viewBox="0 0 112 112"
       className={className}
       aria-hidden={title ? undefined : true}
       role={title ? 'img' : undefined}
     >
       {title ? <title>{title}</title> : null}
-      <path
-        d="M2 2h14L6.6 16H16"
-        fill="none"
-        stroke={ZYVOR_ACCENT}
-        strokeWidth="2.6"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
+      <rect width="112" height="112" rx="25" fill="#0b0f19" />
+      <path d="M27 29h56v14L47 69h36v14H25V69l36-26H27z" fill="#fff" />
+      <rect x="77" y="22" width="15" height="15" rx="3" fill="#ff6a1a" />
     </svg>
   )
 }
 
-/** Full navbar lockup as on https://zyvor.dev — orange Z + "zyvor". */
+/** Full navbar lockup as on https://zyvor.dev — Zyvor mark + "zyvor". */
 export function ZyvorLockup({
   className = '',
   markClassName = 'w-6 h-6',
