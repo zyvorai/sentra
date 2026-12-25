@@ -80,7 +80,7 @@ A run goes launch, run, watch, decide, improve: [tour](docs/tour.md).
 | VM lifecycle, networking, storage, security, CLI, console, operator, Terraform | Shipped; see [FEATURES.md](FEATURES.md) |
 | Live migration | Disk-copy path GA; native FluxVM transport **preview**; full HA cutover **pre-GA** |
 | AI Workloads | Single-cluster **Beta**; multi-site HA store stays **Preview**; **not GA** ([at a glance](docs/ai-workloads-at-a-glance.md)) |
-| Merion (was Keep) | Evidence class `software-test`; Merion 0.2 hardware still gated; the Kubernetes chart is rendered and schema-checked but never installed in a cluster ([status](docs/merion/STATUS.md)) |
+| Merion | Evidence class `software-test`; Merion 0.2 hardware still gated; the Kubernetes chart is rendered and schema-checked but never installed in a cluster ([status](docs/merion/STATUS.md)) |
 | Slack/Teams approvals, OpenTelemetry export, federation view, Android app | Merged. Tested against local fakes; not yet against a live Slack workspace, collector, second daemon or Android device |
 | Sentra console (agent pages) | New. Runs, approvals, registry, evals and the launcher are tested against a mock backend and a live runtime; real coding-agent sessions need a model key. An OpenCode session with a model, an approval pause (approved and denied) and the `waiting` status ran end to end on a lab host; the Claude, Codex and Gemini runtimes have not been exercised end to end |
 
