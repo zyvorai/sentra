@@ -215,7 +215,7 @@ Endpoint and page counts will drift a little release to release; treat the "+"-s
 
 ## License
 
-Zyvor Production Licence v2.0 for the entire repository: A 30-day trial is available on request from sales@zyvor.dev (a paid evaluation Order at no charge); production and any other use needs a paid Order under the Zyvor Production Licence v2.0. See [README.md — License](https://github.com/zyvorai/sentra/blob/main/README.md#license-and-support) for the full text and how Enterprise support fits alongside it.
+Zyvor Production Licence v2.0 for the entire repository: Under the [Free Use Addendum](https://github.com/zyvorai/sentra/blob/main/FREE-USE-ADDENDUM.md), evaluation is free for 60 days on any number of nodes (no production use), and use on up to 3 nodes for your own internal operations, production included, is free; beyond that a paid Order is needed. See [README.md — License](https://github.com/zyvorai/sentra/blob/main/README.md#license-and-support) for the full text and how Enterprise support fits alongside it.
 
 ---
 

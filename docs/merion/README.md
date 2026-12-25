@@ -361,4 +361,4 @@ Start with [VENDORS.md](VENDORS.md); it lists what is built, what is reference c
 - [PRODUCTION.md](PRODUCTION.md) — production checklist · [STATUS.md](STATUS.md) — what ships today
 - [Sentra](../../README.md) — the control plane Merion runs on
 
-License: Zyvor Production Licence v2.0 (a commercial license is required, sales@zyvor.dev).
+License: Zyvor Production Licence v2.0 (a commercial license is required beyond the free grants of the [Free Use Addendum](https://github.com/zyvorai/sentra/blob/main/FREE-USE-ADDENDUM.md), sales@zyvor.dev).
