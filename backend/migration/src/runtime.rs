@@ -237,7 +237,9 @@ impl RuntimeMigrationManager {
                 Ok(snapshot) => Some(snapshot),
                 Err(err) => {
                     let _ = self.abort_receiver(id).await;
-                    self.source.network_migration_resume(vm.id).await
+                    self.source
+                        .network_migration_resume(vm.id)
+                        .await
                         .context("export failed and source resume was not confirmed")?;
                     return Err(err);
                 }
@@ -251,17 +253,27 @@ impl RuntimeMigrationManager {
         let initial = self
             .begin_transport(vm.id, &prepared.target_uri, options)
             .await
-            .with_context(|| format!("start unconfirmed; inspect source {} and receiver {id}", vm.id))?;
-        let status = self.wait_for_transport(vm.id, initial).await
+            .with_context(|| {
+                format!(
+                    "start unconfirmed; inspect source {} and receiver {id}",
+                    vm.id
+                )
+            })?;
+        let status = self
+            .wait_for_transport(vm.id, initial)
+            .await
             .with_context(|| format!("inspect source {} and receiver {id} before retry", vm.id))?;
         match status.phase {
             MigrationPhase::Completed => {
-                self.activate_receiver(id).await
+                self.activate_receiver(id)
+                    .await
                     .with_context(|| format!("receiver {id} activation unconfirmed"))?;
                 if let Some(snap) = snapshot.as_ref() {
-                    self.network_migration_restore(id, snap).await
+                    self.network_migration_restore(id, snap)
+                        .await
                         .with_context(|| format!("receiver {id} active; network restore failed"))?;
-                    self.network_migration_resume(id).await
+                    self.network_migration_resume(id)
+                        .await
                         .with_context(|| format!("receiver {id} active; network resume failed"))?;
                 }
             }
@@ -269,7 +281,8 @@ impl RuntimeMigrationManager {
                 if options.mode == MigrationMode::PostCopy {
                     bail!("post-copy interrupted; retain receiver {id} for recovery");
                 }
-                self.abort_receiver(id).await
+                self.abort_receiver(id)
+                    .await
                     .with_context(|| format!("receiver {id} cleanup unconfirmed"))?;
                 if snapshot.is_some() {
                     self.source.network_migration_resume(vm.id).await?;
@@ -289,10 +302,14 @@ impl RuntimeMigrationManager {
         timeout(Duration::from_secs(900), async {
             loop {
                 match status.phase {
-                    MigrationPhase::Completed | MigrationPhase::Failed | MigrationPhase::Cancelled => {
+                    MigrationPhase::Completed
+                    | MigrationPhase::Failed
+                    | MigrationPhase::Cancelled => {
                         return Ok(status);
                     }
-                    MigrationPhase::Setup | MigrationPhase::Active | MigrationPhase::PostcopyActive => {
+                    MigrationPhase::Setup
+                    | MigrationPhase::Active
+                    | MigrationPhase::PostcopyActive => {
                         sleep(Duration::from_millis(250)).await;
                         status = self.source.migration_status(source).await?;
                     }
@@ -470,19 +487,32 @@ mod tests {
         let id = Uuid::nil();
         Mock::given(method("GET"))
             .and(path(format!("/v1/vms/{id}/migration/status")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(status(MigrationPhase::Completed, 5, 0)))
+            .respond_with(ResponseTemplate::new(200).set_body_json(status(
+                MigrationPhase::Completed,
+                5,
+                0,
+            )))
             .expect(1)
             .mount(&source)
             .await;
         let mgr = RuntimeMigrationManager::new(source.uri(), None).unwrap();
-        let done = mgr.wait_for_transport(id, status(MigrationPhase::Active, 2, 3)).await.unwrap();
+        let done = mgr
+            .wait_for_transport(id, status(MigrationPhase::Active, 2, 3))
+            .await
+            .unwrap();
         assert_eq!(done.phase, MigrationPhase::Completed);
         for phase in [MigrationPhase::Failed, MigrationPhase::Cancelled] {
-            let result = mgr.wait_for_transport(id, status(phase, 0, 5)).await.unwrap();
+            let result = mgr
+                .wait_for_transport(id, status(phase, 0, 5))
+                .await
+                .unwrap();
             assert_eq!(result.phase, phase);
         }
         for phase in [MigrationPhase::None, MigrationPhase::Unknown] {
-            assert!(mgr.wait_for_transport(id, status(phase, 0, 5)).await.is_err());
+            assert!(mgr
+                .wait_for_transport(id, status(phase, 0, 5))
+                .await
+                .is_err());
         }
     }
 
