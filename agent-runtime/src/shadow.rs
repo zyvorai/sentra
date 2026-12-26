@@ -85,7 +85,7 @@ pub fn similarity(a: &str, b: &str) -> f64 {
 
 pub fn compare(baseline: &Outcome, candidate: &Outcome) -> Comparison {
     let done = |o: &Outcome| o.status == SessionStatus::Completed;
-    let cost_ratio = (baseline.cost > 0.0).then(|| candidate.cost / baseline.cost);
+    let cost_ratio = (baseline.cost > 0.0).then_some(candidate.cost / baseline.cost);
     let (verdict, similarity) = match (done(baseline), done(candidate)) {
         (true, false) => (Verdict::Regressed, None),
         (false, true) => (Verdict::Improved, None),

@@ -203,7 +203,7 @@ mod tests {
         s.bind("x", Value::Int(1)).unwrap();
         let mut requests = 0;
         {
-            let mut fut = Box::pin(s.run_async("x = 4\nawait price(x)", async |_| {
+            let mut fut = std::pin::pin!(s.run_async("x = 4\nawait price(x)", async |_| {
                 requests += 1;
                 pending().await
             }));
