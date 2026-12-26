@@ -112,13 +112,26 @@ impl RuntimeMigrationManager {
         listen_host: &str,
         options: &PrepareReceiverOptions,
     ) -> Result<PreparedTarget> {
-        let target = self.target_client()?;
         let source_vm = self
             .source
             .find_by_name(source_vm_name)
             .await?
             .with_context(|| format!("FluxVM source has no VM named '{source_vm_name}'"))?;
 
+        self.arm_receiver(&source_vm, listen_host, options).await
+    }
+
+    async fn arm_receiver(
+        &self,
+        source_vm: &sentra_fluxvm_client::VmRecord,
+        listen_host: &str,
+        options: &PrepareReceiverOptions,
+    ) -> Result<PreparedTarget> {
+        let target = self.target_client()?;
+        let host = listen_host.trim();
+        if host.is_empty() {
+            bail!("listen_host is required to build tcp:<host>:<port> target_uri");
+        }
         let mut spec = options
             .spec
             .clone()
@@ -136,10 +149,6 @@ impl RuntimeMigrationManager {
             })
             .await?;
 
-        let host = listen_host.trim();
-        if host.is_empty() {
-            bail!("listen_host is required to build tcp:<host>:<port> target_uri");
-        }
         let target_uri = format!("tcp:{host}:{}", receiver.port);
         Ok(PreparedTarget {
             receiver,
@@ -215,41 +224,103 @@ impl RuntimeMigrationManager {
         prepare: &PrepareReceiverOptions,
         options: &NativeMigrationOptions,
     ) -> Result<(PreparedTarget, MigrationStatus)> {
-        let prepared = self.prepare_receiver(vm_name, listen_host, prepare).await?;
-
-        let network_snapshot = if options.transfer_network_state {
-            self.network_migration_quiesce(vm_name).await?;
-            Some(self.network_migration_export(vm_name).await?)
+        let vm = self.preflight(vm_name, "tcp", options).await?;
+        let prepared = self.arm_receiver(&vm, listen_host, prepare).await?;
+        let id = prepared.receiver.id;
+        // Never re-resolve the source by name after preparing a receiver.
+        let snapshot = if options.transfer_network_state {
+            if let Err(err) = self.source.network_migration_quiesce(vm.id).await {
+                let _ = self.abort_receiver(id).await;
+                return Err(err.context("quiesce unconfirmed; inspect the source network"));
+            }
+            match self.source.network_migration_export(vm.id).await {
+                Ok(snapshot) => Some(snapshot),
+                Err(err) => {
+                    let _ = self.abort_receiver(id).await;
+                    self.source
+                        .network_migration_resume(vm.id)
+                        .await
+                        .context("export failed and source resume was not confirmed")?;
+                    return Err(err);
+                }
+            }
         } else {
             None
         };
 
-        let status = self
-            .start_prepared_target(vm_name, &prepared.target_uri, options)
+        // An unsuccessful response may still mean that transport started.
+        // Never tear down an uncertain receiver or restart a possible second writer.
+        let initial = self
+            .begin_transport(vm.id, &prepared.target_uri, options)
             .await
-            .inspect_err(|_| {
-                // Best-effort abort of the unused receiver on failure to start.
-                let rid = prepared.receiver.id;
-                let target = self.target.clone();
-                tokio::spawn(async move {
-                    if let Some(t) = target {
-                        let _ = t.abort_migration_receiver(rid).await;
-                    }
-                });
+            .with_context(|| {
+                format!(
+                    "start unconfirmed; inspect source {} and receiver {id}",
+                    vm.id
+                )
             })?;
-
-        // Poll until completed/failed before activate — callers may also poll
-        // separately; here we do a single status read after start returns.
-        if status.phase == MigrationPhase::Completed {
-            self.activate_receiver(prepared.receiver.id).await?;
-            if let Some(snap) = network_snapshot.as_ref() {
-                self.network_migration_restore(prepared.receiver.id, snap)
-                    .await?;
-                self.network_migration_resume(prepared.receiver.id).await?;
+        let status = self
+            .wait_for_transport(vm.id, initial)
+            .await
+            .with_context(|| format!("inspect source {} and receiver {id} before retry", vm.id))?;
+        match status.phase {
+            MigrationPhase::Completed => {
+                self.activate_receiver(id)
+                    .await
+                    .with_context(|| format!("receiver {id} activation unconfirmed"))?;
+                if let Some(snap) = snapshot.as_ref() {
+                    self.network_migration_restore(id, snap)
+                        .await
+                        .with_context(|| format!("receiver {id} active; network restore failed"))?;
+                    self.network_migration_resume(id)
+                        .await
+                        .with_context(|| format!("receiver {id} active; network resume failed"))?;
+                }
             }
+            MigrationPhase::Failed | MigrationPhase::Cancelled => {
+                if options.mode == MigrationMode::PostCopy {
+                    bail!("post-copy interrupted; retain receiver {id} for recovery");
+                }
+                self.abort_receiver(id)
+                    .await
+                    .with_context(|| format!("receiver {id} cleanup unconfirmed"))?;
+                if snapshot.is_some() {
+                    self.source.network_migration_resume(vm.id).await?;
+                }
+            }
+            _ => bail!("unexpected nonterminal transport for receiver {id}"),
         }
-
         Ok((prepared, status))
+    }
+
+    async fn wait_for_transport(
+        &self,
+        source: Uuid,
+        mut status: MigrationStatus,
+    ) -> Result<MigrationStatus> {
+        use tokio::time::{sleep, timeout, Duration};
+        timeout(Duration::from_secs(900), async {
+            loop {
+                match status.phase {
+                    MigrationPhase::Completed
+                    | MigrationPhase::Failed
+                    | MigrationPhase::Cancelled => {
+                        return Ok(status);
+                    }
+                    MigrationPhase::Setup
+                    | MigrationPhase::Active
+                    | MigrationPhase::PostcopyActive => {
+                        sleep(Duration::from_millis(250)).await;
+                        status = self.source.migration_status(source).await?;
+                    }
+                    MigrationPhase::Unknown | MigrationPhase::None => {
+                        bail!("indeterminate migration state for {source}");
+                    }
+                }
+            }
+        })
+        .await
+        .context("migration observation timed out; transport may still be running")?
     }
 
     /// Start source-side VMM transport to an already-prepared target receiver.
@@ -263,6 +334,17 @@ impl RuntimeMigrationManager {
         target_uri: &str,
         options: &NativeMigrationOptions,
     ) -> Result<MigrationStatus> {
+        let transport = target_uri.split(':').next().unwrap_or_default();
+        let vm = self.preflight(vm_name, transport, options).await?;
+        self.begin_transport(vm.id, target_uri, options).await
+    }
+
+    async fn preflight(
+        &self,
+        vm_name: &str,
+        transport: &str,
+        options: &NativeMigrationOptions,
+    ) -> Result<sentra_fluxvm_client::VmRecord> {
         let caps = self.capabilities().await?;
         if caps.api_version != "runtime.fluxvm.zyvor.io/v1" {
             bail!("unsupported FluxVM runtime contract {}", caps.api_version);
@@ -293,7 +375,6 @@ impl RuntimeMigrationManager {
                 "source runtime requires shared storage for migration contract v1; Sentra must confirm storage reachability before cutover"
             );
         }
-        let transport = target_uri.split(':').next().unwrap_or_default();
         if !capability.transports.iter().any(|t| t == transport) {
             bail!(
                 "target migration transport '{transport}' not advertised by source FluxVM ({:?})",
@@ -307,9 +388,18 @@ impl RuntimeMigrationManager {
             bail!("source FluxVM does not advertise multifd migration");
         }
 
+        Ok(vm)
+    }
+
+    async fn begin_transport(
+        &self,
+        source: Uuid,
+        target_uri: &str,
+        options: &NativeMigrationOptions,
+    ) -> Result<MigrationStatus> {
         self.source
             .start_migration(
-                vm.id,
+                source,
                 &MigrationStartRequest {
                     destination: target_uri.to_string(),
                     mode: options.mode,
@@ -388,6 +478,41 @@ mod tests {
             total_time_ms: None,
             downtime_ms: None,
             error: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn polls_the_pinned_vm_until_terminal() {
+        let source = MockServer::start().await;
+        let id = Uuid::nil();
+        Mock::given(method("GET"))
+            .and(path(format!("/v1/vms/{id}/migration/status")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(status(
+                MigrationPhase::Completed,
+                5,
+                0,
+            )))
+            .expect(1)
+            .mount(&source)
+            .await;
+        let mgr = RuntimeMigrationManager::new(source.uri(), None).unwrap();
+        let done = mgr
+            .wait_for_transport(id, status(MigrationPhase::Active, 2, 3))
+            .await
+            .unwrap();
+        assert_eq!(done.phase, MigrationPhase::Completed);
+        for phase in [MigrationPhase::Failed, MigrationPhase::Cancelled] {
+            let result = mgr
+                .wait_for_transport(id, status(phase, 0, 5))
+                .await
+                .unwrap();
+            assert_eq!(result.phase, phase);
+        }
+        for phase in [MigrationPhase::None, MigrationPhase::Unknown] {
+            assert!(mgr
+                .wait_for_transport(id, status(phase, 0, 5))
+                .await
+                .is_err());
         }
     }
 
