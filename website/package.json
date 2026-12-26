@@ -37,7 +37,8 @@
     "axe-core": "^4.14.0",
     "lighthouse": "^13.5.0",
     "puppeteer": "^25.16.0",
-    "typescript": "~7.0.2"
+    "typescript": "~7.0.2",
+    "domutils": "file:compat/domutils"
   },
   "browserslist": {
     "production": [
@@ -62,6 +63,7 @@
     "tinypool": "^2.1.2",
     "websocket-driver": "^0.8.1",
     "css-what": "^8.1.0",
-    "parse5": "^8.1.1"
+    "parse5": "^8.1.1",
+    "domutils": "$domutils"
   }
 }
