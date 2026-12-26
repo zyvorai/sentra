@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- **Docs site: `domutils` is on 4.1.2.** Older releases have two high-severity advisories (GHSA-67qx-9g9r-35qr, GHSA-42h4-gpjh-8xhf) fixed only from 4.1.0, which no longer exports the node type guards that `cheerio-select` and `css-select` still call. `website/compat/domutils` re-exports 4.x together with those guards from `domhandler`, and every consumer in the site's tree uses it. Build time only; the search index is byte-for-byte the same as before. Remove it once cheerio moves to `domutils` 4.
 - **Pale status chips and banners no longer glow on the dark theme.** The OK, warning and error tints (`bg-emerald-50`, `bg-red-50`, `bg-amber-50` with their borders and dark-green, red and amber text) stayed light on the black canvas, for example the audit insights, the Event Stream error, Migration Readiness, the CPU topology cells and the Offline pill. In dark they are now translucent washes of the hue with light text; toasts stay opaque. The dashboard headline gradient is lighter in dark. The VM Schedules page no longer scrolls sideways on a phone when schedules exist.
 
 ### Added
