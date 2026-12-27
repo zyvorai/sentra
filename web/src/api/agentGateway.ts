@@ -300,6 +300,38 @@ export const createProject = (spec: ProjectSpec) => apiPost<Project>(agentPath('
 export const replaceProject = (id: string, spec: ProjectSpec) => apiPut<Project>(agentPath('projects', id), spec)
 export const deleteProject = (id: string) => apiDelete(agentPath('projects', id))
 
+// A project's rules and memory (#796): admin only here. Notes reach the project's sessions as information, never as rules.
+export type NoteKind = 'decision' | 'fact' | 'note'
+export interface ProjectNote {
+  id: string
+  key: string
+  kind: NoteKind
+  text: string
+  session_id?: string | null
+  agent?: string | null
+  user_id?: string | null
+  /** Proposed by a session that had read untrusted content. */
+  tainted?: boolean
+  created_at: string
+  approved_at?: string | null
+  approved_by?: string | null
+}
+export interface ProjectContext {
+  revision: number
+  rules: string
+  notes: ProjectNote[]
+  /** Waiting for a person; `replaces` is the note that approving would overwrite. */
+  proposals: (ProjectNote & { replaces?: ProjectNote | null })[]
+}
+export const getProjectContext = (id: string) => apiGet<ProjectContext>(agentPath('projects', id, 'context'))
+export const setProjectRules = (id: string, revision: number, rules: string) =>
+  apiPut<{ revision: number }>(agentPath('projects', id, 'context'), { revision, rules })
+export const addProjectNote = (id: string, note: { text: string; key?: string; kind: NoteKind }) =>
+  apiPost<ProjectNote>(agentPath('projects', id, 'notes'), note)
+export const deleteProjectNote = (id: string, note: string) => apiDelete(agentPath('projects', id, 'notes', note))
+export const decideProjectProposal = (id: string, proposal: string, verb: 'approve' | 'reject') =>
+  apiPost<ProjectNote>(agentPath('projects', id, 'proposals', proposal, verb), {})
+
 // Schedules (changing them needs an admin)
 export const listSchedules = () => apiGet<{ items: Schedule[] }>(agentPath('schedules'))
 export const createSchedule = (body: { agent: string; cron: string; bounds?: ScheduleBounds; input?: unknown; user_id?: string }) =>

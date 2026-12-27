@@ -58,6 +58,19 @@ export class Sentra {
       warmPool: async (name) => this.request("GET", `/v1/agents/${encodeURIComponent(name)}/warm-pool`),
       reconcileWarmPool: async (name) => this.request("POST", `/v1/agents/${encodeURIComponent(name)}/warm-pool`, {}),
     };
+    // A project's rules and memory. The operator may do all of it; a user token reaches its own projects' context,
+    // and only the owner or an approver may change notes. Rules are the operator's.
+    const project = (id, rest) => `/v1/projects/${encodeURIComponent(id)}${rest}`;
+    this.projects = {
+      list: async () => (await this.request("GET", "/v1/projects")).items,
+      context: async (id) => this.request("GET", project(id, "/context")),
+      setRules: async (id, { revision, rules }) => this.request("PUT", project(id, "/context"), { revision, rules }),
+      addNote: async (id, { text, key, kind }) => this.request("POST", project(id, "/notes"),
+        { text, ...(key === undefined ? {} : { key }), ...(kind === undefined ? {} : { kind }) }),
+      deleteNote: async (id, noteId) => this.request("DELETE", project(id, `/notes/${encodeURIComponent(noteId)}`)),
+      approve: async (id, proposalId) => this.request("POST", project(id, `/proposals/${encodeURIComponent(proposalId)}/approve`), {}),
+      reject: async (id, proposalId) => this.request("POST", project(id, `/proposals/${encodeURIComponent(proposalId)}/reject`), {}),
+    };
     this.goals = goalClient(this);
     this.feedback = feedbackClient(this);
     this.schedules = {
