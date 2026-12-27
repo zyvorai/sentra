@@ -16,6 +16,7 @@
 use crate::{
     app::ApiError,
     audit::AuditPhase,
+    data_policy::Access,
     model::{ApprovalKind, ApprovalRecord, ApprovalStatus, SessionRecord},
     AppState,
 };
@@ -688,6 +689,22 @@ pub(crate) async fn publish_changeset(
         )));
     }
 
+    // Before anything is read from the cell: only what lies in the repository would be carried out.
+    crate::data_policy::enforce(
+        &state,
+        &session,
+        Access::Publish,
+        "prepare",
+        &cs_text,
+        crate::data_policy::changed_files(&changeset.changes).map(|files| {
+            files
+                .into_iter()
+                .filter(|(path, _)| repo_path(&remote.guest_root, path).is_some())
+                .collect()
+        }),
+    )
+    .await?;
+
     let approval = Uuid::new_v4();
     let dir = work_dir(&state, approval);
     let branch = format!(
@@ -938,6 +955,30 @@ async fn run(state: &AppState, record: &ApprovalRecord) -> Result<Value> {
             && remote.agents.contains(&session.agent),
         "the remote's configuration changed after this was prepared"
     );
+    // The rules may have changed since the person was asked.
+    let root = remote.guest_root.trim_end_matches('/');
+    let prepared: Vec<(String, bool)> = record
+        .planned_action
+        .as_ref()
+        .and_then(|p| p["files"].as_array())
+        .context("the approval lists no files")?
+        .iter()
+        .map(|f| {
+            let path = f["path"].as_str().context("a file has no path")?;
+            Ok((format!("{root}/{path}"), f["change"] == "deleted"))
+        })
+        .collect::<Result<_>>()?;
+    let changeset = plan.changeset_id.to_string();
+    crate::data_policy::enforce(
+        state,
+        &session,
+        Access::Publish,
+        "push",
+        &changeset,
+        Ok(prepared.iter().map(|(p, d)| (p.as_str(), *d)).collect()),
+    )
+    .await
+    .map_err(|e| anyhow::anyhow!("{}", e.message()))?;
     let token = token(&remote)?;
     let repo = Repo {
         dir,

@@ -113,6 +113,7 @@ struct World {
     session: SessionRecord,
     config: Value,
     config_file: PathBuf,
+    data_policy: PathBuf,
 }
 
 impl World {
@@ -170,6 +171,9 @@ impl World {
         let base = crate::goals::tests::test_state_with_fluxvm(&url).await;
         let mut cfg = base.config.clone();
         cfg.git_remotes_file = Some(config_file.clone());
+        let data_policy = tmp.path().join("data-policy.json");
+        std::fs::write(&data_policy, r#"{"rules":[]}"#).unwrap();
+        cfg.data_policy_file = Some(data_policy.clone());
         let state = AppState::from_config(cfg).await.unwrap();
         let session = running_session(&state, SessionStatus::Running).await;
         let world = Self {
@@ -182,6 +186,7 @@ impl World {
             session,
             config,
             config_file,
+            data_policy,
         };
         world.changeset_approval(ApprovalStatus::Approved).await;
         world
@@ -500,4 +505,51 @@ fn remotes_are_checked() {
     assert!(!branch_name_ok("main..x") && !branch_name_ok("-x") && branch_name_ok("release/1.2"));
     assert!(repo_path("/w/app", "/w/application/x").is_none());
     assert!(repo_path("/w/app", "/w/app/../x").unwrap().is_err());
+}
+
+impl World {
+    fn protect(&self, path: &str) {
+        let rules = json!({"rules": [{"id": "keep-in", "label": "restricted", "deny": ["publish"],
+            "paths": [format!("{}/{path}", self.guest.to_str().unwrap())]}]});
+        std::fs::write(&self.data_policy, rules.to_string()).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_protected_file_is_not_read_prepared_or_pushed() {
+    let w = World::new().await;
+    w.protect("app.txt");
+    let err = w.publish().await.unwrap_err();
+    assert_eq!(err.status(), axum::http::StatusCode::FORBIDDEN);
+    assert!(
+        w.fake.commands.lock().unwrap().is_empty(),
+        "nothing was read"
+    );
+    assert_eq!(w.branches(), "refs/heads/main");
+    let denied = w
+        .state
+        .store
+        .audit
+        .list(Some(w.session.id), 100)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|e| e.action == "data.access")
+        .unwrap();
+    assert_eq!(denied.detail["access"], "publish");
+    assert_eq!(denied.detail["stage"], "prepare");
+}
+
+#[tokio::test]
+async fn a_file_protected_after_the_question_is_not_pushed() {
+    let w = World::new().await;
+    let asked = w.publish().await.unwrap();
+    w.protect("old.txt");
+    let err = w
+        .decide(asked.id, ApprovalStatus::Approved)
+        .await
+        .unwrap_err();
+    assert!(err.message().contains("data policy"), "{}", err.message());
+    assert_eq!(w.branches(), "refs/heads/main");
+    assert!(w.fake.pulls.lock().unwrap().is_empty());
 }

@@ -263,7 +263,7 @@ fn under(path: &str, dirs: &[String]) -> bool {
 }
 
 /// `*` matches any run of characters, `/` included.
-fn glob(pattern: &str, text: &str) -> bool {
+pub(crate) fn glob(pattern: &str, text: &str) -> bool {
     let parts: Vec<&str> = pattern.split('*').collect();
     let (first, last) = (parts[0], parts[parts.len() - 1]);
     if parts.len() == 1 {

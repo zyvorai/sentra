@@ -231,6 +231,35 @@ The URL has no query string or credentials, only header *names* are sent, and a 
 
 It does not see CONNECT-proxy traffic, which exposes only `host:port`; put `egress_rules` on a host to keep it off the proxy.
 
+## Data sensitivity
+
+Label guest paths by sensitivity, and have the host refuse to apply changes to them or publish them. Set `ZYVOR_AGENT_DATA_POLICY_FILE` to a file such as:
+
+```json
+{"rules": [
+  {"id": "payroll", "label": "restricted", "paths": ["/workspace/app/hr"], "allow_agents": ["payroll-bot"]},
+  {"id": "keys", "label": "secret", "paths": ["*.pem", "*.key"]},
+  {"id": "source", "label": "internal", "paths": ["/workspace/app"], "deny": ["publish"]}
+]}
+```
+
+- A path without `*` covers itself and everything under it. `*` matches any run of characters, `/` included. Matching is case sensitive. To classify a repository, name the directory it is checked out in.
+- `deny` lists `write` (applying a changeset that adds, modifies or deletes the path) and `publish` (committing and pushing the file to a Git remote). Both are refused when `deny` is absent. `"deny": []` only classifies and records.
+- `allow_agents` are agents that rule does not refuse. Their access is still recorded. Another rule covering the same path still applies.
+- The file is read at every decision. If it is set but cannot be read or is invalid, every apply and publication is refused.
+
+Where it is checked: when a changeset is produced (a refused one is rejected in FluxVM before anyone is asked), when a person or a changeset auto-approval policy approves it, on `retry-apply`, before the host reads files for a Git publication, and again before the push. A changeset with one refused file is refused whole. No approval or auto-approval policy overrides it. Deleting a directory that holds a rule's path counts as deleting that path.
+
+Every decision about a classified path is journaled as `data.access` (`denied`, or `approved` when the rules let it through) with the agent, rule ids, labels, stage and up to 100 paths, and evidence packs list them under `data_access`. File contents are never recorded.
+
+**What this does not cover.** It is a check on what the host carries out of or into a cell's changesets, not a sandbox for files:
+
+- Reads inside the cell. The agent can read any file the guest lets it, and nothing records that.
+- Writes the agent makes directly with its own tools, outside a changeset.
+- Data leaving by other routes: brokered egress and CONNECT requests, model calls, tool and MCP calls, mail, chat messages, session results and output, artifacts, memory and project notes, skills and volumes, recordings and previews. Use egress rules, `dlp`, taint and credential scopes for those.
+- The output of a speculative command (`stdout`, `stderr`), which is returned to the caller even when the changeset is refused.
+- Copies. A protected file copied or renamed to an unprotected path is not recognised; rules match paths, not contents. A symbolic or hard link is matched by the path FluxVM or Git reports, not by its target.
+
 ## Containment
 
 These controls are aimed at a compromised or prompt-injected agent. They stack: each one assumes the others may be bypassed.

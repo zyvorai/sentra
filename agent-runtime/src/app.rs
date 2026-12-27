@@ -5189,6 +5189,17 @@ async fn speculate_session(
             Json(json!({ "approval": null, "changeset": changeset })),
         ));
     }
+    // A change to a protected file is dropped here, before anyone is asked to approve it.
+    if let Err(refused) = gate_write(&state, &session, "speculate", &changeset).await {
+        if let Err(error) = state
+            .fluxvm
+            .reject_changeset(session.sandbox_id, changeset.id)
+            .await
+        {
+            tracing::warn!(%error, changeset_id = %changeset.id, "failed to reject a refused changeset");
+        }
+        return Err(refused);
+    }
     let record = ApprovalRecord {
         id: Uuid::new_v4(),
         session_id: id,
@@ -5240,6 +5251,49 @@ async fn speculate_session(
         body["auto_apply_error"] = json!(error);
     }
     Ok((StatusCode::CREATED, Json(body)))
+}
+
+/// Refuse to apply a changeset that touches a path the data policy protects. See `data_policy`.
+async fn gate_write(
+    state: &AppState,
+    session: &SessionRecord,
+    stage: &str,
+    changeset: &crate::fluxvm::Changeset,
+) -> ApiResult<()> {
+    crate::data_policy::enforce(
+        state,
+        session,
+        crate::data_policy::Access::Write,
+        stage,
+        &changeset.id.to_string(),
+        crate::data_policy::changed_files(&changeset.changes),
+    )
+    .await
+}
+
+/// The same check for a pending approval, against the changeset as FluxVM holds it, not what the record says of it.
+async fn gate_approval(
+    state: &AppState,
+    session: &SessionRecord,
+    stage: &str,
+    record: &ApprovalRecord,
+) -> ApiResult<()> {
+    if state.config.data_policy_file.is_none() {
+        return Ok(());
+    }
+    let changeset_id = record
+        .planned_action
+        .as_ref()
+        .and_then(|a| a.get("changeset_id"))
+        .and_then(Value::as_str)
+        .and_then(|s| Uuid::parse_str(s).ok())
+        .ok_or_else(|| ApiError::internal("changeset approval has no changeset_id"))?;
+    let changeset = state
+        .fluxvm
+        .get_changeset(session.sandbox_id, changeset_id)
+        .await
+        .map_err(|e| ApiError::bad_gateway(format!("changeset: {e:#}")))?;
+    gate_write(state, session, stage, &changeset).await
 }
 
 /// Stage two of auto-approval (docs/merion/design/auto-approve-changesets.md): if the operator set a policy
@@ -5357,6 +5411,13 @@ async fn auto_decide_changeset(
             return (record, None);
         }
     };
+    // Journaled by the check itself; the approval stays pending.
+    if gate_approval(state, session, "auto", &record)
+        .await
+        .is_err()
+    {
+        return (record, None);
+    }
     let comment = format!("{AUTO_APPROVED_PREFIX} {} v{}", policy.id, policy.version);
     let decided_by = format!("policy:{}:v{}", policy.id, policy.version);
     let decided = match state
@@ -5885,6 +5946,9 @@ async fn retry_apply(
         .get_changeset(session.sandbox_id, changeset_id)
         .await
         .map_err(|e| ApiError::bad_gateway(format!("changeset: {e:#}")))?;
+    if current.state != "applied" {
+        gate_write(&state, &session, "retry", &current).await?;
+    }
     let outcome = match current.state.as_str() {
         "applied" => Ok(current),
         "approved" => {
@@ -6011,6 +6075,10 @@ pub(crate) async fn decide_approval(
         &req,
     )
     .await?;
+    // Refused before the decision is recorded: the approval stays pending and can still be denied.
+    if record.kind == ApprovalKind::Changeset && req.decision == ApprovalStatus::Approved {
+        gate_approval(&state, &session, "decide", &record).await?;
+    }
     let scope = (record.kind == ApprovalKind::Egress).then(|| req.scope.unwrap_or_default());
     let Some(record) = state
         .store
@@ -6484,6 +6552,8 @@ pub(crate) mod tests {
         cs_state: Arc<std::sync::Mutex<String>>,
         /// Exit code the fake guest returns for a `process` call (the verify command).
         verify_exit: i64,
+        /// What the changeset changed; `notes.txt` when unset.
+        changes: Arc<std::sync::Mutex<Option<Value>>>,
     }
 
     fn fake_changeset(sandbox: &str, cs: &str, state: &str) -> Value {
@@ -6504,7 +6574,11 @@ pub(crate) mod tests {
             async move {
                 record.calls.lock().unwrap().push("speculate".into());
                 *record.cs_state.lock().unwrap() = "pending".into();
-                Json(fake_changeset(&id, cs, "pending"))
+                let mut body = fake_changeset(&id, cs, "pending");
+                if let Some(changes) = record.changes.lock().unwrap().clone() {
+                    body["changes"] = changes;
+                }
+                Json(body)
             }
         };
         let record = fake.clone();
@@ -6533,7 +6607,11 @@ pub(crate) mod tests {
             async move {
                 let state = record.cs_state.lock().unwrap().clone();
                 let state = if state.is_empty() { "pending" } else { &state };
-                Json(fake_changeset(&id, &cs, state))
+                let mut body = fake_changeset(&id, &cs, state);
+                if let Some(changes) = record.changes.lock().unwrap().clone() {
+                    body["changes"] = changes;
+                }
+                Json(body)
             }
         };
         let record = fake.clone();
@@ -8357,6 +8435,185 @@ pub(crate) mod tests {
         cs.side_effects = json!({"egress": "blocked", "non_replayable": []});
         cs.staged = json!({"/work/a.txt": {"size": 6}});
         (state, session, record, cs)
+    }
+
+    /// A fake FluxVM and a state whose data policy protects `/work/hr`. The policy file is returned to be rewritten.
+    async fn data_policy_setup() -> (
+        Arc<AppState>,
+        SessionRecord,
+        FakeFlux,
+        std::path::PathBuf,
+        tempfile::TempDir,
+    ) {
+        let fake = FakeFlux::default();
+        let url = start_fake_flux(fake.clone()).await;
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("data-policy.json");
+        std::fs::write(&file, HR_POLICY).unwrap();
+        let mut config = crate::goals::tests::test_state_with_fluxvm(&url)
+            .await
+            .config
+            .clone();
+        config.data_policy_file = Some(file.clone());
+        let state = AppState::from_config(config).await.unwrap();
+        let session = running_session(&state, SessionStatus::Running).await;
+        (state, session, fake, file, tmp)
+    }
+
+    const HR_POLICY: &str = r#"{"rules":[{"id":"hr","label":"restricted","paths":["/work/hr"]}]}"#;
+
+    fn changes(path: &str) -> Value {
+        json!({"added": [], "modified": [path], "deleted": []})
+    }
+
+    async fn access_rows(state: &AppState) -> Vec<crate::audit::AuditEntry> {
+        let mut rows = state.store.audit.list(None, usize::MAX).await.unwrap();
+        rows.retain(|e| e.action == crate::data_policy::ACTION);
+        rows
+    }
+
+    fn approve() -> Json<DecideApprovalRequest> {
+        Json(DecideApprovalRequest {
+            decision: ApprovalStatus::Approved,
+            scope: None,
+            comment: None,
+            device_id: None,
+            signature: None,
+        })
+    }
+
+    #[tokio::test]
+    async fn a_change_to_a_protected_file_is_rejected_before_anyone_is_asked() {
+        let (state, session, fake, _file, _tmp) = data_policy_setup().await;
+        *fake.changes.lock().unwrap() = Some(changes("/work/hr/pay.csv"));
+        let err = speculate_session(State(state.clone()), Path(session.id), speculate_req("x"))
+            .await
+            .unwrap_err();
+        assert_eq!(err.status(), StatusCode::FORBIDDEN);
+        assert_eq!(*fake.calls.lock().unwrap(), ["speculate", "reject"]);
+        assert!(state.store.list_approvals().await.is_empty());
+        let rows = access_rows(&state).await;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].phase, AuditPhase::Denied);
+        assert_eq!(rows[0].detail["paths"], json!(["/work/hr/pay.csv"]));
+        assert_eq!(rows[0].detail["rules"], json!(["hr"]));
+    }
+
+    #[tokio::test]
+    async fn a_rule_added_after_the_question_stops_the_approval_and_the_retry() {
+        let (state, session, fake, file, _tmp) = data_policy_setup().await;
+        *fake.changes.lock().unwrap() = Some(changes("/work/notes/a.txt"));
+        let (approval, _) = speculate_for_test(&state, session.id).await;
+        std::fs::write(
+            &file,
+            r#"{"rules":[{"id":"n","label":"restricted","paths":["/work/notes"]}]}"#,
+        )
+        .unwrap();
+        let decide = || {
+            decide_approval(
+                State(state.clone()),
+                Extension(Principal::Operator),
+                Path(approval),
+                approve(),
+            )
+        };
+        assert_eq!(decide().await.unwrap_err().status(), StatusCode::FORBIDDEN);
+        let record = state.store.get_approval(approval).await.unwrap();
+        assert_eq!(record.status, ApprovalStatus::Pending);
+        assert_eq!(*fake.calls.lock().unwrap(), ["speculate"]);
+
+        // Approved while allowed, apply failed, then protected: the retry writes nothing either.
+        std::fs::write(&file, HR_POLICY).unwrap();
+        fake.fail_apply
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(decide().await.is_err());
+        fake.fail_apply
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        std::fs::write(
+            &file,
+            r#"{"rules":[{"id":"n","label":"restricted","paths":["/work/notes"]}]}"#,
+        )
+        .unwrap();
+        let before = fake.calls.lock().unwrap().len();
+        let err = retry_apply(State(state.clone()), Path(approval))
+            .await
+            .unwrap_err();
+        assert_eq!(err.status(), StatusCode::FORBIDDEN);
+        assert_eq!(fake.calls.lock().unwrap().len(), before);
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_data_policy_refuses_and_a_policy_auto_approval_does_not_override_it() {
+        let (state, mut session, fake, file, _tmp) = data_policy_setup().await;
+        session.user_id = Some("u".into());
+        state.store.save_session(session.clone()).await.unwrap();
+        let auto: crate::changeset_policy::ChangesetPolicy =
+            serde_json::from_str(r#"{"id":"notes","paths":["/work"]}"#).unwrap();
+        state
+            .store
+            .save_changeset_policy("u", &session.agent, auto)
+            .await
+            .unwrap();
+        *fake.changes.lock().unwrap() = Some(changes("/work/a.txt"));
+        let (approval, _) = speculate_for_test(&state, session.id).await;
+        let mut record = state.store.get_approval(approval).await.unwrap();
+        record.status = ApprovalStatus::Pending;
+        let cs: crate::fluxvm::Changeset = serde_json::from_value({
+            let mut v = fake_changeset(
+                &session.sandbox_id.to_string(),
+                "00000000-0000-0000-0000-00000000c0de",
+                "pending",
+            );
+            v["changes"] = json!({"added": ["/work/a.txt"], "modified": [], "deleted": []});
+            v["side_effects"] = json!({"egress": "blocked", "non_replayable": []});
+            v
+        })
+        .unwrap();
+        std::fs::remove_file(&file).unwrap();
+        let (decided, _) = auto_decide_changeset(&state, &session, record, &cs).await;
+        assert_eq!(decided.status, ApprovalStatus::Pending);
+        let err = decide_approval(
+            State(state.clone()),
+            Extension(Principal::Operator),
+            Path(approval),
+            approve(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.status(), StatusCode::FORBIDDEN);
+        assert!(!fake.calls.lock().unwrap().iter().any(|c| c == "apply"));
+    }
+
+    #[tokio::test]
+    async fn an_auto_approval_does_not_override_the_data_policy() {
+        let (state, mut session, fake, file, _tmp) = data_policy_setup().await;
+        session.user_id = Some("u".into());
+        state.store.save_session(session.clone()).await.unwrap();
+        let auto: crate::changeset_policy::ChangesetPolicy =
+            serde_json::from_str(r#"{"id":"notes","paths":["/work"]}"#).unwrap();
+        state
+            .store
+            .save_changeset_policy("u", &session.agent, auto)
+            .await
+            .unwrap();
+        std::fs::write(&file, r#"{"rules":[]}"#).unwrap();
+        *fake.changes.lock().unwrap() = Some(changes("/work/hr/pay.csv"));
+        let (approval, _) = speculate_for_test(&state, session.id).await;
+        let record = state.store.get_approval(approval).await.unwrap();
+        std::fs::write(&file, HR_POLICY).unwrap();
+        let mut body = fake_changeset(
+            &session.sandbox_id.to_string(),
+            "00000000-0000-0000-0000-00000000c0de",
+            "pending",
+        );
+        // Inside the auto-approve policy in every other way.
+        body["changes"] = json!({"added": ["/work/hr/pay.csv"], "modified": [], "deleted": []});
+        body["side_effects"] = json!({"egress": "blocked", "non_replayable": []});
+        let cs: crate::fluxvm::Changeset = serde_json::from_value(body).unwrap();
+        let (decided, _) = auto_decide_changeset(&state, &session, record, &cs).await;
+        assert_eq!(decided.status, ApprovalStatus::Pending);
+        assert!(!fake.calls.lock().unwrap().iter().any(|c| c == "apply"));
+        assert_eq!(access_rows(&state).await[0].detail["stage"], "auto");
     }
 
     #[tokio::test]

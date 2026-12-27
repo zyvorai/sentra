@@ -14,7 +14,7 @@ python3 scripts/docs/agent_env.py          # write this page
 python3 scripts/docs/agent_env.py --check  # exit 1 if this page is out of date
 ```
 
-126 variables for the agent runtime and 9 for the console daemon (`sentrad`). Most settings loaded at start treat a blank value as unset. The default is the value the code uses when the variable is absent; `unset` means the feature is off or the value is derived elsewhere, as the description says.
+127 variables for the agent runtime and 9 for the console daemon (`sentrad`). Most settings loaded at start treat a blank value as unset. The default is the value the code uses when the variable is absent; `unset` means the feature is off or the value is derived elsewhere, as the description says.
 
 Before the Sentra rename the variables were called `ZYVOR_FABRIC_*` (runtime) and `ZYVOR_FABRICD_*` (daemon). Both programs copy each old name to its new name (`SENTRA_*`, `SENTRAD_*`) at start unless the new one is already set, so an existing service file keeps working. The tables below use the new names, except where a variable keeps its own `ZYVOR_AGENT_*` name.
 
@@ -45,6 +45,7 @@ Read by `sentra-agent-runtime`. The credentials file can also name further varia
 |---|---|---|
 | `ZYVOR_AGENT_ALLOW_NO_AUTH` | unset | Lets the runtime start with no API token, in which case every caller is the operator. Any non-blank value turns it on, including 0; the README writes it as 1. Use it only when something else restricts access, such as a loopback bind. |
 | `ZYVOR_AGENT_CONFINE` | unset | Set to 1 to force `confinement: strict` for every agent, whatever its manifest says. |
+| `ZYVOR_AGENT_DATA_POLICY_FILE` | unset | Path to a JSON file that labels guest paths by sensitivity and refuses applying changes to them or publishing them to Git. Read at every decision; if it is set but unreadable or invalid, both are refused. Unset turns the check off. See [Data sensitivity](runtime-reference.md#data-sensitivity). |
 | `ZYVOR_AGENT_EGRESS_BIND_SOURCE` | unset | Set to 1 to refuse an egress capability presented from any address other than the one FluxVM gave the session's sandbox. Always on when ZYVOR_AGENT_FORK is 1. |
 | `ZYVOR_AGENT_EXTRA_CA_FILE` | unset | Comma-separated PEM files of extra root certificates the broker trusts for upstream TLS, for private CAs. |
 | `ZYVOR_AGENT_FLUXVM_TOKEN` | unset | Bearer token sent to the FluxVM API. |
