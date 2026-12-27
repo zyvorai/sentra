@@ -324,6 +324,28 @@ A scoped skill is only usable by an agent whose manifest sets `skill_scope` and 
 
 Each key is an agent `skill_scope`; its value lists the skill scopes that agent may mount. With no file, scoped skills cannot be used at all. The policy is checked at deploy and again when each session is provisioned, so tightening it stops new sessions of already deployed agents from mounting a skill they may no longer use. `DELETE /v1/skills/{name}` returns 409 while a deployed agent lists the skill.
 
+### Signed skills
+
+Set `ZYVOR_AGENT_SKILL_TRUSTED_SIGNERS` to the authors' Ed25519 public keys (hex, comma separated) and restart the runtime. A skill version without a valid signature from one of them is then refused at publish, at deploy and again at each session start. A value that does not parse stops the runtime from starting. Unset, signatures are not required.
+
+An author signs a skill folder with `agent-runtime/scripts/sign-skill.py` (Python 3 and OpenSSL 3; on macOS point `OPENSSL` at a Homebrew `openssl`):
+
+```sh
+openssl genpkey -algorithm ed25519 -out author.pem      # once; never commit it
+sign-skill.py --key author.pem --print-public-key        # give this to the operator
+sign-skill.py --key author.pem --name notes ./notes > notes.json
+curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data @notes.json "$RUNTIME/v1/skills"
+```
+
+The signature covers the name, scope, description, file paths, executable bits and file contents, as the UTF-8 bytes `zyvor-skill-v1\n<content digest>\n<SHA-256 of the description>`. The runtime recomputes the digest from the stored files, so a bundle edited on disk is refused.
+
+When you turn this on:
+
+- Skills published earlier are unsigned. Agents that pin them cannot be deployed and their new sessions fail until you publish the same content again with a signature; the version does not change.
+- `POST /v1/skill-libraries/import` can still preview, but refuses to import, and `sentractl skill publish` cannot send a signature yet.
+- Removing a key revokes what it signed for later deploys and session starts. It does not remove files from a sandbox that already exists, including a warm one.
+- A signature does not expire or order versions: an admin can publish an older signed version again.
+
 ## Credentials
 
 Create a **descriptor file**, not a secret file:

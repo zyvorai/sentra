@@ -151,6 +151,7 @@ pub fn discover(
             description,
             scope: scope.map(str::to_string),
             files: own,
+            signature: None,
         });
     }
     Ok(out)
@@ -231,6 +232,11 @@ pub(crate) async fn import_library(
         return Err(ApiError::conflict(format!(
             "confirm does not match this library's digest {digest}; read the preview and confirm that one"
         )));
+    }
+    if skills.trust().required() {
+        return Err(ApiError::bad_request(
+            "this runtime only accepts signed skills, and an imported library carries no signature; sign each skill and publish it",
+        ));
     }
     for s in requests {
         skills.publish(s).await.map_err(ApiError::bad_request)?;
@@ -474,6 +480,7 @@ mod tests {
             name: name.into(),
             description: None,
             scope: None,
+            signature: None,
             files: vec![SkillFile {
                 path: "SKILL.md".into(),
                 content_base64: base64::engine::general_purpose::STANDARD.encode(body),
