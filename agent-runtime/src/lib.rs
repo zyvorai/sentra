@@ -192,7 +192,9 @@ pub struct AppState {
 impl AppState {
     pub async fn from_config(config: Config) -> Result<Arc<Self>> {
         tokio::fs::create_dir_all(&config.snapshot_dir).await?;
-        let store = Arc::new(Store::open(&config.state_dir).await?);
+        let mut store = Store::open(&config.state_dir).await?;
+        store.skills.set_trust(skills::SkillTrust::from_env()?);
+        let store = Arc::new(store);
         let credentials = CredentialVault::load(config.credentials_file.as_deref()).await?;
         let skill_scopes = skills::SkillScopes::load(config.skill_scopes_file.as_deref()).await?;
         let fluxvm = FluxVm::new(&config.fluxvm_url, config.fluxvm_token.clone())?;

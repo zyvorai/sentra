@@ -1750,7 +1750,7 @@ async fn mount_skills(
         let bundle = state
             .store
             .skills
-            .get(name, version)
+            .load_trusted(name, version)
             .await
             .with_context(|| format!("loading pinned skill {pin}"))?;
         anyhow::ensure!(

@@ -106,6 +106,10 @@
       "group": "Security and policy",
       "description": "Path to a JSON policy naming which skill scopes each agent `skill_scope` may mount."
     },
+    "ZYVOR_AGENT_SKILL_TRUSTED_SIGNERS": {
+      "group": "Security and policy",
+      "description": "Comma-separated hex Ed25519 public keys (32 bytes each) whose holders may sign skills. When set, an unsigned or unverified skill is refused at publish, deploy and session start."
+    },
     "SENTRA_AI_API_KEY": {
       "group": "Model and credentials",
       "description": "Optional bearer key sent for credentials of kind `fabric` when the inference endpoint requires one. Empty means no Authorization header. Read before `FABRIC_AI_API_KEY`."
