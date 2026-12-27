@@ -46,6 +46,7 @@ pub const MAX_PROPOSALS: usize = 50;
 pub const PROPOSALS_PER_SESSION: u8 = 5;
 /// Lookups and refused proposals of one session that are answered and journaled.
 pub const SESSION_REQUESTS: u16 = 100;
+const BAD_PATH: &str = "refusing a path with '..' segments";
 /// Revisions kept, newest last.
 pub const MAX_HISTORY: usize = 100;
 /// How many notes, and bytes of note text, one session is given at startup (newest approved first).
@@ -332,8 +333,9 @@ pub struct Proposal<'a> {
 /// Every method holds the project list's lock from the access check to the end of the write, so a change of members or agents
 /// cannot slip in between.
 impl ProjectStore {
-    fn context_path(&self, id: Uuid) -> PathBuf {
-        self.dir.join("context").join(format!("{id}.json"))
+    fn context_path(&self, id: Uuid) -> String {
+        let path: PathBuf = self.dir.join("context").join(format!("{id}.json"));
+        path.to_string_lossy().into_owned()
     }
 
     /// Count one lookup or refusal; `false` once the session has had [`SESSION_REQUESTS`]. Kept in memory.
@@ -348,30 +350,36 @@ impl ProjectStore {
     }
 
     async fn load_context(&self, id: Uuid) -> Result<Context, CtxError> {
-        match tokio::fs::read(self.context_path(id)).await {
-            Ok(raw) => serde_json::from_slice(&raw).map_err(internal),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Context::default()),
-            Err(e) => Err(internal(e)),
-        }
+        crate::fs_checked!(self.context_path(id), internal(BAD_PATH), |path| {
+            match tokio::fs::read(path).await {
+                Ok(raw) => serde_json::from_slice(&raw).map_err(internal),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Context::default()),
+                Err(e) => Err(internal(e)),
+            }
+        })
     }
 
     async fn save_context(&self, id: Uuid, context: &Context) -> Result<(), CtxError> {
-        tokio::fs::create_dir_all(self.dir.join("context"))
-            .await
-            .map_err(internal)?;
-        atomic_write(
-            &self.context_path(id),
-            &serde_json::to_vec(context).map_err(internal)?,
-        )
-        .await
-        .map_err(internal)
+        let body = serde_json::to_vec(context).map_err(internal)?;
+        crate::fs_checked!(self.context_path(id), internal(BAD_PATH), |path| {
+            if let Some(parent) = std::path::Path::new(&path).parent() {
+                tokio::fs::create_dir_all(parent).await.map_err(internal)?;
+            }
+            atomic_write(&path, &body).await.map_err(internal)
+        })
     }
 
     pub(crate) async fn delete_context(&self, id: Uuid) -> std::io::Result<()> {
-        match tokio::fs::remove_file(self.context_path(id)).await {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        }
+        crate::fs_checked!(
+            self.context_path(id),
+            std::io::Error::other(BAD_PATH),
+            |path| {
+                match tokio::fs::remove_file(path).await {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                    _ => Ok(()),
+                }
+            }
+        )
     }
 
     /// The project and its context, for the operator (`None`) or one of its users.

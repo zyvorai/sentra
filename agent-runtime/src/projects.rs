@@ -247,7 +247,7 @@ pub fn validate(spec: &ProjectSpec) -> Result<ProjectSpec, String> {
         for m in members {
             crate::model::validate_user_id(&m.user_id).map_err(|e| format!("member: {e}"))?;
             if !seen.insert(&m.user_id) {
-                return Err(format!("member '{}' is listed twice", m.user_id));
+                return Err("a member is listed twice".into());
             }
         }
     }
