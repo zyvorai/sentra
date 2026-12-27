@@ -71,6 +71,8 @@ pub struct Store {
     pub memory: crate::memory::MemoryStore,
     /// Projects: named groups of agents with an owner and a shared budget.
     pub projects: crate::projects::ProjectStore,
+    /// Teams of a project's agents working on one goal.
+    pub team_runs: crate::team_runs::TeamStore,
     pub canaries: crate::canary::CanaryStore,
     /// Versions held, being scored or released by a golden set.
     pub releases: crate::release::ReleaseStore,
@@ -103,6 +105,7 @@ impl Store {
         let threads = crate::threads::ThreadStore::open(root.join("threads")).await?;
         let memory = crate::memory::MemoryStore::open(root.join("memory")).await?;
         let projects = crate::projects::ProjectStore::open(root.join("projects")).await?;
+        let team_runs = crate::team_runs::TeamStore::open(root.join("team-runs")).await?;
         let canaries = crate::canary::CanaryStore::open(root.join("canary")).await?;
         let releases = crate::release::ReleaseStore::open(root.join("release")).await?;
         let alerts = crate::alerts::AlertStore::open(root.join("alerts")).await?;
@@ -127,6 +130,7 @@ impl Store {
             threads,
             memory,
             projects,
+            team_runs,
             canaries,
             releases,
             alerts,

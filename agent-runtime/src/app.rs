@@ -432,6 +432,30 @@ pub fn public_router(state: Arc<AppState>) -> Router {
             axum::routing::delete(crate::evals::delete_eval).patch(crate::evals::patch_eval),
         )
         .route(
+            "/v1/projects/{id}/team-runs",
+            get(crate::team_runs::list_runs).post(crate::team_runs::create_run),
+        )
+        .route(
+            "/v1/projects/{id}/team-runs/{run}",
+            get(crate::team_runs::get_run),
+        )
+        .route(
+            "/v1/projects/{id}/team-runs/{run}/approve",
+            post(crate::team_runs::approve_gate),
+        )
+        .route(
+            "/v1/projects/{id}/team-runs/{run}/reject",
+            post(crate::team_runs::reject_gate),
+        )
+        .route(
+            "/v1/projects/{id}/team-runs/{run}/cancel",
+            post(crate::team_runs::cancel_run),
+        )
+        .route(
+            "/v1/projects/{id}/team-runs/{run}/timeline",
+            get(crate::team_runs::timeline),
+        )
+        .route(
             "/v1/projects/{id}/context",
             get(crate::project_context::get_context).put(crate::project_context::put_rules),
         )
@@ -1257,7 +1281,7 @@ async fn start_as_principal(
         req.user_id = Some(uid.to_string());
         crate::usage::check_run_quota(&state, uid, crate::usage::Limits::from_env()).await?;
     }
-    admit_session(state, req, None, false, expected_digest).await
+    admit_session(state, req, None, false, expected_digest, Vec::new()).await
 }
 
 pub(crate) async fn create_session(
@@ -1275,7 +1299,16 @@ pub(crate) async fn create_session_for(
     pinned: Option<crate::model::AgentRecord>,
     shadow: bool,
 ) -> ApiResult<(StatusCode, Json<SessionView>)> {
-    admit_session(state, req, pinned, shadow, None).await
+    admit_session(state, req, pinned, shadow, None, Vec::new()).await
+}
+
+/// Starts a session that is handed another session's work, so what that one had read stays with it (`tainted_by`).
+pub(crate) async fn create_session_inheriting(
+    state: Arc<AppState>,
+    req: CreateSessionRequest,
+    taint: Vec<String>,
+) -> ApiResult<(StatusCode, Json<SessionView>)> {
+    admit_session(state, req, None, false, None, taint).await
 }
 
 async fn admit_session(
@@ -1284,6 +1317,7 @@ async fn admit_session(
     pinned: Option<crate::model::AgentRecord>,
     shadow: bool,
     expected_digest: Option<String>,
+    inherited_taint: Vec<String>,
 ) -> ApiResult<(StatusCode, Json<SessionView>)> {
     let admission_started = std::time::Instant::now();
     let admitted_at = Utc::now();
@@ -1529,7 +1563,11 @@ async fn admit_session(
             )
             .await,
             project_proposals: 0,
-            tainted_by: crate::mail::initial_taint(&req.input),
+            tainted_by: {
+                let mut taint = crate::mail::initial_taint(&req.input);
+                taint.extend(inherited_taint);
+                taint
+            },
             writes: 0,
             tool_calls: 0,
             shadow,

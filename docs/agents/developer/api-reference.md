@@ -14,7 +14,7 @@ python3 scripts/docs/agent_routes.py          # write this page
 python3 scripts/docs/agent_routes.py --check  # exit 1 if this page is out of date
 ```
 
-242 routes in all: 238 on the runtime API, 4 on the broker port, and 112 in the console gateway table. Not yet described: 180 of 242 runtime and broker routes.
+249 routes in all: 245 on the runtime API, 4 on the broker port, and 112 in the console gateway table. Not yet described: 180 of 249 runtime and broker routes.
 
 ## How callers are told apart
 
@@ -316,6 +316,13 @@ Served on `ZYVOR_AGENT_LISTEN` (default `127.0.0.1:9096`).
 | DELETE | `/v1/projects/{id}/notes/{note}` | `project_context::delete_note` | also user token, scope `approve` | Deletes an approved note. Owner, approver or operator. |
 | POST | `/v1/projects/{id}/proposals/{proposal}/approve` | `project_context::approve_proposal` | also user token, scope `approve` | Approves what a session proposed. Owner, approver or operator; 409 if the proposer has since lost access. |
 | POST | `/v1/projects/{id}/proposals/{proposal}/reject` | `project_context::reject_proposal` | also user token, scope `approve` | Rejects a proposal and removes its text. Owner, approver or operator. |
+| GET | `/v1/projects/{id}/team-runs` | `team_runs::list_runs` | operator only | A project's team runs, newest first. Operator only. |
+| POST | `/v1/projects/{id}/team-runs` | `team_runs::create_run` | operator only | Starts a team run: a goal and up to 8 steps, each a session of one of the project's agents, in order. Operator only. |
+| GET | `/v1/projects/{id}/team-runs/{run}` | `team_runs::get_run` | operator only | A team run: its steps, the exact input waiting at a gate (`gate`) and the pending approvals of its sessions. Operator only. |
+| POST | `/v1/projects/{id}/team-runs/{run}/approve` | `team_runs::approve_gate` | operator only | Lets the step waiting at a gate start. `input_sha256` must be that of `gate.input`. Operator only. |
+| POST | `/v1/projects/{id}/team-runs/{run}/cancel` | `team_runs::cancel_run` | operator only | Cancels a team run and the session of its current step. Operator only. |
+| POST | `/v1/projects/{id}/team-runs/{run}/reject` | `team_runs::reject_gate` | operator only | Ends a team run at the step waiting at a gate. Operator only. |
+| GET | `/v1/projects/{id}/team-runs/{run}/timeline` | `team_runs::timeline` | operator only | The journal entries of a team run and of its sessions, delegated ones included, with the chain verdict. Operator only. |
 
 ### receipts
 
