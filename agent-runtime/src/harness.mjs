@@ -12,6 +12,7 @@ import { spawn } from "node:child_process";
 import { Buffer } from "node:buffer";
 import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const nativeFetch = globalThis.fetch.bind(globalThis);
 const sessionId = process.env.ZYVOR_SESSION_ID;
@@ -236,6 +237,13 @@ async function materialize(input, memoryItems) {
   await rm(join(workspace, NOTES_FILE), { recursive: true, force: true });
 }
 
+/// The CLI can write in the workspace, so replace PROMPT.md: writing to it would follow a link left in its place.
+async function writePrompt(text) {
+  const path = join(workspace, "PROMPT.md");
+  await rm(path, { recursive: true, force: true });
+  await writeFile(path, text, { flag: "wx" });
+}
+
 function cliArgs() {
   const follow = `Follow ${workspace}/CLAUDE.md, ${workspace}/AGENTS.md, and ${workspace}/PROMPT.md`;
   if (runtime === "claude") {
@@ -243,7 +251,7 @@ function cliArgs() {
     return ["-p", follow, "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions"];
   }
   if (runtime === "codex") {
-    return ["exec", "--skip-git-repo-check", ...codexProviderArgs(), follow];
+    return ["exec", "--skip-git-repo-check", ...codexSandboxArgs(), ...codexProviderArgs(), follow];
   }
   if (runtime === "opencode") {
     return ["run", follow];
@@ -280,6 +288,24 @@ function opencodeConfig(origin, socket = {}) {
     config.model = `socket/${model}`;
   }
   return config;
+}
+
+/// Where the host puts this adapter in a session's cell. Run from anywhere else (the FluxVM stand-in, a checkout), it is on
+/// somebody's own machine, so Codex keeps its default.
+const CELL_ADAPTER = "/opt/zyvor/worker.mjs";
+
+/// `codex exec` defaults to a read-only sandbox, in which it can neither edit files nor write PROJECT_NOTES.jsonl. In a
+/// cell, its commands may write in the workspace (the working directory) and in the temporary directories (`/tmp` and
+/// `$TMPDIR`, which heredocs, `mktemp` and compilers need), with no extra roots and no network. The last two are spelled out
+/// so that a `config.toml` on the disk cannot widen them. Codex keeps `.git` and `.codex` read-only and never asks to
+/// escalate under `exec`.
+function codexSandboxArgs() {
+  if (fileURLToPath(import.meta.url) !== CELL_ADAPTER) return [];
+  return [
+    "--sandbox", "workspace-write",
+    "-c", "sandbox_workspace_write.network_access=false",
+    "-c", "sandbox_workspace_write.writable_roots=[]",
+  ];
 }
 
 /// Codex ignores `OPENAI_BASE_URL` and would call api.openai.com itself, around the broker. A custom provider given on
@@ -486,14 +512,14 @@ async function run(input, memoryItems, project) {
           const decision = await nextSteer();
           if (decision == null || cancelled) break;
           const text = typeof decision === "string" ? decision : JSON.stringify(decision);
-          await writeFile(join(workspace, "PROMPT.md"), `${projectText}Operator decision:\n${text}\n`);
+          await writePrompt(`${projectText}Operator decision:\n${text}\n`);
           continue;
         }
         if (result.code !== 0) throw new Error(`${BINS[runtime]} exited ${result.code}`);
         if (steering.length) {
           const next = steering.shift();
           const text = typeof next === "string" ? next : JSON.stringify(next);
-          await writeFile(join(workspace, "PROMPT.md"), `${projectText}Follow-up:\n${text}\n`);
+          await writePrompt(`${projectText}Follow-up:\n${text}\n`);
           continue;
         }
         state = "completed";
