@@ -965,6 +965,10 @@ pub struct SessionRecord {
     /// [`TaintPolicy`]. Cleared only by an operator.
     #[serde(default)]
     pub tainted_by: Vec<String>,
+    /// The taint came from a parent session that holds writes on it, so this session's writes are held too, whether or
+    /// not its own agent has a [`TaintPolicy`]. Passed on to its own children and forks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub taint_held: bool,
     /// Brokered writes this session has made (see [`SequencePolicy`]).
     #[serde(default)]
     pub writes: u32,
