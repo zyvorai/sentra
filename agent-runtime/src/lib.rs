@@ -41,6 +41,7 @@ pub mod connections;
 pub mod contain;
 pub mod controls;
 pub mod credentials;
+pub mod data_policy;
 pub mod demo_builders;
 pub mod demo_rules;
 pub mod demos;

@@ -136,6 +136,60 @@ fn spend(inp: &Inputs, entries: &[&AuditEntry], agent_of: &BTreeMap<uuid::Uuid, 
     })
 }
 
+/// Decisions about classified files (`data.access`): counts, and the first entries with their rules and paths.
+fn data_access(entries: &[&AuditEntry]) -> Value {
+    let records: Vec<_> = entries
+        .iter()
+        .filter(|e| e.action == crate::data_policy::ACTION)
+        .collect();
+    let denied = records
+        .iter()
+        .filter(|e| e.phase == AuditPhase::Denied)
+        .count();
+    let mut by_label = BTreeMap::new();
+    for e in &records {
+        for label in e.detail["labels"].as_array().into_iter().flatten() {
+            if let Some(label) = label.as_str() {
+                bump(&mut by_label, label.to_string());
+            }
+        }
+    }
+    let items: Vec<Value> = records
+        .iter()
+        .take(MAX_LISTED_REFUSALS)
+        .map(|e| {
+            let mut item = json!({
+                "seq": e.seq, "at": rfc(e.at), "session_id": e.session_id,
+                "decision": if e.phase == AuditPhase::Denied { "denied" } else { "allowed" },
+            });
+            for key in [
+                "access",
+                "stage",
+                "agent",
+                "changeset_id",
+                "rules",
+                "labels",
+                "paths",
+                "paths_total",
+            ] {
+                if let Some(v) = e.detail.get(key) {
+                    item[key] = v.clone();
+                }
+            }
+            item
+        })
+        .collect();
+    json!({
+        "total": records.len(),
+        "denied": denied,
+        "allowed": records.len() - denied,
+        "by_label": by_label,
+        "listed": items.len(),
+        "items": items,
+        "note": "host-side applies and publications of classified paths only; reads and writes inside a cell are not seen",
+    })
+}
+
 pub fn build(inp: &Inputs) -> Value {
     let in_period = |t: DateTime<Utc>| t >= inp.from && t < inp.to;
 
@@ -204,6 +258,7 @@ pub fn build(inp: &Inputs) -> Value {
         }
     }
     let refusal_total: u64 = refusal_counts.values().sum();
+    let data_access = data_access(&entries);
     let agent_of: BTreeMap<uuid::Uuid, String> = inp
         .sessions
         .iter()
@@ -238,6 +293,7 @@ pub fn build(inp: &Inputs) -> Value {
         },
         "audit": { "by_phase": by_phase },
         "spend": spend,
+        "data_access": data_access,
         "refusals": {
             "total": refusal_total,
             "by_action": refusal_counts,
@@ -714,5 +770,25 @@ mod tests {
         assert!(crate::recording::verify(&signed).is_ok());
         signed["bundle"]["sessions"]["total"] = json!(0);
         assert!(crate::recording::verify(&signed).is_err());
+    }
+
+    #[test]
+    fn data_access_records_are_counted_and_listed() {
+        let mut denied = entry(1, t(1), AuditPhase::Denied, "data.access");
+        denied.detail = json!({"access": "write", "stage": "decide", "agent": "a", "rules": ["hr"],
+            "labels": ["restricted"], "paths": ["/work/hr/pay.csv"], "reason": "not copied"});
+        let mut allowed = entry(2, t(2), AuditPhase::Approved, "data.access");
+        allowed.detail = json!({"labels": ["restricted"]});
+        let v = pack(&[], &[denied, allowed]);
+        let d = &v["data_access"];
+        assert_eq!(
+            (&d["total"], &d["denied"], &d["allowed"]),
+            (&json!(2), &json!(1), &json!(1))
+        );
+        assert_eq!(d["by_label"]["restricted"], 2);
+        assert_eq!(d["items"][0]["decision"], "denied");
+        assert_eq!(d["items"][0]["paths"], json!(["/work/hr/pay.csv"]));
+        assert!(d["items"][0].get("reason").is_none());
+        assert_eq!(v["refusals"]["by_action"]["data.access"], 1);
     }
 }

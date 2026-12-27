@@ -982,6 +982,7 @@ pub(crate) mod tests {
             model_cache_secs: None,
             skill_scopes_file: None,
             git_remotes_file: None,
+            data_policy_file: None,
             sentinel: None,
             judge: None,
             a2a_url: None,
