@@ -955,6 +955,12 @@ pub struct SessionRecord {
     pub rerun_of: Option<Uuid>,
     #[serde(default)]
     pub user_id: Option<String>,
+    /// The project this session was admitted to (see [`crate::project_context`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<Uuid>,
+    /// Notes this session has proposed for its project's memory.
+    #[serde(default)]
+    pub project_proposals: u8,
     /// Untrusted hosts this session has read from. Non-empty means tainted; see
     /// [`TaintPolicy`]. Cleared only by an operator.
     #[serde(default)]

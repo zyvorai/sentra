@@ -11,7 +11,9 @@
 //!   429 and audited as `egress.project_budget`. It can reset daily (UTC) or never. An ephemeral agent spawned from a member's
 //!   session is paid for from the project when it is spawned, so a project cannot be outspent by spawning children.
 //! - Usage is written to disk on every charge, so a restart does not give the budget back.
-//! - Managing projects is an operator action (`/v1/projects`); there is no user-token access.
+//! - **Members** are the people of the project (the owner always is one). An `approver` may also decide what goes into its
+//!   memory. See [`crate::project_context`] for the rules and memory themselves.
+//! - Managing projects is an operator action (`/v1/projects`); a user token reaches only the context routes of its own projects.
 
 use crate::{
     app::{ApiError, ApiResult},
@@ -33,6 +35,7 @@ use uuid::Uuid;
 
 pub const MAX_PROJECTS: usize = 200;
 pub const MAX_AGENTS: usize = 64;
+pub const MAX_MEMBERS: usize = 200;
 pub const MAX_BUDGET: u64 = 10_000_000;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -50,6 +53,23 @@ pub struct Budget {
     pub resets: Resets,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    #[default]
+    Member,
+    /// May also write notes and approve or reject what sessions propose.
+    Approver,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Member {
+    pub user_id: String,
+    #[serde(default)]
+    pub role: Role,
+}
+
 /// What a person supplies to create or replace a project.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -64,6 +84,9 @@ pub struct ProjectSpec {
     pub steward: Option<String>,
     #[serde(default)]
     pub budget: Option<Budget>,
+    /// Left out when replacing a project, the members stay as they are.
+    #[serde(default)]
+    pub members: Option<Vec<Member>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -75,6 +98,8 @@ pub struct Project {
     pub agents: Vec<String>,
     pub steward: Option<String>,
     pub budget: Option<Budget>,
+    #[serde(default)]
+    pub members: Vec<Member>,
     /// Calls charged in the current window.
     pub used_tool_calls: u64,
     pub window_start: DateTime<Utc>,
@@ -109,6 +134,11 @@ pub struct Refused {
 }
 
 impl Project {
+    /// Whether this user is one of the project's people.
+    pub fn has_user(&self, user: &str) -> bool {
+        self.owner == user || self.members.iter().any(|m| m.user_id == user)
+    }
+
     fn roll(&mut self, now: DateTime<Utc>) {
         if self
             .budget
@@ -209,12 +239,27 @@ pub fn validate(spec: &ProjectSpec) -> Result<ProjectSpec, String> {
             ));
         }
     }
+    if let Some(members) = &s.members {
+        if members.len() > MAX_MEMBERS {
+            return Err(format!("a project has at most {MAX_MEMBERS} members"));
+        }
+        let mut seen = std::collections::HashSet::new();
+        for m in members {
+            crate::model::validate_user_id(&m.user_id).map_err(|e| format!("member: {e}"))?;
+            if !seen.insert(&m.user_id) {
+                return Err("a member is listed twice".into());
+            }
+        }
+    }
     Ok(s)
 }
 
 pub struct ProjectStore {
+    pub(crate) dir: PathBuf,
     path: PathBuf,
-    items: Mutex<Vec<Project>>,
+    pub(crate) items: Mutex<Vec<Project>>,
+    /// Lookups and refused proposals per session, so a looping agent cannot grow the journal without end.
+    pub(crate) session_requests: std::sync::Mutex<std::collections::HashMap<Uuid, u16>>,
 }
 
 impl ProjectStore {
@@ -228,8 +273,10 @@ impl ProjectStore {
             Err(e) => return Err(e.into()),
         };
         Ok(Self {
+            dir: root,
             path,
             items: Mutex::new(items),
+            session_requests: Default::default(),
         })
     }
 
@@ -286,6 +333,7 @@ impl ProjectStore {
             agents: spec.agents,
             steward: spec.steward,
             budget: spec.budget,
+            members: spec.members.unwrap_or_default(),
             used_tool_calls: 0,
             window_start: now,
             alerted: 0,
@@ -318,6 +366,9 @@ impl ProjectStore {
         p.agents = spec.agents;
         p.steward = spec.steward;
         p.budget = spec.budget;
+        if let Some(members) = spec.members {
+            p.members = members;
+        }
         p.updated_at = now;
         if budget_changed {
             p.used_tool_calls = 0;
@@ -336,6 +387,7 @@ impl ProjectStore {
         let removed = items.len() != before;
         if removed {
             self.save(&items).await?;
+            self.delete_context(id).await?;
         }
         Ok(removed)
     }
@@ -425,7 +477,7 @@ async fn journal(state: &AppState, op: &str, p: &Project) {
             crate::audit::AuditPhase::Performed,
             format!("project.{op}"),
             Some(p.name.clone()),
-            json!({"project_id": p.id, "owner": p.owner, "agents": p.agents, "steward": p.steward, "budget": p.budget}),
+            json!({"project_id": p.id, "owner": p.owner, "agents": p.agents, "steward": p.steward, "budget": p.budget, "members": p.members}),
         )
         .await;
 }

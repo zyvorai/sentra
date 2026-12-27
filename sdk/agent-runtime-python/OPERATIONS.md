@@ -53,6 +53,9 @@ plan = project.run(client, "run1", "Verify rounding")
 result = project.run(client, "run1", "Verify rounding", expect=plan["review"])
 ```
 
+This controller is a local file on the operator's machine, and only its team run uses it. For context that the runtime keeps and gives
+to every session of a project, with proposals that a person approves, use [project rules and memory](../../docs/agents/developer/project-context.md).
+
 Use real pinned deployments and an existing private parent directory.
 Only the leader receives the context automatically. The team can use
 existing council and dispatch policies. The host stores revisions and

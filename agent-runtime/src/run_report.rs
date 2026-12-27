@@ -373,6 +373,8 @@ mod tests {
             forked_from: None,
             rerun_of: None,
             user_id: None,
+            project_id: None,
+            project_proposals: 0,
             tainted_by: vec![],
             writes: 0,
             tool_calls: 0,

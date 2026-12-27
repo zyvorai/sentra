@@ -291,6 +291,24 @@ pub fn user_route(method: &Method, path: &str) -> UserRoute {
         {
             UserRoute::Open(Scope::Run)
         }
+        // The context of a project the user belongs to (the handlers check membership and the approver role). Its rules and the
+        // project itself stay with the operator.
+        ["v1", "projects", pid, "context"] if read && id(pid).is_some() => {
+            UserRoute::Open(Scope::Read)
+        }
+        ["v1", "projects", pid, "notes"] if *method == Method::POST && id(pid).is_some() => {
+            UserRoute::Open(Scope::Approve)
+        }
+        ["v1", "projects", pid, "notes", nid]
+            if *method == Method::DELETE && id(pid).is_some() && id(nid).is_some() =>
+        {
+            UserRoute::Open(Scope::Approve)
+        }
+        ["v1", "projects", pid, "proposals", nid, "approve" | "reject"]
+            if *method == Method::POST && id(pid).is_some() && id(nid).is_some() =>
+        {
+            UserRoute::Open(Scope::Approve)
+        }
         ["v1", "whoami"] if read => UserRoute::Open(Scope::Read),
         // Ask for a plan, and accept or reject the one an agent proposed (nothing in a proposal runs until the person accepts it).
         ["v1", "goals", gid, "plan"] if *method == Method::POST => match id(gid) {

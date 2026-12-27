@@ -79,6 +79,9 @@ pub mod policy;
 pub mod policy_lint;
 pub mod pool;
 pub mod preview;
+#[cfg(test)]
+mod project_acceptance_tests;
+pub mod project_context;
 pub mod projects;
 pub mod proxy;
 pub mod pycell;

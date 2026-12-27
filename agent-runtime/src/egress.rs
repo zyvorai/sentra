@@ -36,6 +36,10 @@ pub fn broker_router(state: Arc<AppState>) -> axum::Router {
     axum::Router::new()
         .route("/v1/egress", axum::routing::post(proxy))
         .route(
+            "/v1/project/notes/{key}",
+            axum::routing::get(crate::project_context::lookup),
+        )
+        .route(
             "/v1/mcp/{server}",
             axum::routing::post(crate::mcp_gateway::relay),
         )
@@ -864,7 +868,7 @@ pub(crate) fn source_allowed(expected: Option<IpAddr>, peer: Option<std::net::So
 /// A capability only works from the sandbox it was issued for. A VM forked from a session's sandbox resumes holding that
 /// session's capability, and may use it in the moments before the host re-keys it; its address is different, so the
 /// request is refused and audited instead of being charged to the parent. Off unless `egress_bind_source`.
-async fn require_session_source(
+pub(crate) async fn require_session_source(
     state: &AppState,
     session: &SessionRecord,
     peer: Option<std::net::SocketAddr>,
@@ -2148,6 +2152,8 @@ pub(crate) mod ask_tests {
             forked_from: None,
             rerun_of: None,
             user_id: None,
+            project_id: None,
+            project_proposals: 0,
             tainted_by: vec![],
             writes: 0,
             tool_calls: 0,
