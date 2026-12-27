@@ -94,7 +94,7 @@ hex = "0.4"
 time = "0.3"
 totp-rs = { version = "6", features = ["gen_secret", "otpauth"] }
 base32 = "1.0"
-quick-xml = "0.42"
+quick-xml = "0.43"
 
 # `users` (pulled transitively via the `pam` crate, which hardcodes
 # `users = "^0.10"`) is unmaintained and has two open advisories with no
