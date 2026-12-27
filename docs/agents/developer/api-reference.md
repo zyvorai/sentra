@@ -14,7 +14,7 @@ python3 scripts/docs/agent_routes.py          # write this page
 python3 scripts/docs/agent_routes.py --check  # exit 1 if this page is out of date
 ```
 
-233 routes in all: 230 on the runtime API, 3 on the broker port, and 106 in the console gateway table. Not yet described: 180 of 233 runtime and broker routes.
+240 routes in all: 236 on the runtime API, 4 on the broker port, and 106 in the console gateway table. Not yet described: 180 of 240 runtime and broker routes.
 
 ## How callers are told apart
 
@@ -309,6 +309,12 @@ Served on `ZYVOR_AGENT_LISTEN` (default `127.0.0.1:9096`).
 | GET | `/v1/projects/{id}` | `projects::get_project` | operator only |  |
 | PUT | `/v1/projects/{id}` | `projects::replace_project` | operator only |  |
 | DELETE | `/v1/projects/{id}` | `projects::delete_project` | operator only |  |
+| GET | `/v1/projects/{id}/context` | `project_context::get_context` | also user token, scope `read` | A project's rules, approved notes, waiting proposals and revisions. For a user token, only its own projects. |
+| PUT | `/v1/projects/{id}/context` | `project_context::put_rules` | operator only | Replaces the project's rules. `revision` must be the current one. |
+| POST | `/v1/projects/{id}/notes` | `project_context::add_note` | also user token, scope `approve` | A person writes a note into the project's memory. Owner, approver or operator. |
+| DELETE | `/v1/projects/{id}/notes/{note}` | `project_context::delete_note` | also user token, scope `approve` | Deletes an approved note. Owner, approver or operator. |
+| POST | `/v1/projects/{id}/proposals/{proposal}/approve` | `project_context::approve_proposal` | also user token, scope `approve` | Approves what a session proposed. Owner, approver or operator; 409 if the proposer has since lost access. |
+| POST | `/v1/projects/{id}/proposals/{proposal}/reject` | `project_context::reject_proposal` | also user token, scope `approve` | Rejects a proposal and removes its text. Owner, approver or operator. |
 
 ### receipts
 
@@ -545,6 +551,7 @@ These routes are on the egress broker port (`ZYVOR_AGENT_EGRESS_LISTEN`, default
 | POST | `/v1/a2a-remote/{remote}` | `a2a_client::call` | Calls a registered remote A2A agent: `{"message": "<text>"}` sends a task, `{"task_id": "<id>"}` reads one back. The call goes through the egress broker, so its controls apply. |
 | POST | `/v1/egress` | `proxy` | Brokers one outbound HTTP request for a session. The caller proves it owns the session with the `x-zyvor-egress-capability` header; the agent's host rules and approval mode apply. |
 | POST | `/v1/mcp/{server}` | `mcp_gateway::relay` | Relays a call to a registered tool server (see `/v1/mcp/servers`). The session authenticates with its egress capability. |
+| GET | `/v1/project/notes/{key}` | `project_context::lookup` | A running session reads one approved note of its own project by key, with its session id and capability. |
 
 ## Console gateway
 

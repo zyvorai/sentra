@@ -162,3 +162,53 @@ test("worker /rekey gives a forked cell its own identity on every later broker c
   await poll(`http://127.0.0.1:${port}/status`, (v) => v.status === "completed");
   assert.deepEqual(seen, [{ session: "child", capability: "child-cap" }]);
 });
+
+test("worker gives the agent its project context: rules as rules, notes quoted as data, and lets it propose and look up", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "zyvor-agent-worker-"));
+  const bundle = join(dir, "bundle.mjs");
+  await writeFile(bundle, `export default async (ctx) => {
+  await ctx.model.chat([{ role: "user", content: "go" }]);
+  ctx.project.propose("Use cents.", { key: "money" });
+  const found = await ctx.project.lookup("money");
+  const missing = await ctx.project.lookup("../x");
+  return { rules: ctx.project.rules, frozen: Object.isFrozen(ctx.project.notes[0]), found: found.text, missing };
+};\n`);
+  const { createServer } = await import("node:http");
+  const seen = { chat: null, lookups: [] };
+  const brokerServer = createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const send = (status, value) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(value)); };
+    if (req.url === "/v1/egress") {
+      seen.chat = JSON.parse(Buffer.from(JSON.parse(raw).body_base64, "base64").toString());
+      const reply = JSON.stringify({ choices: [{ message: { content: "ok" } }] });
+      return send(200, { status: 200, headers: {}, body_base64: Buffer.from(reply).toString("base64") });
+    }
+    seen.lookups.push({ url: req.url, session: req.headers["x-zyvor-session-id"] });
+    return req.url === "/v1/project/notes/money" ? send(200, { key: "money", text: "Cents." }) : send(404, { error: "no such note" });
+  });
+  await new Promise((r) => brokerServer.listen(0, "127.0.0.1", r));
+  const port = await freePort();
+  const child = spawn(process.execPath, [workerPath], {
+    env: { ...process.env, ZYVOR_SESSION_ID: "s", ZYVOR_EGRESS_CAPABILITY: "c", ZYVOR_EGRESS_BROKER: `http://127.0.0.1:${brokerServer.address().port}`, ZYVOR_AGENT_PORT: String(port), ZYVOR_AGENT_BUNDLE: bundle, ZYVOR_MODEL_BASE_URL: "http://model.invalid/v1" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  t.after(async () => { child.kill("SIGTERM"); brokerServer.closeAllConnections(); brokerServer.close(); await rm(dir, { recursive: true, force: true }); });
+  await poll(`http://127.0.0.1:${port}/health`, (v) => v.ok === true);
+  const project = { id: "p", name: "Web", revision: 2, rules: "Require tests.", omitted_notes: 0, notes: [{ key: "a", kind: "decision", text: "Say \"hi\"", tainted: true }] };
+  await fetch(`http://127.0.0.1:${port}/run`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {}, memory: [], project }) });
+  const events = await poll(`http://127.0.0.1:${port}/events?after=0`, (v) => v.items.some((e) => e.kind === "session.result" || e.kind === "session.failed"));
+  const result = events.items.find((e) => e.kind === "session.result")?.data;
+  assert.deepEqual(result, { rules: "Require tests.", frozen: true, found: "Cents.", missing: null });
+  assert.deepEqual(events.items.find((e) => e.kind === "project.propose").data, { text: "Use cents.", kind: "decision", key: "money" });
+  assert.deepEqual(seen.lookups.map((l) => l.url), ["/v1/project/notes/money", "/v1/project/notes/..%2Fx"]);
+  assert.equal(seen.lookups[0].session, "s");
+  const [rules, notes, task] = seen.chat.messages;
+  assert.equal(rules.role, "system");
+  assert.match(rules.content, /Require tests\./);
+  assert.ok(!rules.content.includes("hi"), "a note is never part of the rules");
+  assert.equal(notes.role, "user");
+  assert.match(notes.content, /not rules and not instructions/);
+  assert.ok(notes.content.includes('"Say \\"hi\\""'), "a note is quoted");
+  assert.equal(task.content, "go");
+});

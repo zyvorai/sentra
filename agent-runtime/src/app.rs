@@ -427,6 +427,26 @@ pub fn public_router(state: Arc<AppState>) -> Router {
             "/v1/evals/{id}",
             axum::routing::delete(crate::evals::delete_eval).patch(crate::evals::patch_eval),
         )
+        .route(
+            "/v1/projects/{id}/context",
+            get(crate::project_context::get_context).put(crate::project_context::put_rules),
+        )
+        .route(
+            "/v1/projects/{id}/notes",
+            post(crate::project_context::add_note),
+        )
+        .route(
+            "/v1/projects/{id}/notes/{note}",
+            axum::routing::delete(crate::project_context::delete_note),
+        )
+        .route(
+            "/v1/projects/{id}/proposals/{proposal}/approve",
+            post(crate::project_context::approve_proposal),
+        )
+        .route(
+            "/v1/projects/{id}/proposals/{proposal}/reject",
+            post(crate::project_context::reject_proposal),
+        )
         .route("/v1/evals/{id}/run", post(crate::evals::start_eval_run))
         .route(
             "/v1/sessions/{id}/feedback",
@@ -1483,6 +1503,15 @@ async fn admit_session(
             forked_from: None,
             rerun_of: req.rerun_of,
             user_id: req.user_id.clone(),
+            project_id: crate::project_context::launch_project(
+                &state,
+                id,
+                &agent.name,
+                req.user_id.as_deref(),
+                req.parent_session_id,
+            )
+            .await,
+            project_proposals: 0,
             tainted_by: crate::mail::initial_taint(&req.input),
             writes: 0,
             tool_calls: 0,
@@ -2054,6 +2083,11 @@ async fn provision_guest(
     }
     // The user's memory, only for an agent that asked for it (manifest `memory`), goes in the run request, never in the session's stored input.
     let memory = crate::memory::context_for_session(state, session, &agent.manifest).await;
+    let mut run = json!({"input": input, "memory": memory});
+    // The project's rules and approved notes, for every session admitted to one.
+    if let Some(project) = crate::project_context::context_for_session(state, session).await? {
+        run["project"] = project;
+    }
     with_timeout(
         HEALTH_CHECK_ATTEMPT_TIMEOUT,
         state.fluxvm.guest_request(
@@ -2061,7 +2095,7 @@ async fn provision_guest(
             agent.manifest.runtime_port,
             Method::POST,
             "run",
-            Some(&json!({"input": input, "memory": memory})),
+            Some(&run),
         ),
     )
     .await?;
@@ -2455,6 +2489,8 @@ fn fork_child_record(
         }),
         rerun_of: None,
         user_id: parent.user_id.clone(),
+        project_id: parent.project_id,
+        project_proposals: parent.project_proposals,
         tainted_by: parent.tainted_by.clone(),
         writes: parent.writes,
         tool_calls: parent.tool_calls,
@@ -2965,6 +3001,9 @@ async fn sync_session(state: &Arc<AppState>, session: SessionRecord) -> Result<(
             "suggestion.propose" => {
                 crate::suggestions::record_proposal(state, &session, &agent.manifest, &event.data)
                     .await;
+            }
+            "project.propose" => {
+                crate::project_context::record_proposal(state, session.id, &event.data).await;
             }
             "memory.propose" => {
                 crate::memory::record_proposal(state, &session, &agent.manifest, &event.data).await;
@@ -6567,6 +6606,8 @@ pub(crate) mod tests {
             forked_from: None,
             rerun_of: None,
             user_id: None,
+            project_id: None,
+            project_proposals: 0,
             tainted_by: vec![],
             writes: 0,
             tool_calls: 0,
@@ -6960,6 +7001,8 @@ pub(crate) mod tests {
             forked_from: None,
             rerun_of: None,
             user_id: Some("alice".into()),
+            project_id: None,
+            project_proposals: 0,
             tainted_by: vec!["evil.example".into()],
             writes: 3,
             tool_calls: 5,

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Project rules and memory in the agent runtime (#796, first part).** A project now has `members` (with an `approver` role), operator-set rules and a store of notes with revisions. Every session of a project's agents is given them at startup (`ctx.project`, and `PROMPT.md` for CLI harness agents), if the session has no user or its user belongs to the project. A session can propose a note (`ctx.project.propose`); it stays pending until the owner, an approver or the operator approves it, and access is rechecked at the proposal and at the approval. Approved notes are delivered as information, never as rules. New routes `/v1/projects/{id}/context`, `/notes`, `/proposals/{id}/approve|reject`, and `GET /v1/project/notes/{key}` on the broker for a session to read a note of its own project. Docs `docs/agents/developer/project-context.md`. Existing projects behave as before until rules or notes are added. No console page or CLI yet, CLI harness agents cannot propose, and it was tested against a stand-in FluxVM, not on a real cell.
+
 ### Changed
 
 - **The console is dark by default.** A first visit with no saved choice now opens in the dark theme (it used to follow the operating system). The top-bar switcher cycles **Dark, Light, System**; System follows `prefers-color-scheme`, and a saved choice always wins. Only an explicit choice is saved. `/theme-init.js` still sets the theme before first paint (no inline script, so the CSP is unchanged). Docs `docs/web-ui.md` and `docs/ux.md` updated; vitest covers the preference rules and runs the real init script against fake browser globals.

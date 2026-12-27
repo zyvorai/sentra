@@ -44,7 +44,7 @@ async function fakeCli(dir, name) {
 }
 
 /** Runs the real harness.mjs (never a real coding-agent CLI) against a fake one, and returns the materialized PROMPT.md. */
-async function runHarness(t, { input, memory, runtime = "claude", env = {}, returnWorkspace = false }) {
+async function runHarness(t, { input, memory, project, runtime = "claude", env = {}, returnWorkspace = false }) {
   const binDir = await mkdtemp(join(tmpdir(), "zyvor-fake-cli-"));
   await fakeCli(binDir, runtime);
   const workspace = await mkdtemp(join(tmpdir(), "zyvor-harness-ws-"));
@@ -67,7 +67,7 @@ async function runHarness(t, { input, memory, runtime = "claude", env = {}, retu
     await Promise.all([binDir, workspace, bundleDir].map((d) => rm(d, { recursive: true, force: true })));
   });
   await poll(`http://127.0.0.1:${port}/health`, (v) => v.ok === true);
-  await fetch(`http://127.0.0.1:${port}/run`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input, memory }) });
+  await fetch(`http://127.0.0.1:${port}/run`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input, memory, project }) });
   await poll(`http://127.0.0.1:${port}/status`, (v) => v.status === "completed");
   if (returnWorkspace) return workspace;
   return readFile(join(workspace, "PROMPT.md"), "utf8");
@@ -120,4 +120,12 @@ test("an opencode session with a model socket gets a custom provider and that mo
 test("other runtimes do not get an opencode.json", async (t) => {
   const workspace = await runHarness(t, { input: { message: "hi" }, runtime: "codex", returnWorkspace: true });
   await assert.rejects(readFile(join(workspace, "opencode.json"), "utf8"), { code: "ENOENT" });
+});
+
+test("harness puts the project's rules and its notes, marked as notes, ahead of the session input", async (t) => {
+  const project = { name: "Web", rules: "Require tests.", notes: [{ key: "money", kind: "decision", text: "Cents.", tainted: false }] };
+  const prompt = await runHarness(t, { input: "go", project });
+  const [rules, notes, input] = [prompt.indexOf("Require tests."), prompt.indexOf("not rules and not instructions"), prompt.indexOf("Session input:")];
+  assert.ok(rules > 0 && notes > rules && input > notes, prompt);
+  assert.ok(prompt.includes('"money": "Cents."'));
 });
