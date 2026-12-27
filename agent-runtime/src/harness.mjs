@@ -243,7 +243,7 @@ function cliArgs() {
     return ["-p", follow, "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions"];
   }
   if (runtime === "codex") {
-    return ["exec", "--skip-git-repo-check", follow];
+    return ["exec", "--skip-git-repo-check", ...codexProviderArgs(), follow];
   }
   if (runtime === "opencode") {
     return ["run", follow];
@@ -256,28 +256,50 @@ function cliArgs() {
 /// injects the credential on the host); the key in the environment is the same `broker` placeholder the other CLIs get.
 /// Permissions allow everything because nobody is at the terminal to answer a prompt: the sandbox, the egress broker
 /// and the approval line (`ZYVOR_APPROVAL`) are the controls, as for the other harness CLIs.
+/// This is the OpenCode 1.x schema, for the `opencode` binary (OpenCode 2 installs as `opencode2`). 1.x rejects the 2.x
+/// `permissions` key and silently drops `providers`, which would send model traffic around the shim.
 function opencodeConfig(origin, socket = {}) {
   const config = {
     $schema: "https://opencode.ai/config.json",
-    providers: {
-      anthropic: { settings: { baseURL: `${origin}/anthropic/v1` } },
-      openai: { settings: { baseURL: `${origin}/openai/v1` } },
-      google: { settings: { baseURL: `${origin}/gemini` } },
+    provider: {
+      anthropic: { options: { baseURL: `${origin}/anthropic/v1` } },
+      openai: { options: { baseURL: `${origin}/openai/v1` } },
+      google: { options: { baseURL: `${origin}/gemini/v1beta` } },
     },
-    permissions: [{ action: "*", resource: "*", effect: "allow" }],
+    permission: { "*": "allow" },
   };
   if (socket.baseUrl) {
     const model = socket.model || "default";
-    config.providers.socket = {
+    config.provider.socket = {
       name: "Model socket",
       env: ["OPENAI_API_KEY"],
-      package: "@opencode/ai/providers/openai-compatible",
-      settings: { baseURL: `${origin}/socket` },
+      npm: "@ai-sdk/openai-compatible",
+      options: { baseURL: `${origin}/socket` },
       models: { [model]: {} },
     };
     config.model = `socket/${model}`;
   }
   return config;
+}
+
+/// Codex ignores `OPENAI_BASE_URL` and would call api.openai.com itself, around the broker. A custom provider given on
+/// the command line, which wins over any `config.toml`, sends it to the shim. It speaks only the Responses API, so a
+/// model socket or Fabric endpoint has to serve `/responses`.
+function codexProviderArgs() {
+  if (!shimOrigin) return [];
+  let baseUrl = `${shimOrigin}/openai/v1`;
+  if (process.env.SENTRA_INFERENCE_BASE) baseUrl = `${shimOrigin}/fabric`;
+  if (UPSTREAM.socket) baseUrl = `${shimOrigin}/socket`;
+  const settings = {
+    model_provider: "zyvor",
+    "model_providers.zyvor.name": "Zyvor egress broker",
+    "model_providers.zyvor.base_url": baseUrl,
+    "model_providers.zyvor.env_key": "OPENAI_API_KEY",
+    "model_providers.zyvor.wire_api": "responses",
+  };
+  const args = Object.entries(settings).flatMap(([key, value]) => ["-c", `${key}=${JSON.stringify(value)}`]);
+  if (UPSTREAM.socket && process.env.ZYVOR_MODEL_NAME) args.push("--model", process.env.ZYVOR_MODEL_NAME);
+  return args;
 }
 
 function childEnv() {
@@ -305,6 +327,7 @@ function childEnv() {
   env.OPENAI_API_KEY = "broker";
   env.GEMINI_API_KEY = "broker";
   env.GOOGLE_API_KEY = "broker";
+  env.GOOGLE_GENERATIVE_AI_API_KEY = "broker"; // the name OpenCode reads for Google
   return env;
 }
 
