@@ -304,6 +304,7 @@ pub(crate) async fn save_as_eval(
         cases: vec![case],
         created_at: Utc::now(),
         nightly: false,
+        gate: None,
     };
     evals::validate(&set.name, &set.cases).map_err(ApiError::bad_request)?;
     state

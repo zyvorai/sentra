@@ -88,6 +88,7 @@ pub mod pycell;
 pub mod receipts;
 pub mod recording;
 pub mod redteam;
+pub mod release;
 pub mod reminders;
 pub mod retention;
 pub mod run_events;

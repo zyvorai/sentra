@@ -314,6 +314,10 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         )
         .route("/v1/agents/{name}/promote", post(promote_agent))
         .route(
+            "/v1/agents/{name}/release",
+            get(crate::release::get_release),
+        )
+        .route(
             "/v1/alert-rules",
             get(crate::alerts::get_rules).put(crate::alerts::put_rules),
         )
@@ -903,7 +907,14 @@ async fn deploy_agent(
         serde_json::from_slice(&body).map_err(ApiError::bad_request)?;
     validate_deploy(&state, &mut req).await?;
     let record = commit_deploy(&state, req).await?;
-    Ok((StatusCode::CREATED, Json(record)))
+    // 202: the version is stored, and a golden set decides whether it goes live.
+    let live = state.store.get_agent(&record.name).await;
+    let status = if live.is_some_and(|l| l.version == record.version) {
+        StatusCode::CREATED
+    } else {
+        StatusCode::ACCEPTED
+    };
+    Ok((status, Json(record)))
 }
 
 /// Every deploy-time check for one agent, and the skill pinning, without storing anything. A systems deploy runs this
@@ -1008,21 +1019,20 @@ pub(crate) async fn commit_deploy(
     state: &Arc<AppState>,
     req: DeployAgentRequest,
 ) -> ApiResult<crate::model::AgentRecord> {
-    let record = state
-        .store
-        .deploy_agent(req)
-        .await
-        .map_err(ApiError::bad_request)?;
+    crate::release::deploy(state, req).await
+}
+
+/// Fill the warm pool of a version that just went live.
+pub(crate) fn reconcile_pool_of(state: &Arc<AppState>, record: &crate::model::AgentRecord) {
     if record.manifest.warm_pool_size > 0 {
         let pool_state = state.clone();
         let agent_name = record.name.clone();
         tokio::spawn(async move {
             if let Err(error) = pool::reconcile_agent(&pool_state, &agent_name).await {
-                tracing::warn!(agent = %agent_name, %error, "initial warm-pool reconciliation failed");
+                tracing::warn!(agent = %agent_name, %error, "warm-pool reconciliation failed");
             }
         });
     }
-    Ok(record)
 }
 
 async fn list_agents(State(state): State<Arc<AppState>>) -> Json<Value> {
@@ -1103,6 +1113,9 @@ struct PromoteRequest {
     require_eval: bool,
     #[serde(default = "default_max_drop")]
     max_drop: f64,
+    /// Make live a version that a golden set held back, or has not finished scoring. Journaled.
+    #[serde(default)]
+    override_gate: bool,
 }
 
 fn default_max_drop() -> f64 {
@@ -1132,9 +1145,17 @@ async fn promote_agent(
         )
         .map_err(|why| ApiError::conflict(format!("eval gate: {why}")))?;
     }
+    if !req.override_gate {
+        crate::release::check_promotable(&state, &name, req.version.trim()).await?;
+    }
+    // A person is choosing what is live, so a version still being scored must not replace it.
+    let version = req.version.trim();
+    if state.store.get_agent_version(&name, version).await.is_ok() {
+        state.store.releases.choose(&name, version).await;
+    }
     let record = state
         .store
-        .promote_agent(&name, req.version.trim())
+        .promote_agent(&name, version)
         .await
         .map_err(ApiError::bad_request)?;
     if let Err(error) = state
@@ -1145,21 +1166,13 @@ async fn promote_agent(
             AuditPhase::Performed,
             "agent.promoted",
             None,
-            json!({"agent": name, "from": before.version, "to": record.version}),
+            json!({"agent": name, "from": before.version, "to": record.version, "override_gate": req.override_gate}),
         )
         .await
     {
         tracing::error!(%error, "failed to write audit entry");
     }
-    if record.manifest.warm_pool_size > 0 {
-        let pool_state = state.clone();
-        let agent_name = record.name.clone();
-        tokio::spawn(async move {
-            if let Err(error) = pool::reconcile_agent(&pool_state, &agent_name).await {
-                tracing::warn!(agent = %agent_name, %error, "warm-pool reconciliation after promote failed");
-            }
-        });
-    }
+    reconcile_pool_of(&state, &record);
     Ok(Json(record))
 }
 

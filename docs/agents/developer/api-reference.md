@@ -14,7 +14,7 @@ python3 scripts/docs/agent_routes.py          # write this page
 python3 scripts/docs/agent_routes.py --check  # exit 1 if this page is out of date
 ```
 
-240 routes in all: 236 on the runtime API, 4 on the broker port, and 106 in the console gateway table. Not yet described: 180 of 240 runtime and broker routes.
+241 routes in all: 237 on the runtime API, 4 on the broker port, and 112 in the console gateway table. Not yet described: 180 of 241 runtime and broker routes.
 
 ## How callers are told apart
 
@@ -63,9 +63,10 @@ Served on `ZYVOR_AGENT_LISTEN` (default `127.0.0.1:9096`).
 | GET | `/v1/agents/{name}/policy` | `get_agent_policy` | operator only |  |
 | PUT | `/v1/agents/{name}/policy` | `put_agent_policy` | operator only |  |
 | GET | `/v1/agents/{name}/policy-suggestions` | `get_policy_suggestions` | operator only |  |
-| POST | `/v1/agents/{name}/promote` | `promote_agent` | operator only | Makes an existing version the live one; rolling back is promoting an older version. Sessions already running keep their version. |
+| POST | `/v1/agents/{name}/promote` | `promote_agent` | operator only | Makes an existing version the live one; rolling back is promoting an older version. Sessions already running keep their version. A version a golden set did not release needs `override_gate`. |
 | POST | `/v1/agents/{name}/redteam` | `redteam::start_redteam` | operator only |  |
 | PUT | `/v1/agents/{name}/redteam-schedule` | `redteam::set_schedule` | operator only |  |
+| GET | `/v1/agents/{name}/release` | `release::get_release` | operator only | Returns the latest gated release of the agent: its state and its scores against the golden sets, or 404. |
 | POST | `/v1/agents/{name}/shadow` | `shadow::start_shadow` | operator only |  |
 | GET | `/v1/agents/{name}/versions` | `list_agent_versions` | operator only | Lists every deployed version of the agent, newest first, and which one is live. |
 | GET | `/v1/agents/{name}/versions/{version}/bom` | `bom::get_bom` | operator only |  |
@@ -632,6 +633,12 @@ The console daemon (`sentrad`) forwards a fixed set of runtime routes at `/api/a
 | GET | `/api/agent/projects/{id}` | `/v1/projects/{id}` | Read |  |
 | PUT | `/api/agent/projects/{id}` | `/v1/projects/{id}` | Admin |  |
 | DELETE | `/api/agent/projects/{id}` | `/v1/projects/{id}` | Admin |  |
+| GET | `/api/agent/projects/{id}/context` | `/v1/projects/{id}/context` | Admin |  |
+| PUT | `/api/agent/projects/{id}/context` | `/v1/projects/{id}/context` | Admin |  |
+| POST | `/api/agent/projects/{id}/notes` | `/v1/projects/{id}/notes` | Admin |  |
+| DELETE | `/api/agent/projects/{id}/notes/{note}` | `/v1/projects/{id}/notes/{note}` | Admin |  |
+| POST | `/api/agent/projects/{id}/proposals/{proposal}/approve` | `/v1/projects/{id}/proposals/{proposal}/approve` | Admin |  |
+| POST | `/api/agent/projects/{id}/proposals/{proposal}/reject` | `/v1/projects/{id}/proposals/{proposal}/reject` | Admin |  |
 | GET | `/api/agent/redteam-runs` | `/v1/redteam-runs` | Admin |  |
 | GET | `/api/agent/redteam-runs/{id}` | `/v1/redteam-runs/{id}` | Admin |  |
 | GET | `/api/agent/redteam-schedule` | `/v1/redteam-schedule` | Admin |  |
