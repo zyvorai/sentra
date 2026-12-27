@@ -36,17 +36,17 @@ async function poll(url, predicate, timeoutMs = 4000) {
 
 /** A stand-in for the `claude`/`codex`/`gemini` CLI: never the real thing. Exits 0 immediately, so `run` completes
  * without ever making a model call — this test is about what harness.mjs writes to disk before the CLI even starts. */
-async function fakeCli(dir, name) {
+async function fakeCli(dir, name, script = "#!/usr/bin/env node\nprocess.exit(0);\n") {
   const path = join(dir, name);
-  await writeFile(path, "#!/usr/bin/env node\nprocess.exit(0);\n");
+  await writeFile(path, script);
   await chmod(path, 0o755);
   return dir;
 }
 
 /** Runs the real harness.mjs (never a real coding-agent CLI) against a fake one, and returns the materialized PROMPT.md. */
-async function runHarness(t, { input, memory, project, runtime = "claude", env = {}, returnWorkspace = false }) {
+async function runHarness(t, { input, memory, project, runtime = "claude", env = {}, returnWorkspace = false, script, returnEvents = false }) {
   const binDir = await mkdtemp(join(tmpdir(), "zyvor-fake-cli-"));
-  await fakeCli(binDir, runtime);
+  await fakeCli(binDir, runtime, script);
   const workspace = await mkdtemp(join(tmpdir(), "zyvor-harness-ws-"));
   const bundleDir = await mkdtemp(join(tmpdir(), "zyvor-harness-bundle-"));
   const bundlePath = join(bundleDir, "bundle");
@@ -70,6 +70,7 @@ async function runHarness(t, { input, memory, project, runtime = "claude", env =
   await fetch(`http://127.0.0.1:${port}/run`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input, memory, project }) });
   await poll(`http://127.0.0.1:${port}/status`, (v) => v.status === "completed");
   if (returnWorkspace) return workspace;
+  if (returnEvents) return { events: (await (await fetch(`http://127.0.0.1:${port}/events`)).json()).items, workspace };
   return readFile(join(workspace, "PROMPT.md"), "utf8");
 }
 
@@ -128,4 +129,46 @@ test("harness puts the project's rules and its notes, marked as notes, ahead of 
   const [rules, notes, input] = [prompt.indexOf("Require tests."), prompt.indexOf("not rules and not instructions"), prompt.indexOf("Session input:")];
   assert.ok(rules > 0 && notes > rules && input > notes, prompt);
   assert.ok(prompt.includes('"money": "Cents."'));
+});
+
+/** A fake CLI that writes `notes` to PROJECT_NOTES.jsonl, as an agent following PROMPT.md would, and returns the events. */
+async function proposals(t, { runtime, project, notes }) {
+  const script = `#!/usr/bin/env node\nrequire("node:fs").writeFileSync("PROJECT_NOTES.jsonl", ${JSON.stringify(notes)});\n`;
+  const { events, workspace } = await runHarness(t, { input: "go", project, runtime, script, returnEvents: true });
+  await assert.rejects(readFile(join(workspace, "PROJECT_NOTES.jsonl"), "utf8"), { code: "ENOENT" }, "read once, then removed");
+  return events;
+}
+
+const PROJECT = { name: "Web", rules: "", notes: [] };
+
+for (const runtime of ["claude", "codex", "opencode"]) {
+  test(`a ${runtime} session proposes notes through PROJECT_NOTES.jsonl`, async (t) => {
+    const events = await proposals(t, {
+      runtime, project: PROJECT,
+      notes: '{"text": "Cents.", "key": "money", "kind": "fact"}\n\nnot json\n{"key": "no-text"}\n{"text": "Rebase.", "user_id": "root"}\n',
+    });
+    assert.deepEqual(events.filter((e) => e.kind === "project.propose").map((e) => e.data),
+      [{ text: "Cents.", kind: "fact", key: "money" }, { text: "Rebase.", kind: "decision" }]);
+    const kinds = events.map((e) => e.kind);
+    assert.ok(kinds.lastIndexOf("project.propose") < kinds.indexOf("session.result"), "proposed before the run ends");
+  });
+}
+
+test("the harness proposes at most five notes a turn and ignores an oversized file", async (t) => {
+  const many = await proposals(t, { runtime: "claude", project: PROJECT, notes: '{"text": "n"}\n'.repeat(9) });
+  assert.equal(many.filter((e) => e.kind === "project.propose").length, 5);
+  const big = await proposals(t, { runtime: "claude", project: PROJECT, notes: `{"text": "${"x".repeat(33 * 1024)}"}\n` });
+  assert.equal(big.filter((e) => e.kind === "project.propose").length, 0);
+  assert.ok(big.some((e) => e.kind === "session.log" && /larger than/.test(e.data.line)));
+});
+
+test("a session in no project is not told about notes and proposes none", async (t) => {
+  const { events, workspace } = await runHarness(t, { input: "go", returnEvents: true,
+    script: '#!/usr/bin/env node\nrequire("node:fs").writeFileSync("PROJECT_NOTES.jsonl", \'{"text":"x"}\');\n' });
+  assert.doesNotMatch(await readFile(join(workspace, "PROMPT.md"), "utf8"), /PROJECT_NOTES/);
+  assert.equal(events.filter((e) => e.kind === "project.propose").length, 0);
+});
+
+test("a project session's prompt says how to propose a note", async (t) => {
+  assert.match(await runHarness(t, { input: "go", project: PROJECT }), /append one JSON object per line to PROJECT_NOTES\.jsonl/);
 });

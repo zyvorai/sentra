@@ -14,6 +14,7 @@ sentra-agent github prepare <config.json> <new-directory>
 sentra-agent github resume|review <directory>
 sentra-agent github publish <directory> --approve <digest>
 sentra-agent eval run <eval id|name> [--min-pass-rate 0.9] [--max-cost usd] [--baseline latest]   gate a release on a saved evaluation
+sentra-agent project list|context|rules|note|approve|reject ...   project rules and memory (sentra-agent project for help)
 sentra-agent route explain <policy.json> <request.json>
 sentra-agent route simulate <policy.json> <trace.json>
 sentra-agent workflow validate <plan.json>
@@ -90,6 +91,7 @@ const commands = {
   workflow: async () => (await import("./workflow-cli.js")).workflowCommand,
   github: async () => (await import("./github-cli.js")).githubCommand,
   eval: async () => (await import("./eval-cli.js")).evalCommand,
+  project: async () => (await import("./project-cli.js")).projectCommand,
 };
 if (Object.hasOwn(commands, command)) {
   const run = await commands[command]();

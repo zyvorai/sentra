@@ -239,6 +239,27 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         (["projects", id], "PUT" | "DELETE") if is_uuid(id) => {
             Some(rule(format!("/v1/projects/{id}"), Access::Admin))
         }
+        // A project's rules and memory. sentrad calls the runtime as the operator, which skips the runtime's own member
+        // checks, so every route here is admin only, reads included. A member or approver who is not an admin uses the
+        // runtime with their own token.
+        (["projects", id, "context"], "GET" | "PUT") if is_uuid(id) => {
+            Some(rule(format!("/v1/projects/{id}/context"), Access::Admin))
+        }
+        (["projects", id, "notes"], "POST") if is_uuid(id) => {
+            Some(rule(format!("/v1/projects/{id}/notes"), Access::Admin))
+        }
+        (["projects", id, "notes", note], "DELETE") if is_uuid(id) && is_uuid(note) => Some(rule(
+            format!("/v1/projects/{id}/notes/{note}"),
+            Access::Admin,
+        )),
+        (["projects", id, "proposals", proposal, verb @ ("approve" | "reject")], "POST")
+            if is_uuid(id) && is_uuid(proposal) =>
+        {
+            Some(rule(
+                format!("/v1/projects/{id}/proposals/{proposal}/{verb}"),
+                Access::Admin,
+            ))
+        }
         (["schedules", id], "DELETE") if is_uuid(id) => {
             Some(rule(format!("/v1/schedules/{id}"), Access::Admin))
         }
@@ -946,6 +967,34 @@ mod tests {
         assert!(classify(&Method::DELETE, "webhooks").is_none());
         assert!(classify(&Method::DELETE, "webhooks/not-a-uuid").is_none());
         assert!(classify(&Method::POST, &format!("webhooks/{ID}")).is_none());
+    }
+
+    #[test]
+    fn project_rules_and_memory_are_admin_only_and_map_to_the_runtime() {
+        let project = format!("projects/{ID}");
+        for (method, path) in [
+            (Method::GET, format!("{project}/context")),
+            (Method::PUT, format!("{project}/context")),
+            (Method::POST, format!("{project}/notes")),
+            (Method::DELETE, format!("{project}/notes/{ID}")),
+            (Method::POST, format!("{project}/proposals/{ID}/approve")),
+            (Method::POST, format!("{project}/proposals/{ID}/reject")),
+        ] {
+            let r = classify(&method, &path).unwrap_or_else(|| panic!("{method} {path}"));
+            assert_eq!(r.access, Access::Admin, "{method} {path}");
+            assert_eq!(r.upstream, format!("/v1/{path}"));
+        }
+        for (method, path) in [
+            (Method::POST, format!("{project}/context")),
+            (Method::GET, format!("{project}/notes")),
+            (Method::DELETE, format!("{project}/notes/money")),
+            (Method::DELETE, format!("{project}/notes/..")),
+            (Method::GET, "projects/not-a-uuid/context".to_string()),
+            (Method::POST, format!("{project}/proposals/x/approve")),
+            (Method::POST, format!("{project}/proposals/{ID}/delete")),
+        ] {
+            assert!(classify(&method, &path).is_none(), "{method} {path}");
+        }
     }
 
     #[test]

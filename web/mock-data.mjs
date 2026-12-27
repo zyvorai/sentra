@@ -606,6 +606,15 @@ const CLOUD_HOSTS = {
 }
 
 /** The JSON body for an `/api/...` path (without the `/api` prefix and query), or undefined for the default. */
+/** The Support project's rules and memory: one approved note, and a proposal that would replace it. */
+const PROJECT_NOTE = { id: 'c0000000-0000-4000-8000-000000000001', key: 'refunds', kind: 'decision', text: 'Refunds above 50 EUR need a person.', agent: null, user_id: null, tainted: false, created_at: new Date(Date.now() - 86400000).toISOString() }
+export const PROJECT_CONTEXT = {
+  revision: 3,
+  rules: 'Answer in the language of the request.\nNever promise a delivery date.',
+  notes: [PROJECT_NOTE],
+  proposals: [{ id: 'c0000000-0000-4000-8000-000000000002', key: 'refunds', kind: 'decision', text: 'Refunds above 500 EUR need a person.', agent: 'triage', user_id: 'ana', tainted: true, created_at: new Date(Date.now() - 3600000).toISOString(), replaces: PROJECT_NOTE }],
+}
+
 export function mockBody(path) {
   const p = path.replace(/\/+$/, '')
   if (p === '/auth/me') return MOCK_USER
@@ -729,6 +738,7 @@ export function mockBody(path) {
   if (p === '/site-recovery/executions') return SR_EXECUTIONS
   if (p === '/site-recovery/dashboard') return SR_DASHBOARD
   if (p === '/artifacts') return { items: ARTIFACTS }
+  if (p === '/agent/projects/b0000000-0000-4000-8000-000000000001/context') return PROJECT_CONTEXT
   if (p === '/agent/projects') return { items: [
     { id: 'b0000000-0000-4000-8000-000000000001', name: 'Support', description: 'Triage and replies for the support inbox', owner: 'sus', agents: [AGENTS[0].name], steward: AGENTS[0].name,
       budget: { max_tool_calls: 500, resets: 'daily' }, used_tool_calls: 420, remaining_tool_calls: 80, window_start: ago(40000), created_at: ago(900000), updated_at: ago(40000) },

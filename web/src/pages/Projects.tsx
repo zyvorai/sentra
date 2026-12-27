@@ -7,6 +7,7 @@ import { RefreshCw } from 'lucide-react'
 import { createProject, deleteProject, listProjects, replaceProject, type Project } from '../api/agentGateway'
 import { listAgents } from '../api/agents'
 import { useAuth } from '../contexts/AuthContext'
+import ProjectMemory from '../components/ProjectMemory'
 import { budgetView, emptyForm, formOf, specOf, takenAgents, type ProjectForm } from '../lib/projects'
 import { formatUserError } from '../utils/apiError'
 import { Notice, Pill, type PillTone } from '../components/ui'
@@ -14,8 +15,8 @@ import '../styles/projects.css'
 
 const TONE: Record<string, PillTone> = { ok: 'ok', warn: 'live', bad: 'bad', none: 'idle' }
 
-export function ProjectCard({ project, admin, onEdit, onDelete }: {
-  project: Project; admin: boolean; onEdit: () => void; onDelete: () => void
+export function ProjectCard({ project, admin, onEdit, onDelete, onMemory }: {
+  project: Project; admin: boolean; onEdit: () => void; onDelete: () => void; onMemory?: () => void
 }) {
   const budget = budgetView(project)
   return <li className="glass-panel prj-card">
@@ -34,6 +35,7 @@ export function ProjectCard({ project, admin, onEdit, onDelete }: {
       <Link className="auth-link" to="/app/agents">{a}</Link>{a === project.steward && ' (steward)'}
     </li>)}</ul> : <p>No agents yet.</p>}
     {admin && <div className="prj-actions">
+      {onMemory && <button className="zf-btn zf-btn-sm" onClick={onMemory}>Rules and memory of {project.name}</button>}
       <button className="zf-btn zf-btn-sm" onClick={onEdit}>Edit {project.name}</button>
       <button className="zf-btn zf-btn-sm zf-btn-ghost" onClick={onDelete}>Delete {project.name}</button>
     </div>}
@@ -115,6 +117,7 @@ export default function Projects() {
   const [editor, setEditor] = useState<{ initial: ProjectForm; editing?: string } | null>(null)
   const [confirm, setConfirm] = useState<Project | null>(null)
   const [busy, setBusy] = useState(false)
+  const [memory, setMemory] = useState<Project | null>(null)
   const load = useCallback(async () => {
     const [p, a] = await Promise.allSettled([listProjects(), listAgents()])
     if (p.status === 'fulfilled') { setProjects(p.value.items ?? []); setError('') }
@@ -125,7 +128,7 @@ export default function Projects() {
 
   async function remove(p: Project) {
     setBusy(true)
-    try { await deleteProject(p.id); setConfirm(null); await load() }
+    try { await deleteProject(p.id); setConfirm(null); setMemory(m => (m?.id === p.id ? null : m)); await load() }
     catch (err) { setError(formatUserError(err)) }
     finally { setBusy(false) }
   }
@@ -149,9 +152,10 @@ export default function Projects() {
         <button className="zf-btn zf-btn-ghost" onClick={() => setConfirm(null)}>Keep it</button>
       </div>
     </div>}
+    {admin && memory && <ProjectMemory key={memory.id} project={memory} onClose={() => setMemory(null)} />}
     {!projects ? (error ? null : <p role="status">Loading projects…</p>) : projects.length === 0 ?
       <p className="sn-empty">No projects yet.{admin ? ' Create one to give a group of agents a shared budget.' : ''}</p> :
       <ul className="prj-list">{projects.map(p => <ProjectCard key={p.id} project={p} admin={admin}
-        onEdit={() => setEditor({ initial: formOf(p), editing: p.id })} onDelete={() => setConfirm(p)} />)}</ul>}
+        onEdit={() => setEditor({ initial: formOf(p), editing: p.id })} onDelete={() => setConfirm(p)} onMemory={() => setMemory(p)} />)}</ul>}
   </div>
 }

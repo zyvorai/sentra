@@ -44,6 +44,27 @@ admitted and checked again when the context is sent, and on every proposal and l
 
 A user token needs the `read` scope to read and `approve` to change anything.
 
+## In the console
+
+**Projects** → **Rules and memory** on a project's card: the waiting proposals (with the note each would replace, and a mark on
+those from a session that had read untrusted content), the rules, the approved notes and a form to add one. **Admins only.** The
+console reaches the runtime with the operator token, so a decision made there is recorded as `operator`, not as the person, and
+an owner or approver who is not an admin uses the command line with their own token.
+
+## On the command line
+
+```sh
+export SENTRA_AGENT_URL=https://runtime.example.com SENTRA_AGENT_TOKEN=...   # operator or user token
+sentra-agent project list                                 # operator
+sentra-agent project context "Web"                        # by name (operator) or by id; shows note and proposal ids
+sentra-agent project rules "Web" rules.md --revision 4    # operator; without --revision, replaces whatever is there
+sentra-agent project note add <project> "Store money as integer cents." --key money
+sentra-agent project approve <project> <proposal id>      # or reject
+sentra-agent project note delete <project> <note id>
+```
+
+The same calls are `client.projects` in the JavaScript SDK.
+
 ## In the agent
 
 ```js
@@ -61,7 +82,19 @@ anyone until approved. Approving a proposal whose key a note already has **repla
 user that proposed it has since lost access; reject it instead.
 
 For `ctx.model.chat`, the rules are sent as a system message and the notes as a separate message that says they are information and not
-instructions. CLI harness agents (Claude Code, Codex, OpenCode) get the same two blocks in `PROMPT.md`.
+instructions. CLI harness agents (Claude Code, Codex, OpenCode, Gemini) get the same two blocks in `PROMPT.md`.
+
+### Proposing from a CLI harness agent
+
+A CLI has no `ctx`, so `PROMPT.md` tells it to append one JSON object per line to `PROJECT_NOTES.jsonl` in its working directory:
+
+```json
+{"text": "Store money as integer cents.", "key": "money", "kind": "decision"}
+```
+
+After each turn the harness reads the file, turns up to five lines into proposals and removes it. A file larger than 32 KiB is
+ignored. From there it is the same as `ctx.project.propose`: the same limits, checks and approval. The CLI is not told whether a
+proposal was accepted; the journal and the session's events say. A run that is cancelled mid-turn proposes nothing from that turn.
 
 ## Limits
 
@@ -88,4 +121,4 @@ has for the broker, which names no project. The journal records `project.rules.u
   mind, and read the `tainted` flag (the proposing session had read untrusted content).
 - **Stop an agent repeating it.** An agent can put what it was given into its output or send it wherever its egress policy allows.
 - **Encrypt at rest.** The files are readable by the operator of the host, like personal memory.
-- CLI harness agents receive the context but cannot propose yet. There is no console page, CLI command or gateway route for the context yet.
+- **Give a project's members their own console view.** The console page is for admins.

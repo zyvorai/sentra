@@ -292,6 +292,34 @@ export declare function evaluateRun(run: EvalRun, options?: {
   maxRegressions?: number;
 }): EvalReview;
 
+export interface ProjectRecord {
+  id: string;
+  name: string;
+  description: string;
+  owner: string;
+  agents: string[];
+  members: { user_id: string; role: "member" | "approver" }[];
+}
+
+export interface ProjectNoteRecord extends AgentProjectNote {
+  id: string;
+  session_id: string | null;
+  agent: string | null;
+  user_id: string | null;
+  created_at: string;
+  approved_at: string | null;
+  approved_by: string | null;
+}
+
+export interface ProjectContextRecord {
+  project_id: string;
+  revision: number;
+  rules: string;
+  notes: ProjectNoteRecord[];
+  proposals: (ProjectNoteRecord & { replaces: ProjectNoteRecord | null })[];
+  history: { revision: number; at: string; by: string; action: string; note_id: string | null; digest_sha256: string; rules?: string }[];
+}
+
 export declare class Sentra {
   constructor(options?: SentraOptions);
   agent(name: string): { run(input?: unknown, options?: { ttl_seconds?: number; request_id?: string; user_id?: string; start_policy?: "prefer-warm" | "require-warm" | "cold-only" }): Promise<Session> };
@@ -322,6 +350,17 @@ export declare class Sentra {
       repaired: number;
       ready: number;
     }>;
+  };
+  /** A project's rules and memory. Rules and `list` need the operator token; notes need the owner, an approver or the operator. */
+  projects: {
+    list(): Promise<ProjectRecord[]>;
+    context(id: string): Promise<ProjectContextRecord>;
+    /** `revision` must be the current one. */
+    setRules(id: string, rules: { revision: number; rules: string }): Promise<{ revision: number }>;
+    addNote(id: string, note: { text: string; key?: string; kind?: AgentProjectNote["kind"] }): Promise<ProjectNoteRecord>;
+    deleteNote(id: string, noteId: string): Promise<void>;
+    approve(id: string, proposalId: string): Promise<ProjectNoteRecord>;
+    reject(id: string, proposalId: string): Promise<ProjectNoteRecord>;
   };
   goals: GoalClient;
   feedback: FeedbackClient;
