@@ -72,6 +72,8 @@ pub struct Store {
     /// Projects: named groups of agents with an owner and a shared budget.
     pub projects: crate::projects::ProjectStore,
     pub canaries: crate::canary::CanaryStore,
+    /// Versions held, being scored or released by a golden set.
+    pub releases: crate::release::ReleaseStore,
     /// Latency and spend alert rules and the alerts fired.
     pub alerts: crate::alerts::AlertStore,
     /// Personal notes that link to each other.
@@ -102,6 +104,7 @@ impl Store {
         let memory = crate::memory::MemoryStore::open(root.join("memory")).await?;
         let projects = crate::projects::ProjectStore::open(root.join("projects")).await?;
         let canaries = crate::canary::CanaryStore::open(root.join("canary")).await?;
+        let releases = crate::release::ReleaseStore::open(root.join("release")).await?;
         let alerts = crate::alerts::AlertStore::open(root.join("alerts")).await?;
         let knowledge = crate::knowledge::KnowledgeStore::open(root.join("knowledge")).await?;
         let suggestions =
@@ -125,6 +128,7 @@ impl Store {
             memory,
             projects,
             canaries,
+            releases,
             alerts,
             knowledge,
             suggestions,
@@ -288,7 +292,33 @@ impl Store {
         Ok(())
     }
 
+    /// Store a version and make it the live one.
     pub async fn deploy_agent(&self, req: DeployAgentRequest) -> Result<AgentRecord> {
+        let record = self.stage_agent(req).await?;
+        self.activate(&record).await?;
+        Ok(record)
+    }
+
+    async fn activate(&self, record: &AgentRecord) -> Result<()> {
+        validate_name(&record.name)?;
+        if record.name.contains("..") {
+            bail!("path traversal");
+        }
+        let current = self
+            .root
+            .join("agents")
+            .join(&record.name)
+            .join("current.json");
+        atomic_write(&current, &serde_json::to_vec_pretty(record)?).await?;
+        self.agents
+            .write()
+            .await
+            .insert(record.name.clone(), record.clone());
+        Ok(())
+    }
+
+    /// Store a version without making it live; [`Store::promote_agent`] does that later.
+    pub async fn stage_agent(&self, req: DeployAgentRequest) -> Result<AgentRecord> {
         validate_name(&req.name)?;
         if req.name.contains("..") {
             bail!("path traversal");
@@ -330,17 +360,8 @@ impl Store {
             .join(&version)
             .to_string_lossy()
             .into_owned();
-        let current = self
-            .root
-            .join("agents")
-            .join(&req.name)
-            .join("current.json")
-            .to_string_lossy()
-            .into_owned();
         if dir.contains("..") {
             bail!("path traversal in agent directory");
-        } else if current.contains("..") {
-            bail!("path traversal in current pointer");
         } else {
             fs::create_dir_all(&dir).await?;
             atomic_write(Path::new(&dir).join("bundle.mjs"), &bundle).await?;
@@ -349,13 +370,7 @@ impl Store {
                 &serde_json::to_vec_pretty(&record)?,
             )
             .await?;
-            atomic_write(&current, &serde_json::to_vec_pretty(&record)?).await?;
         }
-
-        self.agents
-            .write()
-            .await
-            .insert(record.name.clone(), record.clone());
         Ok(record)
     }
 

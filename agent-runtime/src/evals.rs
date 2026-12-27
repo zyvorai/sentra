@@ -11,7 +11,8 @@
 
 use crate::{
     app::{self, ApiError},
-    model::{CreateSessionRequest, SessionEvent, SessionStatus},
+    audit::AuditPhase,
+    model::{AgentRecord, CreateSessionRequest, SessionEvent, SessionStatus},
     AppState,
 };
 use axum::{
@@ -77,6 +78,40 @@ pub struct EvalSet {
     /// Run again about every 24 hours against the live version (see [`nightly_loop`]).
     #[serde(default)]
     pub nightly: bool,
+    /// Makes this a golden set: a new version of the agent goes live only if it does no worse on it (see `release`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate: Option<EvalGate>,
+}
+
+/// How much worse than the live version a new one may score on a golden set and still go live.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct EvalGate {
+    /// Quality: percentage points the pass rate may drop.
+    #[serde(default = "default_gate_drop")]
+    pub max_drop: f64,
+    /// Cost: percent the mean cost of a case may rise. Unset: cost is reported but does not hold a version back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_cost_increase: Option<f64>,
+}
+
+fn default_gate_drop() -> f64 {
+    10.0
+}
+
+impl EvalGate {
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.max_drop.is_finite() || !(0.0..=100.0).contains(&self.max_drop) {
+            return Err("gate max_drop must be between 0 and 100".into());
+        }
+        if self
+            .max_cost_increase
+            .is_some_and(|c| !c.is_finite() || c < 0.0)
+        {
+            return Err("gate max_cost_increase must be zero or more".into());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -413,6 +448,7 @@ async fn run_case(
     set: &EvalSet,
     case: &EvalCase,
     run_id: Uuid,
+    version: &AgentRecord,
     judge_calls: &mut usize,
 ) -> CaseResult {
     let base = format!("eval-{run_id}-{}", case.name);
@@ -428,7 +464,9 @@ async fn run_case(
             rerun_of: None,
             user_id: None,
         };
-        let id = match app::create_session(State(state.clone()), Json(req)).await {
+        // Pinned, so the run scores the version it is recorded against, never a canary's.
+        let pinned = Some(version.clone());
+        let id = match app::create_session_for(state.clone(), req, pinned, false).await {
             Ok((_, Json(view))) => view.id,
             Err(e) => return failed_case(&case.name, None, e.message().to_string()),
         };
@@ -470,16 +508,47 @@ async fn run_case(
     }
 }
 
-async fn run_eval(state: Arc<AppState>, set: EvalSet, mut run: EvalRun) {
+async fn run_eval(
+    state: Arc<AppState>,
+    set: EvalSet,
+    mut run: EvalRun,
+    version: AgentRecord,
+) -> EvalRun {
     let mut judge_calls = 0;
     for case in &set.cases {
-        let result = run_case(&state, &set, case, run.id, &mut judge_calls).await;
+        let result = run_case(&state, &set, case, run.id, &version, &mut judge_calls).await;
         run.results.push(result);
         let _ = state.store.save_eval_run(run.clone()).await;
     }
     run.status = RunStatus::Done;
     run.finished_at = Some(Utc::now());
-    let _ = state.store.save_eval_run(run).await;
+    let _ = state.store.save_eval_run(run.clone()).await;
+    run
+}
+
+fn new_run(set: &EvalSet, version: &str) -> EvalRun {
+    EvalRun {
+        id: Uuid::new_v4(),
+        eval_id: set.id,
+        agent: set.agent.clone(),
+        agent_version: version.to_string(),
+        status: RunStatus::Running,
+        started_at: Utc::now(),
+        finished_at: None,
+        total: set.cases.len(),
+        results: vec![],
+    }
+}
+
+/// Runs the set against one stored version, live or not, and returns when every case has finished.
+pub(crate) async fn run_version(
+    state: &Arc<AppState>,
+    set: &EvalSet,
+    version: &AgentRecord,
+) -> anyhow::Result<EvalRun> {
+    let run = new_run(set, &version.version);
+    state.store.save_eval_run(run.clone()).await?;
+    Ok(run_eval(state.clone(), set.clone(), run, version.clone()).await)
 }
 
 /// Runs left `running` by a restart can never finish: close them as interrupted.
@@ -505,6 +574,8 @@ pub(crate) struct CreateEvalRequest {
     name: String,
     agent: String,
     cases: Vec<EvalCase>,
+    #[serde(default)]
+    gate: Option<EvalGate>,
 }
 
 pub(crate) async fn list_evals(State(state): State<Arc<AppState>>) -> Json<Value> {
@@ -519,6 +590,9 @@ pub(crate) async fn create_eval(
         return Err(ApiError::not_found("agent not found"));
     }
     validate(&req.name, &req.cases).map_err(ApiError::bad_request)?;
+    if let Some(gate) = &req.gate {
+        gate.validate().map_err(ApiError::bad_request)?;
+    }
     let set = EvalSet {
         id: Uuid::new_v4(),
         name: req.name.trim().to_string(),
@@ -526,6 +600,7 @@ pub(crate) async fn create_eval(
         cases: req.cases,
         created_at: Utc::now(),
         nightly: false,
+        gate: req.gate,
     };
     state
         .store
@@ -578,23 +653,13 @@ async fn begin_run(state: &Arc<AppState>, id: Uuid) -> Result<EvalRun, ApiError>
     {
         return Err(ApiError::too_many("this eval is already running"));
     }
-    let run = EvalRun {
-        id: Uuid::new_v4(),
-        eval_id: id,
-        agent: set.agent.clone(),
-        agent_version: agent.version.clone(),
-        status: RunStatus::Running,
-        started_at: Utc::now(),
-        finished_at: None,
-        total: set.cases.len(),
-        results: vec![],
-    };
+    let run = new_run(&set, &agent.version);
     state
         .store
         .save_eval_run(run.clone())
         .await
         .map_err(ApiError::internal)?;
-    tokio::spawn(run_eval(state.clone(), set, run.clone()));
+    tokio::spawn(run_eval(state.clone(), set, run.clone(), agent));
     Ok(run)
 }
 
@@ -638,7 +703,15 @@ pub async fn nightly_loop(state: Arc<AppState>) {
 
 #[derive(Deserialize)]
 pub(crate) struct PatchEvalRequest {
-    nightly: bool,
+    #[serde(default)]
+    nightly: Option<bool>,
+    /// Absent leaves the gate as it is; `null` removes it.
+    #[serde(default, deserialize_with = "present")]
+    gate: Option<Option<EvalGate>>,
+}
+
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<EvalGate>>, D::Error> {
+    Option::<EvalGate>::deserialize(d).map(Some)
 }
 
 pub(crate) async fn patch_eval(
@@ -649,7 +722,27 @@ pub(crate) async fn patch_eval(
     let Some(mut set) = state.store.get_eval(id).await else {
         return Err(ApiError::not_found("eval not found"));
     };
-    set.nightly = req.nightly;
+    if let Some(nightly) = req.nightly {
+        set.nightly = nightly;
+    }
+    if let Some(gate) = req.gate {
+        if let Some(gate) = &gate {
+            gate.validate().map_err(ApiError::bad_request)?;
+        }
+        set.gate = gate;
+        // Who may go live changed, so it is on the record.
+        let _ = state
+            .store
+            .audit
+            .append(
+                None,
+                AuditPhase::Performed,
+                "eval.gate_changed",
+                Some(set.agent.clone()),
+                json!({"eval_id": set.id, "agent": set.agent, "gate": set.gate}),
+            )
+            .await;
+    }
     state
         .store
         .save_eval(set.clone())
@@ -703,6 +796,7 @@ mod tests {
             cases: vec![],
             created_at: Utc::now(),
             nightly,
+            gate: None,
         }
     }
 

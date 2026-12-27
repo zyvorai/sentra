@@ -312,6 +312,7 @@ pub(crate) async fn start_canary(
         .await
         .map_err(|_| ApiError::bad_request("that version is not deployed"))?;
     if !req.skip_eval_gate {
+        crate::release::check_promotable(&state, &name, &version).await?;
         let runs = state.store.list_eval_runs(None).await;
         crate::evals::promote_gate(&runs, &name, &live.version, &version, 10.0)
             .map_err(|why| ApiError::conflict(format!("eval gate: {why}")))?;
