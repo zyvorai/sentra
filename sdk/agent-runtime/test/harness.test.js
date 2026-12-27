@@ -3,7 +3,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, writeFile, readFile, chmod, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, delimiter } from "node:path";
@@ -97,10 +97,13 @@ test("harness without memory in the run request writes no memory block", async (
 test("an opencode session gets an opencode.json that points every provider at the loopback shim and allows tool use", async (t) => {
   const workspace = await runHarness(t, { input: { message: "hi" }, runtime: "opencode", returnWorkspace: true });
   const config = JSON.parse(await readFile(join(workspace, "opencode.json"), "utf8"));
-  for (const provider of ["anthropic", "openai", "google"]) {
-    assert.match(config.providers[provider].settings.baseURL, /^http:\/\/127\.0\.0\.1:\d+\//, `${provider} goes through the shim`);
+  for (const [provider, path] of [["anthropic", "anthropic/v1"], ["openai", "openai/v1"], ["google", "gemini/v1beta"]]) {
+    assert.match(config.provider[provider].options.baseURL, new RegExp(`^http://127\\.0\\.0\\.1:\\d+/${path}$`), `${provider} goes through the shim`);
   }
-  assert.deepEqual(config.permissions, [{ action: "*", resource: "*", effect: "allow" }]);
+  assert.deepEqual(config.permission, { "*": "allow" });
+  // The 2.x keys: OpenCode 1.x refuses to start on `permissions` and silently ignores `providers`.
+  assert.equal(config.permissions, undefined);
+  assert.equal(config.providers, undefined);
   assert.equal(config.model, undefined, "no model socket, no pinned model");
   assert.doesNotMatch(JSON.stringify(config), /sk-|apiKey/, "no key is written to disk");
 });
@@ -114,9 +117,61 @@ test("an opencode session with a model socket gets a custom provider and that mo
   });
   const config = JSON.parse(await readFile(join(workspace, "opencode.json"), "utf8"));
   assert.equal(config.model, "socket/qwen3-coder");
-  assert.match(config.providers.socket.settings.baseURL, /\/socket$/);
-  assert.deepEqual(Object.keys(config.providers.socket.models), ["qwen3-coder"]);
+  assert.match(config.provider.socket.options.baseURL, /\/socket$/);
+  assert.equal(config.provider.socket.npm, "@ai-sdk/openai-compatible");
+  assert.deepEqual(Object.keys(config.provider.socket.models), ["qwen3-coder"]);
 });
+
+const hasOpencode = spawnSync("opencode", ["--version"], { encoding: "utf8" }).stdout?.startsWith("1.");
+
+test("the installed OpenCode 1.x accepts the written opencode.json and keeps its providers and permission", { skip: !hasOpencode && "OpenCode 1.x is not installed" }, async (t) => {
+  const workspace = await runHarness(t, {
+    input: "hi",
+    runtime: "opencode",
+    returnWorkspace: true,
+    env: { ZYVOR_MODEL_BASE_URL: "https://llm.example/v1", ZYVOR_MODEL_NAME: "qwen3-coder" },
+  });
+  const written = JSON.parse(await readFile(join(workspace, "opencode.json"), "utf8"));
+  const home = await mkdtemp(join(tmpdir(), "zyvor-opencode-home-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  // Its own HOME and no network, so neither a developer's config nor a remote one is mixed in.
+  const result = spawnSync("opencode", ["debug", "config"], {
+    cwd: workspace,
+    encoding: "utf8",
+    timeout: 60000,
+    env: { PATH: process.env.PATH, HOME: home, OPENCODE_DISABLE_MODELS_FETCH: "1", OPENCODE_DISABLE_AUTOUPDATE: "1", HTTP_PROXY: "http://127.0.0.1:9", HTTPS_PROXY: "http://127.0.0.1:9" },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const resolved = JSON.parse(result.stdout);
+  assert.deepEqual(resolved.permission, written.permission);
+  assert.equal(resolved.model, written.model);
+  for (const [name, provider] of Object.entries(written.provider)) {
+    assert.equal(resolved.provider?.[name]?.options?.baseURL, provider.options.baseURL, `${name} is not dropped`);
+  }
+});
+
+/** A stand-in `codex` that records its arguments. */
+async function codexArgs(t, env) {
+  const script = '#!/usr/bin/env node\nrequire("node:fs").writeFileSync("argv.json", JSON.stringify(process.argv.slice(2)));\n';
+  const workspace = await runHarness(t, { input: "go", runtime: "codex", script, env, returnWorkspace: true });
+  return JSON.parse(await readFile(join(workspace, "argv.json"), "utf8"));
+}
+
+for (const [name, env, path, model] of [
+  ["OpenAI", {}, "openai/v1", null],
+  ["a Fabric endpoint", { SENTRA_INFERENCE_BASE: "https://fabric.example/v1" }, "fabric", null],
+  ["a model socket", { SENTRA_INFERENCE_BASE: "https://fabric.example/v1", ZYVOR_MODEL_BASE_URL: "https://llm.example/v1", ZYVOR_MODEL_NAME: "qwen3-coder" }, "socket", "qwen3-coder"],
+]) {
+  test(`a codex session sends ${name} traffic to the loopback shim with a command-line provider`, async (t) => {
+    const args = await codexArgs(t, { SENTRA_INFERENCE_BASE: "", ZYVOR_MODEL_BASE_URL: "", ZYVOR_MODEL_NAME: "", ...env });
+    assert.ok(args.includes('model_provider="zyvor"'), args.join(" "));
+    assert.match(args.join("\n"), new RegExp(`^model_providers\\.zyvor\\.base_url="http://127\\.0\\.0\\.1:\\d+/${path}"$`, "m"));
+    assert.ok(args.includes('model_providers.zyvor.wire_api="responses"'));
+    assert.equal(args.includes("--model") ? args[args.indexOf("--model") + 1] : null, model);
+    // The harness adds no sandbox or approval override: codex keeps its own defaults.
+    assert.ok(!args.some((a) => /sandbox|approval|--full-auto|bypass/.test(a)), args.join(" "));
+  });
+}
 
 test("other runtimes do not get an opencode.json", async (t) => {
   const workspace = await runHarness(t, { input: { message: "hi" }, runtime: "codex", returnWorkspace: true });
