@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtemp, writeFile, readFile, chmod, rm } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile, chmod, rm, lstat, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, delimiter } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,7 +44,7 @@ async function fakeCli(dir, name, script = "#!/usr/bin/env node\nprocess.exit(0)
 }
 
 /** Runs the real harness.mjs (never a real coding-agent CLI) against a fake one, and returns the materialized PROMPT.md. */
-async function runHarness(t, { input, memory, project, runtime = "claude", env = {}, returnWorkspace = false, script, returnEvents = false, until = "completed" }) {
+async function runHarness(t, { input, memory, project, runtime = "claude", env = {}, returnWorkspace = false, script, returnEvents = false, until = "completed", harness = harnessPath }) {
   const binDir = await mkdtemp(join(tmpdir(), "zyvor-fake-cli-"));
   await fakeCli(binDir, runtime, script);
   const workspace = await mkdtemp(join(tmpdir(), "zyvor-harness-ws-"));
@@ -52,7 +52,7 @@ async function runHarness(t, { input, memory, project, runtime = "claude", env =
   const bundlePath = join(bundleDir, "bundle");
   await writeFile(bundlePath, "You are a helpful agent.");
   const port = await freePort();
-  const child = spawn(process.execPath, [harnessPath], {
+  const child = spawn(process.execPath, [harness], {
     env: {
       ...process.env,
       PATH: `${binDir}${delimiter}${process.env.PATH}`,
@@ -151,9 +151,9 @@ test("the installed OpenCode 1.x accepts the written opencode.json and keeps its
 });
 
 /** A stand-in `codex` that records its arguments. */
-async function codexArgs(t, env) {
+async function codexArgs(t, env, harness) {
   const script = '#!/usr/bin/env node\nrequire("node:fs").writeFileSync("argv.json", JSON.stringify(process.argv.slice(2)));\n';
-  const workspace = await runHarness(t, { input: "go", runtime: "codex", script, env, returnWorkspace: true });
+  const workspace = await runHarness(t, { input: "go", runtime: "codex", script, env, harness, returnWorkspace: true });
   return JSON.parse(await readFile(join(workspace, "argv.json"), "utf8"));
 }
 
@@ -168,10 +168,73 @@ for (const [name, env, path, model] of [
     assert.match(args.join("\n"), new RegExp(`^model_providers\\.zyvor\\.base_url="http://127\\.0\\.0\\.1:\\d+/${path}"$`, "m"));
     assert.ok(args.includes('model_providers.zyvor.wire_api="responses"'));
     assert.equal(args.includes("--model") ? args[args.indexOf("--model") + 1] : null, model);
-    // The harness adds no sandbox or approval override: codex keeps its own defaults.
+    // Run from a checkout, on somebody's own machine: no sandbox or approval override, codex keeps its defaults.
     assert.ok(!args.some((a) => /sandbox|approval|--full-auto|bypass/.test(a)), args.join(" "));
   });
 }
+
+/** A copy of the harness that takes the place it is run from for the cell's adapter path. */
+async function inCell(t) {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "zyvor-cell-")));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, "worker.mjs");
+  const source = await readFile(harnessPath, "utf8");
+  const marker = 'const CELL_ADAPTER = "/opt/zyvor/worker.mjs";';
+  assert.ok(source.includes(marker));
+  await writeFile(path, source.replace(marker, `const CELL_ADAPTER = ${JSON.stringify(path)};`));
+  return path;
+}
+
+test("in a cell, codex may write in its workspace and temporary directories, with no extra roots and no network", async (t) => {
+  const args = await codexArgs(t, {}, await inCell(t));
+  assert.equal(args[args.indexOf("--sandbox") + 1], "workspace-write");
+  assert.ok(args.includes("sandbox_workspace_write.network_access=false"), args.join(" "));
+  assert.ok(args.includes("sandbox_workspace_write.writable_roots=[]"), args.join(" "));
+  assert.ok(!args.some((a) => /danger|approval|--full-auto|bypass|--add-dir/.test(a)), args.join(" "));
+});
+
+test("the cell adapter path is the one the host starts", async () => {
+  const host = await readFile(resolve(here, "../../../agent-runtime/src/app.rs"), "utf8");
+  assert.match(host, /node \/opt\/zyvor\/worker\.mjs /);
+});
+
+test("a follow-up replaces a link left at PROMPT.md and does not write through it", async (t) => {
+  // First turn: the CLI swaps PROMPT.md for a link to `victim` and asks for approval. Second turn: nothing.
+  const script = `#!/usr/bin/env node
+const fs = require("node:fs");
+if (!fs.lstatSync("PROMPT.md").isFile() || fs.existsSync("victim")) process.exit(0);
+fs.writeFileSync("victim", "before");
+fs.rmSync("PROMPT.md");
+fs.symlinkSync("victim", "PROMPT.md");
+console.log("ZYVOR_APPROVAL go on?");
+`;
+  const binDir = await mkdtemp(join(tmpdir(), "zyvor-fake-cli-"));
+  const workspace = await mkdtemp(join(tmpdir(), "zyvor-harness-ws-"));
+  await fakeCli(binDir, "codex", script);
+  await writeFile(join(workspace, "bundle"), "Be brief.");
+  const port = await freePort();
+  const child = spawn(process.execPath, [harnessPath], {
+    env: {
+      ...process.env, PATH: `${binDir}${delimiter}${process.env.PATH}`,
+      ZYVOR_SESSION_ID: "s", ZYVOR_EGRESS_CAPABILITY: "c", ZYVOR_EGRESS_BROKER: "http://127.0.0.1:9",
+      ZYVOR_AGENT_PORT: String(port), ZYVOR_AGENT_RUNTIME: "codex",
+      ZYVOR_AGENT_BUNDLE: join(workspace, "bundle"), ZYVOR_HARNESS_WORKSPACE: workspace,
+    },
+    stdio: "ignore",
+  });
+  t.after(async () => {
+    child.kill("SIGTERM");
+    await Promise.all([binDir, workspace].map((d) => rm(d, { recursive: true, force: true })));
+  });
+  const url = `http://127.0.0.1:${port}`;
+  await poll(`${url}/health`, (v) => v.ok === true);
+  await fetch(`${url}/run`, { method: "POST", body: JSON.stringify({ input: "go" }) });
+  await poll(`${url}/status`, (v) => v.status === "waiting");
+  await fetch(`${url}/steer`, { method: "POST", body: JSON.stringify({ message: "yes" }) });
+  await poll(`${url}/status`, (v) => v.status === "completed");
+  assert.equal(await readFile(join(workspace, "victim"), "utf8"), "before");
+  assert.ok((await lstat(join(workspace, "PROMPT.md"))).isFile());
+});
 
 test("other runtimes do not get an opencode.json", async (t) => {
   const workspace = await runHarness(t, { input: { message: "hi" }, runtime: "codex", returnWorkspace: true });
