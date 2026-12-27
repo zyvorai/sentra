@@ -219,7 +219,7 @@ async function materialize(input, memoryItems) {
   if (!files["CLAUDE.md"]) files["CLAUDE.md"] = instructions;
   if (!files["AGENTS.md"]) files["AGENTS.md"] = files["CLAUDE.md"];
   const prompt = typeof input === "string" ? input : JSON.stringify(input, null, 2);
-  files["PROMPT.md"] = `Follow CLAUDE.md and AGENTS.md in this directory.\n\n${projectText}${memoryBlock(memoryItems)}Session input:\n${prompt}\n\nIf you need a human decision before continuing, print a single line:\nZYVOR_APPROVAL <question>\nand then exit.\n`;
+  files["PROMPT.md"] = `Follow CLAUDE.md and AGENTS.md in this directory.\n\n${projectText}${memoryBlock(memoryItems)}Session input:\n${prompt}\n\nIf you need a human decision before continuing, write this on its own line in your reply (not through a tool or command):\nZYVOR_APPROVAL <question>\nand then stop.\n`;
   if (runtime === "opencode" && shimOrigin && !files["opencode.json"]) {
     files["opencode.json"] = JSON.stringify(
       opencodeConfig(shimOrigin, { baseUrl: UPSTREAM.socket, model: process.env.ZYVOR_MODEL_NAME }),
@@ -239,7 +239,8 @@ async function materialize(input, memoryItems) {
 function cliArgs() {
   const follow = `Follow ${workspace}/CLAUDE.md, ${workspace}/AGENTS.md, and ${workspace}/PROMPT.md`;
   if (runtime === "claude") {
-    return ["-p", follow, "--output-format", "stream-json", "--permission-mode", "bypassPermissions"];
+    // Claude Code refuses `-p --output-format stream-json` without `--verbose`.
+    return ["-p", follow, "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions"];
   }
   if (runtime === "codex") {
     return ["exec", "--skip-git-repo-check", follow];
@@ -361,6 +362,21 @@ function startShim() {
   });
 }
 
+/// The lines of a stdout line that the model itself wrote. Codex, Gemini and OpenCode print only the model's reply on
+/// stdout. Claude Code prints one JSON event per line, where tool results, file contents, subagent messages and the CLI's
+/// own messages appear too, so only the text blocks of the main agent's `assistant` events count.
+function modelLines(line) {
+  if (runtime !== "claude") return [line];
+  let event;
+  try { event = JSON.parse(line); } catch { return []; }
+  if (event?.type !== "assistant" || event.parent_tool_use_id || event.message?.model === "<synthetic>") return [];
+  const content = Array.isArray(event.message?.content) ? event.message.content : [];
+  return content
+    .filter((block) => block?.type === "text" && typeof block.text === "string")
+    .flatMap((block) => block.text.split("\n"))
+    .map((text) => text.replace(/\r$/, ""));
+}
+
 function runCli() {
   return new Promise((resolve) => {
     let settled = false;
@@ -399,8 +415,10 @@ function runCli() {
         const text = raw.replace(/\r$/, "");
         if (!text) return;
         emit("session.log", { stream: name, line: text });
-        if (name === "stdout" && !approval && text.startsWith("ZYVOR_APPROVAL ")) {
-          const prompt = text.slice("ZYVOR_APPROVAL ".length).trim();
+        if (name !== "stdout") return;
+        for (const said of modelLines(text)) {
+          if (approval || !said.startsWith("ZYVOR_APPROVAL ")) continue;
+          const prompt = said.slice("ZYVOR_APPROVAL ".length).trim();
           if (prompt) {
             approval = prompt;
             emit("approval.requested", { prompt });

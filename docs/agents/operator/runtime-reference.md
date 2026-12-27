@@ -77,7 +77,7 @@ The template must contain Node.js and the selected CLI. The adapter writes the i
 
 A JSON bundle is also accepted: `{"instructions":"...","files":{"CLAUDE.md":"...","src/main.py":"..."}}`.
 
-When the CLI prints `ZYVOR_APPROVAL <question>`, the runtime opens an operator approval and waits. `POST /v1/approvals/{id}` with `{"decision":"approved"}` or `"denied"` steers the session. `POST /v1/sessions/{id}/delegate` starts another agent; the child keeps its own allowlist and credential grants, and delegation stops at three levels.
+When the model's reply has a line starting `ZYVOR_APPROVAL <question>`, the runtime opens an operator approval and waits. `POST /v1/approvals/{id}` with `{"decision":"approved"}` or `"denied"` steers the session. `POST /v1/sessions/{id}/delegate` starts another agent; the child keeps its own allowlist and credential grants, and delegation stops at three levels.
 
 ## Email trigger details
 
