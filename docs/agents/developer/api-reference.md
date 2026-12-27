@@ -14,7 +14,7 @@ python3 scripts/docs/agent_routes.py          # write this page
 python3 scripts/docs/agent_routes.py --check  # exit 1 if this page is out of date
 ```
 
-241 routes in all: 237 on the runtime API, 4 on the broker port, and 112 in the console gateway table. Not yet described: 180 of 241 runtime and broker routes.
+242 routes in all: 238 on the runtime API, 4 on the broker port, and 112 in the console gateway table. Not yet described: 180 of 242 runtime and broker routes.
 
 ## How callers are told apart
 
@@ -372,6 +372,7 @@ Served on `ZYVOR_AGENT_LISTEN` (default `127.0.0.1:9096`).
 | GET | `/v1/sessions/{id}/browser/view` | `browser::browser_view` | also user token, scope `read` (own only) |  |
 | GET | `/v1/sessions/{id}/browser/{*path}` | `browser::devtools` | also user token, scope `read` (own only) |  |
 | POST | `/v1/sessions/{id}/cancel` | `cancel_session` | also user token, scope `run` (own only) | Cancels a session that has not ended. Answers 409 when it is already terminal. |
+| POST | `/v1/sessions/{id}/changesets/{cs}/publish` | `git_publish::publish_changeset` | operator only | Operator only. Prepares a publication of an applied changeset to a configured Git remote and opens a `git-publish` approval showing the diff. Nothing is written to the remote until that approval is approved. |
 | POST | `/v1/sessions/{id}/changesets/{cs}/restore` | `restore_changeset` | operator only |  |
 | GET | `/v1/sessions/{id}/cockpit` | `session_cockpit` | also user token, scope `read` (own only) |  |
 | POST | `/v1/sessions/{id}/delegate` | `delegate_session` | also user token, scope `run` (own only) |  |

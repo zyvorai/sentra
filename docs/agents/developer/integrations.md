@@ -83,6 +83,40 @@ These exist and are documented elsewhere, but have **not** been run against a re
 | MCP servers and the runtime as an MCP server | `docs/merion/design/mcp-gateway.md` |
 | A2A server and remote agents | `docs/merion/design/a2a.md` |
 
+## Publishing to Git
+
+An applied changeset can be pushed to a new branch, with a draft pull request. Git runs on the host; the remote and its token are never given to the sandbox.
+
+Set `ZYVOR_AGENT_GIT_REMOTES_FILE` to a file such as:
+
+```json
+{"remotes": [{
+  "name": "app",
+  "url": "https://github.com/acme/app.git",
+  "base": "main",
+  "guest_root": "/workspace/app",
+  "agents": ["coder"],
+  "token_env": "APP_GIT_TOKEN",
+  "pull_request": {"api_url": "https://api.github.com", "repo": "acme/app"}
+}]}
+```
+
+`guest_root` is the directory in the sandbox that corresponds to the repository root. Only agents listed in `agents` may publish. `token_env` names a host environment variable; without it the host's own Git configuration (for example an SSH key) is used, and no pull request can be opened. Leave out `pull_request` to only push.
+
+After a changeset has been approved and applied, and while the session is still running, the operator asks to publish it:
+
+```bash
+curl -X POST "$URL/v1/sessions/$SESSION/changesets/$CHANGESET/publish" \
+  -H "Authorization: Bearer $ZYVOR_AGENT_API_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"remote": "app", "title": "Fix the date parser", "description": "Why the change is needed."}'
+```
+
+This writes nothing to the remote. It commits the changed files in a temporary repository on the host and opens a `git-publish` approval whose preview is the diff. Approving it (`POST /v1/approvals/{id}`) pushes that exact commit to a new `sentra/...` branch and opens the draft pull request; the record's `planned_action.result` then holds the branch, commit and pull request address. Changeset auto-approval policies do not decide it. If the push or the pull request fails, the record carries `apply_error` and `POST /v1/approvals/{id}/retry-apply` tries again. The journal records `approval.git-publish`, `git.prepare` (when preparing fails), `git.push` and `git.pull_request`.
+
+Send `base_commit` when the sandbox's copy was taken from a commit older than the tip of `base`; otherwise the files are committed on top of the tip, and the diff you approve shows any newer work they would overwrite.
+
+Limits: at most 64 files of up to 64 KiB each, UTF-8 text only, a diff of up to 200 KiB; symbolic links, submodules and anything under `.git` are refused, as are files that look like they hold a secret. Changes outside `guest_root` are left out and listed under `skipped`. The pull request API is GitHub's.
+
 ## What was checked
 
 On 2026-12-18 on a lab host, with a local listener standing in for the receiver: approval, run and OTLP delivery; the run-webhook signatures recomputed and matched for both events; the OCSF export with the three token combinations in the table.

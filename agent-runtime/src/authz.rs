@@ -206,7 +206,8 @@ pub fn user_route(method: &Method, path: &str) -> UserRoute {
         ["v1", "sessions", "verified"] if *method == Method::POST => UserRoute::Open(Scope::Run),
         // Recovering a session through the host is an operator action.
         ["v1", "sessions", _, "host-recover", ..] => UserRoute::Denied,
-        // Restoring the cell to a snapshot discards everything it did since: an operator action.
+        // Restoring the cell to a snapshot discards everything it did since, and publishing to Git uses the host's
+        // credential: both are operator actions.
         ["v1", "sessions", _, "changesets", ..] => UserRoute::Denied,
         // Turning a run into a regression case changes what evals measure: an operator action.
         ["v1", "sessions", _, "save-as-eval"] => UserRoute::Denied,
@@ -573,6 +574,11 @@ mod tests {
             (
                 Method::POST,
                 format!("/v1/sessions/{sid}/changesets/{aid}/restore"),
+                UserRoute::Denied,
+            ),
+            (
+                Method::POST,
+                format!("/v1/sessions/{sid}/changesets/{aid}/publish"),
                 UserRoute::Denied,
             ),
             (

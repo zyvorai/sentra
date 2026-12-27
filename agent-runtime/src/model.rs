@@ -1428,6 +1428,8 @@ pub enum ApprovalKind {
     Send,
     /// A speculative run's file changes, held until a person applies or rejects them.
     Changeset,
+    /// Pushing an applied changeset to a Git remote (see `git_publish`).
+    GitPublish,
 }
 
 impl ApprovalKind {
@@ -1438,6 +1440,7 @@ impl ApprovalKind {
             Self::Purchase => "purchase",
             Self::Send => "send",
             Self::Changeset => "changeset",
+            Self::GitPublish => "git-publish",
         }
     }
 }

@@ -34,6 +34,8 @@ pub struct Config {
     pub model_cache_secs: Option<u64>,
     /// JSON policy mapping an agent `skill_scope` to the skill scopes it may mount.
     pub skill_scopes_file: Option<PathBuf>,
+    /// Git remotes an operator allows applied changesets to be published to. See `git_publish`.
+    pub git_remotes_file: Option<PathBuf>,
     /// Reviewer model for `egress_mode: "sentinel"`. Absent means sentinel
     /// agents fall back to asking an operator.
     pub sentinel: Option<SentinelConfig>,
@@ -150,6 +152,7 @@ impl Config {
                 .filter(|n| *n > 0)
                 .map(|n| n.min(86_400)),
             skill_scopes_file: env_opt("ZYVOR_AGENT_SKILL_SCOPES_FILE").map(PathBuf::from),
+            git_remotes_file: env_opt("ZYVOR_AGENT_GIT_REMOTES_FILE").map(PathBuf::from),
             sentinel: sentinel_from_env()?,
             judge: judge_from_env()?,
             a2a_url: env_opt("ZYVOR_AGENT_A2A_URL")

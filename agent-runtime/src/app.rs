@@ -678,6 +678,10 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         )
         .route("/v1/sessions/{id}/speculate", post(speculate_session))
         .route(
+            "/v1/sessions/{id}/changesets/{cs}/publish",
+            post(crate::git_publish::publish_changeset),
+        )
+        .route(
             "/v1/sessions/{id}/changesets/{cs}/restore",
             post(restore_changeset),
         )
@@ -2853,6 +2857,7 @@ async fn purge_session(
         )
         .await
         .map_err(ApiError::internal)?;
+    crate::git_publish::forget_session(&state, id).await;
     state
         .store
         .purge_session(id)
@@ -5856,6 +5861,9 @@ async fn retry_apply(
     let Some(record) = state.store.get_approval(id).await else {
         return Err(ApiError::not_found("approval not found"));
     };
+    if crate::git_publish::retryable(&record) {
+        return crate::git_publish::settle(&state, &record).await.map(Json);
+    }
     if record.kind != ApprovalKind::Changeset
         || record.status != ApprovalStatus::Approved
         || record.apply_error.is_none()
@@ -6043,6 +6051,10 @@ pub(crate) async fn decide_approval(
     if record.kind == ApprovalKind::Changeset {
         settle_changeset(&state, &session, &record).await?;
         return Ok(Json(record));
+    }
+    // Publishing is the host's own work too: push if approved, drop the prepared commit if not.
+    if record.kind == ApprovalKind::GitPublish {
+        return crate::git_publish::settle(&state, &record).await.map(Json);
     }
     // An approval the broker is holding (egress, or a send/purchase/DLP/taint hold)
     // unblocks a request already in flight; the agent is not waiting for steering,

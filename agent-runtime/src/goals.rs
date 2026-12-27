@@ -981,6 +981,7 @@ pub(crate) mod tests {
             evidence_keep_days: 90,
             model_cache_secs: None,
             skill_scopes_file: None,
+            git_remotes_file: None,
             sentinel: None,
             judge: None,
             a2a_url: None,
