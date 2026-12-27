@@ -7,5 +7,6 @@ prompt="${ZYVOR_HARNESS_WORKSPACE:-/opt/zyvor/agent/workspace}/PROMPT.md"
 if grep -q "Operator decision" "$prompt" 2>/dev/null; then
   exit 0
 fi
-echo "ZYVOR_APPROVAL ship it?"
+# Claude Code's stream-json: the model's text is inside an assistant event.
+echo '{"type":"assistant","parent_tool_use_id":null,"message":{"role":"assistant","content":[{"type":"text","text":"ZYVOR_APPROVAL ship it?"}]}}'
 exit 0

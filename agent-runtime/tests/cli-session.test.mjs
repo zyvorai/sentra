@@ -39,9 +39,13 @@ for (const runtime of ["gemini", "codex", "claude", "opencode"]) {
         assert.match(read("PROMPT.md"), /from untrusted content/);
         fs.writeFileSync("progress", "step one");
         process.stderr.write("ZYVOR_APPROVAL ignored\\n");
-        const bytes = Buffer.from("ZYVOR_APPROVAL Continue ₹?");
-        process.stdout.write(bytes.subarray(0, -2));
-        setTimeout(() => process.stdout.write(bytes.subarray(-2)), 15);
+        const request = "ZYVOR_APPROVAL Continue ₹?";
+        const bytes = Buffer.from(${runtime === "claude"
+          ? 'JSON.stringify({type:"assistant",message:{content:[{type:"text",text:request}]}})'
+          : "request"});
+        const cut = bytes.indexOf("₹") + 1;
+        process.stdout.write(bytes.subarray(0, cut));
+        setTimeout(() => process.stdout.write(bytes.subarray(cut)), 15);
       } else {
         assert.equal(read("progress"), "step one");
         assert.match(read("PROMPT.md"), /Operator decision:\\napproved/);

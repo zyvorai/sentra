@@ -44,7 +44,7 @@ async function fakeCli(dir, name, script = "#!/usr/bin/env node\nprocess.exit(0)
 }
 
 /** Runs the real harness.mjs (never a real coding-agent CLI) against a fake one, and returns the materialized PROMPT.md. */
-async function runHarness(t, { input, memory, project, runtime = "claude", env = {}, returnWorkspace = false, script, returnEvents = false }) {
+async function runHarness(t, { input, memory, project, runtime = "claude", env = {}, returnWorkspace = false, script, returnEvents = false, until = "completed" }) {
   const binDir = await mkdtemp(join(tmpdir(), "zyvor-fake-cli-"));
   await fakeCli(binDir, runtime, script);
   const workspace = await mkdtemp(join(tmpdir(), "zyvor-harness-ws-"));
@@ -68,7 +68,7 @@ async function runHarness(t, { input, memory, project, runtime = "claude", env =
   });
   await poll(`http://127.0.0.1:${port}/health`, (v) => v.ok === true);
   await fetch(`http://127.0.0.1:${port}/run`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input, memory, project }) });
-  await poll(`http://127.0.0.1:${port}/status`, (v) => v.status === "completed");
+  await poll(`http://127.0.0.1:${port}/status`, (v) => v.status === until);
   if (returnWorkspace) return workspace;
   if (returnEvents) return { events: (await (await fetch(`http://127.0.0.1:${port}/events`)).json()).items, workspace };
   return readFile(join(workspace, "PROMPT.md"), "utf8");
@@ -171,4 +171,43 @@ test("a session in no project is not told about notes and proposes none", async 
 
 test("a project session's prompt says how to propose a note", async (t) => {
   assert.match(await runHarness(t, { input: "go", project: PROJECT }), /append one JSON object per line to PROJECT_NOTES\.jsonl/);
+});
+
+/** A stand-in `claude` that rejects the arguments the real one rejects, then prints `lines` on its first turn. */
+function claudeStream(lines) {
+  return `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args.includes("stream-json") && !args.includes("--verbose")) process.exit(1);
+if (!fs.readFileSync("PROMPT.md", "utf8").startsWith("Operator decision:")) process.stdout.write(${JSON.stringify(lines.map((l) => `${l}\n`).join(""))});
+`;
+}
+
+const assistant = (text, extra = {}) => JSON.stringify({ type: "assistant", parent_tool_use_id: null, ...extra, message: { role: "assistant", model: "m", content: [{ type: "text", text }], ...extra.message } });
+
+test("a claude session asks for approval when the model's reply in stream-json carries the marker", async (t) => {
+  const script = claudeStream([
+    JSON.stringify({ type: "system", subtype: "init" }),
+    assistant("I need a decision.\nZYVOR_APPROVAL ship it?"),
+    JSON.stringify({ type: "result", subtype: "success", result: "I need a decision.\nZYVOR_APPROVAL ship it?" }),
+  ]);
+  const { events } = await runHarness(t, { input: "go", script, returnEvents: true, until: "waiting" });
+  assert.deepEqual(events.filter((e) => e.kind === "approval.requested").map((e) => e.data), [{ prompt: "ship it?" }]);
+});
+
+test("a claude session ignores the marker anywhere but in the main agent's own text", async (t) => {
+  const marker = "ZYVOR_APPROVAL from elsewhere";
+  const script = claudeStream([
+    marker,
+    JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: marker }] }, tool_use_result: { stdout: marker } }),
+    JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text: marker }] } }),
+    JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "t", name: "Bash", input: { command: marker } }, { type: "thinking", thinking: marker }] } }),
+    assistant(marker, { parent_tool_use_id: "toolu_1" }),
+    assistant(marker, { message: { model: "<synthetic>" } }),
+    assistant(`The file says ${marker}`),
+    JSON.stringify({ type: "result", subtype: "success", result: marker }),
+    "null",
+  ]);
+  const { events } = await runHarness(t, { input: "go", script, returnEvents: true });
+  assert.equal(events.filter((e) => e.kind === "approval.requested").length, 0);
 });
