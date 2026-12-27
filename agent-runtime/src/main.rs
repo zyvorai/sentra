@@ -73,6 +73,7 @@ async fn main() -> Result<()> {
     ));
     tokio::spawn(pool::warm_pool_loop(state.clone()));
     tokio::spawn(sentra_agent_runtime::goal_worker::goal_loop(state.clone()));
+    tokio::spawn(sentra_agent_runtime::team_runs::team_loop(state.clone()));
     tokio::spawn(sentra_agent_runtime::retention::retention_loop(
         state.clone(),
     ));

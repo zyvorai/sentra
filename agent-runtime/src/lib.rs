@@ -106,6 +106,9 @@ pub mod snapshots;
 pub mod store;
 pub mod suggestions;
 pub mod systems;
+#[cfg(test)]
+mod team_acceptance_tests;
+pub mod team_runs;
 pub mod templates;
 #[cfg(test)]
 mod tenancy_tests;

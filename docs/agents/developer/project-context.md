@@ -122,3 +122,29 @@ has for the broker, which names no project. The journal records `project.rules.u
 - **Stop an agent repeating it.** An agent can put what it was given into its output or send it wherever its egress policy allows.
 - **Encrypt at rest.** The files are readable by the operator of the host, like personal memory.
 - **Give a project's members their own console view.** The console page is for admins.
+
+## Team runs
+
+A team run has the agents of a project work on one goal, one step after another (operator only).
+
+```sh
+curl -sS -X POST "$SENTRA_AGENT_URL/v1/projects/$PROJECT/team-runs" \
+  -H "Authorization: Bearer $SENTRA_AGENT_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"goal": "Add a health route",
+       "steps": [{"role": "planner", "agent": "planner"},
+                 {"role": "coder", "agent": "coder", "requires_approval": true},
+                 {"role": "reviewer", "agent": "reviewer"},
+                 {"role": "tester", "agent": "tester"}]}'
+```
+
+- Each step is an ordinary session in its own cell, with that agent's policy, budget and approvals. It is admitted to the project, so
+  it gets the project's rules and notes.
+- A step's input has `goal`, `role`, `instructions` and `handoff`: the previous step's result, labelled as information from another
+  agent. Only the previous result is handed on. A result over 16 KiB, a failed session or an agent no longer in the project ends the run.
+- What earlier sessions had read that was untrusted is added to the next session's `tainted_by`.
+- With `requires_approval`, the run waits. Read `gate.input` on the run, then send `gate.input_sha256` to `.../approve` or `.../reject`.
+- `pending_approvals` on the run lists what its sessions are waiting for; decide them under `/v1/approvals` as usual.
+- `.../timeline` is the journal of the run and its sessions (the newest 500 entries). The full journal export is unchanged.
+
+Limits of this first version: steps are a straight line, there is no console page or CLI command, and a CLI harness agent (Claude Code,
+Codex and the others) returns no text result, so its step hands on only `{"ok": true}`.
