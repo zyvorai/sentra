@@ -22,6 +22,7 @@ build, and the decisions only you can make, with my recommendation for each. Not
 | [Run report](run-report.md) | Can a finished run say what was checked, what was not, and how to roll back, without sounding more certain than the evidence? |
 | [OTLP export](otlp-export.md) | Can the journal reach an OpenTelemetry collector without sending anything the SIEM export would not? |
 | [Sequence policy](sequence-policy.md) | Can a policy stop an agent that has already made too many writes in one session? |
+| [Behaviour monitoring](behaviour-monitoring.md) | What can eBPF on the host actually see inside a microVM sandbox, and what reaches the journal first? |
 | [MCP gateway](mcp-gateway.md) | Can an operator register tool servers and limit which tools an agent calls, how often, with a record, without a second policy engine? |
 | [Session recording](session-recording.md) | Can a person replay what a session did from a signed record that leaves out the content? |
 | [On behalf of](on-behalf-of.md) | Can the journal tell a person's delegated action from the agent's own, and can a token be asked for one service? |
