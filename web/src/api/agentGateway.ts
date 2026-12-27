@@ -475,9 +475,48 @@ export async function getCanary(name: string): Promise<CanaryView | null> {
 export const startCanary = (name: string, version: string, percent: number, skipEvalGate = false) =>
   apiPost<CanaryView>(agentPath('agents', name, 'canary'), skipEvalGate ? { version, percent, skip_eval_gate: true } : { version, percent })
 export const endCanary = (name: string) => apiDelete(agentPath('agents', name, 'canary'))
-/** `requireEval` makes the runtime refuse a version with no eval result or a clear drop (409 "eval gate: ..."). */
-export const promoteAgentVersion = (name: string, version: string, requireEval = false) =>
-  apiPost<AgentRecord>(agentPath('agents', name, 'promote'), requireEval ? { version, require_eval: true } : { version })
+/** `requireEval` makes the runtime refuse a version with no eval result or a clear drop (409 "eval gate: ...").
+ *  `overrideGate` makes live a version a golden set has not passed; the runtime journals it. */
+export const promoteAgentVersion = (name: string, version: string, requireEval = false, overrideGate = false) =>
+  apiPost<AgentRecord>(agentPath('agents', name, 'promote'), {
+    version,
+    ...(requireEval ? { require_eval: true } : {}),
+    ...(overrideGate ? { override_gate: true } : {}),
+  })
+
+/** How one version did on one golden set: `quality` is the pass rate (0 to 100), `cost` the mean USD per case. */
+export interface ReleaseScore {
+  passed: number
+  total: number
+  errors: number
+  quality: number
+  cost: number
+}
+export interface ReleaseVerdict {
+  eval_id: string
+  eval: string
+  baseline: ReleaseScore
+  candidate: ReleaseScore
+  /** Set when this set holds the version back. */
+  reason?: string | null
+}
+export interface ReleaseView {
+  agent: string
+  version: string
+  baseline_version: string
+  state: 'evaluating' | 'released' | 'held' | 'superseded'
+  started_at: string
+  finished_at?: string | null
+  reason?: string | null
+  evals: ReleaseVerdict[]
+  live_version: string | null
+}
+/** Admin: the agent's latest gated release; null when no golden set has looked at a deploy of it. */
+export async function getRelease(name: string): Promise<ReleaseView | null> {
+  const res = await apiFetch(agentPath('agents', name, 'release'))
+  if (res.status === 404) return null
+  return parseJsonResponse<ReleaseView>(res)
+}
 
 export interface HaltInfo { reason: string; at: string }
 /** `all` is set while every agent is stopped; `agents` holds the ones paused by name. */

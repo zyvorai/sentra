@@ -320,6 +320,21 @@ export interface ProjectContextRecord {
   history: { revision: number; at: string; by: string; action: string; note_id: string | null; digest_sha256: string; rules?: string }[];
 }
 
+export interface AgentReleaseScore {
+  passed: number; total: number; errors: number;
+  /** Pass rate, 0 to 100. */
+  quality: number;
+  /** Mean USD per case. */
+  cost: number;
+}
+
+export interface AgentRelease {
+  id: string; agent: string; version: string; baseline_version: string; live_version: string | null;
+  state: "evaluating" | "released" | "held" | "superseded";
+  started_at: string; finished_at: string | null; reason: string | null;
+  evals: { eval_id: string; eval: string; baseline_run: string; candidate_run: string; baseline: AgentReleaseScore; candidate: AgentReleaseScore; reason?: string }[];
+}
+
 export declare class Sentra {
   constructor(options?: SentraOptions);
   agent(name: string): { run(input?: unknown, options?: { ttl_seconds?: number; request_id?: string; user_id?: string; start_policy?: "prefer-warm" | "require-warm" | "cold-only" }): Promise<Session> };
@@ -335,6 +350,8 @@ export declare class Sentra {
   agents: {
     list(): Promise<unknown[]>;
     get(name: string): Promise<unknown>;
+    /** The latest deploy a golden set looked at; rejects with status 404 when there is none. */
+    release(name: string): Promise<AgentRelease>;
     warmPool(name: string): Promise<{
       agent: string;
       agent_version: string;

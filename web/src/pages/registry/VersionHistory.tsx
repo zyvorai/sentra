@@ -8,6 +8,7 @@ import {
   endCanary,
   getAgentBom,
   getCanary,
+  getRelease,
   listAgentVersions,
   listEvalRuns,
   promoteAgentVersion,
@@ -16,6 +17,7 @@ import {
   type AgentVersions,
   type CanaryView,
   type EvalRun,
+  type ReleaseView,
 } from '../../api/agentGateway'
 import type { AgentRecord } from '../../api/agents'
 import { useAuth } from '../../contexts/AuthContext'
@@ -29,6 +31,7 @@ import type { RegistryEntry } from '../../lib/registry'
 import { formatUserError } from '../../utils/apiError'
 import { toastFailure } from '../../utils/toastError'
 import { Notice, Pill } from '../../components/ui'
+import GatedRelease from './GatedRelease'
 import ShadowResults from './ShadowResults'
 
 /** Every deployed version of one agent, newest first. An admin can make any of them live (a rollback is
@@ -46,13 +49,16 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
   const [busy, setBusy] = useState<string | null>(null)
   const [gateWhy, setGateWhy] = useState<string | null>(null)
   const [replays, setReplays] = useState(0)
+  const [release, setRelease] = useState<ReleaseView | null>(null)
+  /** The version the golden set refused to make live, and why: the next click on it overrides. */
+  const [refused, setRefused] = useState<{ version: string; why: string } | null>(null)
   const [canary, setCanary] = useState<CanaryView | null>(null)
   const [canaryFor, setCanaryFor] = useState<string | null>(null)
   const [share, setShare] = useState<number>(10)
   const [canaryWhy, setCanaryWhy] = useState<string | null>(null)
 
   const load = useCallback(async () => {
-    const [v, r, c] = await Promise.allSettled([listAgentVersions(name), listEvalRuns(), getCanary(name)])
+    const [v, r, c, g] = await Promise.allSettled([listAgentVersions(name), listEvalRuns(), getCanary(name), getRelease(name)])
     if (v.status === 'fulfilled') {
       setData(v.value)
       setError(null)
@@ -61,11 +67,19 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
     }
     if (r.status === 'fulfilled') setRuns(r.value.items ?? [])
     if (c.status === 'fulfilled') setCanary(c.value)
+    if (g.status === 'fulfilled') setRelease(g.value)
   }, [name])
 
   useEffect(() => {
     void load()
   }, [load])
+
+  // Scoring runs in the background, so look again until it is done.
+  useEffect(() => {
+    if (release?.state !== 'evaluating') return
+    const timer = setTimeout(() => void load(), 5000)
+    return () => clearTimeout(timer)
+  }, [release, load])
 
   const rates = useMemo(() => latestRatePerVersion(runs, name), [runs, name])
   const trend = useMemo(() => scoreTrend(runs, name, data?.items ?? []), [runs, name, data])
@@ -114,7 +128,7 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
       await load()
     } catch (e) {
       const why = formatUserError(e)
-      if (!skipEvalGate && why.includes('eval gate')) setCanaryWhy(why.replace(/^.*eval gate:\s*/, ''))
+      if (!skipEvalGate && (why.includes('eval gate') || why.includes('golden set'))) setCanaryWhy(why.replace(/^.*eval gate:\s*/, ''))
       else toastFailure(toast, 'Could not start the canary', e)
     } finally {
       setBusy(null)
@@ -134,18 +148,22 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
     }
   }
 
-  const promote = async (version: string, enforce: boolean) => {
+  const promote = async (version: string, enforce: boolean, override = false) => {
     setBusy(version)
     try {
-      await promoteAgentVersion(name, version, enforce)
+      await promoteAgentVersion(name, version, enforce, override)
       toast.success(`Version ${version.slice(0, 8)} is live`)
       setConfirm(null)
       setGateWhy(null)
+      setRefused(null)
       await load()
       onChanged()
     } catch (e) {
       const why = formatUserError(e)
-      if (enforce && why.includes('eval gate')) {
+      if (!override && why.includes('golden set')) {
+        setRefused({ version, why })
+        void load()
+      } else if (enforce && why.includes('eval gate')) {
         setConfirm(version)
         setGateWhy(why.replace(/^.*eval gate:\s*/, ''))
       } else {
@@ -177,6 +195,7 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
     ) : abortedNotice(canary) ? (
       <Notice tone="info">{abortedNotice(canary)}</Notice>
     ) : null}
+    {release ? <GatedRelease release={release} /> : null}
     {trend.length > 1 ? (
       <p className="sn-trend" aria-label={`Eval pass rate by version, oldest first: ${trend.map((p) => `${p.version.slice(0, 8)} ${p.rate}%`).join(', ')}`}>
         <span>Eval pass rate</span>
@@ -192,6 +211,7 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
         const verdict = live ? null : promoteVerdict(rates, data.live, v.version)
         const stat = stats.get(v.version)
         const rate = rates.get(v.version)
+        const gated = !live && release?.version === v.version ? release.state : null
         return (
           <li key={v.version} data-live={live || undefined}>
             <div className="sn-history-row">
@@ -199,6 +219,7 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
               <span>{ago(v.created_at)}</span>
               <span>{stat ? `${stat.runs} run${stat.runs === 1 ? '' : 's'}` : 'no runs'}</span>
               <span title="Pass rate of the latest eval on this version">{rate === undefined ? 'no eval' : `eval ${rate}%`}</span>
+              {gated === 'held' ? <Pill tone="bad">held</Pill> : gated === 'evaluating' ? <Pill tone="idle">scoring</Pill> : null}
               <span className="sn-history-actions">
               <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" disabled={busy !== null}
                 title="Run this agent's recent finished runs again on this version (writes are refused) and compare"
@@ -221,12 +242,13 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
                   className="zf-btn zf-btn-ghost zf-btn-sm"
                   disabled={busy !== null}
                   onClick={() => {
-                    if (confirm === v.version) void promote(v.version, false)
+                    if (refused?.version === v.version) void promote(v.version, false, true)
+                    else if (confirm === v.version) void promote(v.version, false)
                     else if (verdict?.kind === 'regression') setConfirm(v.version)
                     else void promote(v.version, true)
                   }}
                 >
-                  {confirm === v.version ? 'Make live anyway' : 'Make live'}
+                  {refused?.version === v.version ? 'Override and make live' : confirm === v.version ? 'Make live anyway' : 'Make live'}
                 </button>
               )}
               </span>
@@ -248,12 +270,17 @@ export default function VersionHistory({ entry, onChanged }: { entry: RegistryEn
               </div>
             ) : null}
             {!live && <Link className="auth-link" to={reviewLink(name,v.version)}>Review release</Link>}
-            {confirm === v.version && gateWhy ? (
+            {refused?.version === v.version ? (
+              <p className="sn-card-warn" role="alert">
+                Not made live: {refused.why}. Overriding makes it live anyway and is journaled.
+              </p>
+            ) : null}
+            {refused?.version !== v.version && confirm === v.version && gateWhy ? (
               <p className="sn-card-warn" role="alert">
                 The runtime held this back: {gateWhy}.
               </p>
             ) : null}
-            {!gateWhy && verdict?.kind === 'regression' && confirm === v.version ? (
+            {refused?.version !== v.version && !gateWhy && verdict?.kind === 'regression' && confirm === v.version ? (
               <p className="sn-card-warn" role="alert">
                 Its latest eval passes {verdict.drop} points less often than the live version ({verdict.rate}% against{' '}
                 {verdict.liveRate}%).
