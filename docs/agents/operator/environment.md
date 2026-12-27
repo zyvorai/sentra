@@ -14,7 +14,7 @@ python3 scripts/docs/agent_env.py          # write this page
 python3 scripts/docs/agent_env.py --check  # exit 1 if this page is out of date
 ```
 
-124 variables for the agent runtime and 9 for the console daemon (`sentrad`). Most settings loaded at start treat a blank value as unset. The default is the value the code uses when the variable is absent; `unset` means the feature is off or the value is derived elsewhere, as the description says.
+125 variables for the agent runtime and 9 for the console daemon (`sentrad`). Most settings loaded at start treat a blank value as unset. The default is the value the code uses when the variable is absent; `unset` means the feature is off or the value is derived elsewhere, as the description says.
 
 Before the Sentra rename the variables were called `ZYVOR_FABRIC_*` (runtime) and `ZYVOR_FABRICD_*` (daemon). Both programs copy each old name to its new name (`SENTRA_*`, `SENTRAD_*`) at start unless the new one is already set, so an existing service file keeps working. The tables below use the new names, except where a variable keeps its own `ZYVOR_AGENT_*` name.
 
@@ -48,6 +48,7 @@ Read by `sentra-agent-runtime`. The credentials file can also name further varia
 | `ZYVOR_AGENT_EGRESS_BIND_SOURCE` | unset | Set to 1 to refuse an egress capability presented from any address other than the one FluxVM gave the session's sandbox. Always on when ZYVOR_AGENT_FORK is 1. |
 | `ZYVOR_AGENT_EXTRA_CA_FILE` | unset | Comma-separated PEM files of extra root certificates the broker trusts for upstream TLS, for private CAs. |
 | `ZYVOR_AGENT_FLUXVM_TOKEN` | unset | Bearer token sent to the FluxVM API. |
+| `ZYVOR_AGENT_GIT_REMOTES_FILE` | unset | Path to a JSON file naming the Git remotes applied changesets may be published to, and which agents may use each. Unset turns publishing off. See [Publishing to Git](../developer/integrations.md#publishing-to-git). |
 | `ZYVOR_AGENT_GUARD_TOKEN` | unset | Optional bearer token for the guard. Startup is refused unless the guard URL is https or a loopback host. |
 | `ZYVOR_AGENT_GUARD_URL` | unset | URL (http or https) of an operator-run service that may refuse any brokered request. Unset means no guard. |
 | `ZYVOR_AGENT_IDENTITY_ISSUER` | unset | Public https URL, with no trailing slash, that other services know this runtime by. With a recording key it lets an agent get an ES256 identity token whose `iss` is this URL. Unset leaves only the EdDSA token. |

@@ -98,6 +98,10 @@
       "group": "Model and credentials",
       "description": "Seconds a use-case model reply may be reused for the same user, agent, endpoint and text. Unset or 0 turns the cache off; values above 86400 are capped at 86400."
     },
+    "ZYVOR_AGENT_GIT_REMOTES_FILE": {
+      "group": "Security and policy",
+      "description": "Path to a JSON file naming the Git remotes applied changesets may be published to, and which agents may use each. Unset turns publishing off. See [Publishing to Git](../developer/integrations.md#publishing-to-git)."
+    },
     "ZYVOR_AGENT_SKILL_SCOPES_FILE": {
       "group": "Security and policy",
       "description": "Path to a JSON policy naming which skill scopes each agent `skill_scope` may mount."

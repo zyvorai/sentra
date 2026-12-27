@@ -1,0 +1,1018 @@
+// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+
+//! Publish an applied changeset to a Git remote: a new branch and, when configured, a draft pull request.
+//!
+//! * **Host side only.** Git runs on the host, in a throwaway bare repository under the state directory. The remote URL
+//!   and the credential come from the operator's `ZYVOR_AGENT_GIT_REMOTES_FILE`. Nothing about either reaches the
+//!   sandbox; the sandbox is only asked for the bytes of the files the changeset changed.
+//! * **Two decisions.** `POST /v1/sessions/{id}/changesets/{cs}/publish` needs a changeset that was approved and
+//!   applied. It writes nothing to the remote: it builds the commit locally and opens a `git-publish` approval that
+//!   shows the diff. Only approving that pushes. An auto-approval policy for changesets never decides it.
+//! * **What was shown is what is pushed.** The commit is built before the question is asked, and its id is pinned on the
+//!   approval. The sandbox is not read again, so later edits in the cell cannot change what goes out.
+//! * **New branches only.** The branch name is chosen by the host, and the push refuses to move an existing branch.
+
+use crate::{
+    app::ApiError,
+    audit::AuditPhase,
+    model::{ApprovalKind, ApprovalRecord, ApprovalStatus, SessionRecord},
+    AppState,
+};
+use anyhow::{bail, ensure, Context, Result};
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    Json,
+};
+use base64::Engine;
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    path::{Path as FsPath, PathBuf},
+    process::Stdio,
+    sync::Arc,
+    time::Duration,
+};
+use tokio::{io::AsyncWriteExt, process::Command, sync::Mutex};
+use uuid::Uuid;
+
+/// Most files one publication carries.
+const MAX_FILES: usize = 64;
+/// Largest file read from the sandbox.
+const MAX_FILE_BYTES: usize = 64 * 1024;
+/// Largest diff: the approver must be able to see all of it, so a bigger one is refused, never cut.
+const MAX_DIFF_BYTES: usize = 200 * 1024;
+const GIT_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// One publication at a time, so two decisions or retries cannot push or open a pull request twice.
+static LOCK: Mutex<()> = Mutex::const_new(());
+
+/// One remote the operator allows. Read from `ZYVOR_AGENT_GIT_REMOTES_FILE` on each use.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Remote {
+    pub name: String,
+    /// `https://`, `ssh://`, `git@host:path` or an absolute path. No credentials in it.
+    pub url: String,
+    /// Branch a publication starts from and a pull request targets.
+    pub base: String,
+    /// Directory in the sandbox that corresponds to the repository root, e.g. `/workspace/app`.
+    pub guest_root: String,
+    /// Agents that may publish here. None listed means none.
+    #[serde(default)]
+    pub agents: Vec<String>,
+    /// Host environment variable holding the token. Unset: the host's own Git configuration (ssh key, helper).
+    #[serde(default)]
+    pub token_env: Option<String>,
+    #[serde(default)]
+    pub pull_request: Option<PullRequestTarget>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PullRequestTarget {
+    /// GitHub REST base, e.g. `https://api.github.com`.
+    pub api_url: String,
+    /// `owner/name`.
+    pub repo: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemotesFile {
+    remotes: Vec<Remote>,
+}
+
+/// What an approval will push, kept on the host next to the commit itself.
+#[derive(Debug, Serialize, Deserialize)]
+struct Plan {
+    session_id: Uuid,
+    changeset_id: Uuid,
+    remote: String,
+    url: String,
+    base: String,
+    branch: String,
+    commit: String,
+    title: String,
+    description: String,
+    pull_request: Option<PullRequestTarget>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PublishRequest {
+    /// Name of a configured remote.
+    remote: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+    /// The commit the sandbox's copy was taken from, when it is older than the tip of `base`.
+    #[serde(default)]
+    base_commit: Option<String>,
+}
+
+fn branch_name_ok(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 100
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'/' | b'.'))
+        && !name.starts_with(['-', '/', '.'])
+        && !name.ends_with(['/', '.'])
+        && !name.ends_with(".lock")
+        && !name.contains("..")
+        && !name.contains("//")
+}
+
+fn url_ok(url: &str) -> bool {
+    if url.starts_with('-') || url.contains("::") || url.chars().any(char::is_control) {
+        return false;
+    }
+    if let Some(rest) = url.strip_prefix("https://") {
+        // A user or token in the URL would end up in the journal.
+        return !rest.split('/').next().unwrap_or("").contains('@');
+    }
+    url.starts_with("ssh://") || url.starts_with("git@") || url.starts_with('/')
+}
+
+fn api_url_ok(url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(url) else {
+        return false;
+    };
+    let loopback = matches!(parsed.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+    parsed.username().is_empty()
+        && parsed.password().is_none()
+        && (parsed.scheme() == "https" || (parsed.scheme() == "http" && loopback))
+}
+
+fn check_remote(r: &Remote) -> Result<()> {
+    ensure!(url_ok(&r.url), "remote {}: unsupported url", r.name);
+    ensure!(
+        branch_name_ok(&r.base),
+        "remote {}: invalid base branch",
+        r.name
+    );
+    ensure!(
+        r.guest_root.starts_with('/') && r.guest_root.trim_end_matches('/').len() > 1,
+        "remote {}: guest_root must be an absolute directory below /",
+        r.name
+    );
+    if let Some(pr) = &r.pull_request {
+        let repo: Vec<&str> = pr.repo.split('/').collect();
+        ensure!(
+            repo.len() == 2
+                && repo.iter().all(|p| !p.is_empty()
+                    && !p.starts_with('.')
+                    && p.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))),
+            "remote {}: repo must be owner/name",
+            r.name
+        );
+        ensure!(
+            api_url_ok(&pr.api_url),
+            "remote {}: api_url must be https",
+            r.name
+        );
+        ensure!(
+            r.token_env.is_some(),
+            "remote {}: a pull request needs token_env",
+            r.name
+        );
+    }
+    Ok(())
+}
+
+async fn load_remote(state: &AppState, name: &str) -> Result<Option<Remote>> {
+    let Some(path) = &state.config.git_remotes_file else {
+        return Ok(None);
+    };
+    let raw = tokio::fs::read(path)
+        .await
+        .with_context(|| format!("reading {}", path.display()))?;
+    let file: RemotesFile =
+        serde_json::from_slice(&raw).with_context(|| format!("decoding {}", path.display()))?;
+    let Some(remote) = file.remotes.into_iter().find(|r| r.name == name) else {
+        return Ok(None);
+    };
+    check_remote(&remote)?;
+    Ok(Some(remote))
+}
+
+fn token(remote: &Remote) -> Result<Option<String>> {
+    let Some(var) = &remote.token_env else {
+        return Ok(None);
+    };
+    let value = std::env::var(var).unwrap_or_default();
+    ensure!(
+        !value.trim().is_empty(),
+        "the host has no value for the token variable of remote {}",
+        remote.name
+    );
+    Ok(Some(value.trim().to_string()))
+}
+
+/// A throwaway bare repository on the host.
+struct Repo {
+    dir: PathBuf,
+    token: Option<String>,
+    url: String,
+}
+
+impl Repo {
+    async fn git(&self, args: &[&str], stdin: Option<&[u8]>) -> Result<Vec<u8>> {
+        let mut cmd = Command::new("git");
+        for (key, _) in std::env::vars_os() {
+            if key.to_str().is_some_and(|k| k.starts_with("GIT_")) {
+                cmd.env_remove(key);
+            }
+        }
+        cmd.arg("--git-dir")
+            .arg(self.dir.join("repo.git"))
+            .args([
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "core.protectHFS=true",
+                "-c",
+                "core.protectNTFS=true",
+            ])
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_ALLOW_PROTOCOL", "https:ssh:file")
+            .env("GIT_AUTHOR_NAME", "Sentra Agent Runtime")
+            .env("GIT_AUTHOR_EMAIL", "sentra-agent@localhost")
+            .env("GIT_COMMITTER_NAME", "Sentra Agent Runtime")
+            .env("GIT_COMMITTER_EMAIL", "sentra-agent@localhost")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        let basic = self.token.as_ref().map(|t| {
+            base64::engine::general_purpose::STANDARD.encode(format!("x-access-token:{t}"))
+        });
+        if let Some(basic) = &basic {
+            // In the environment, not the argument list, where other users of the host could read it.
+            cmd.env("GIT_CONFIG_COUNT", "1")
+                .env("GIT_CONFIG_KEY_0", format!("http.{}.extraHeader", self.url))
+                .env(
+                    "GIT_CONFIG_VALUE_0",
+                    format!("Authorization: Basic {basic}"),
+                );
+        }
+        let mut child = cmd.spawn().context("starting git on the host")?;
+        let mut pipe = child.stdin.take().context("git stdin")?;
+        if let Some(bytes) = stdin {
+            pipe.write_all(bytes).await?;
+        }
+        drop(pipe);
+        let out = tokio::time::timeout(GIT_TIMEOUT, child.wait_with_output())
+            .await
+            .context("git timed out")??;
+        if !out.status.success() {
+            let mut why = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            for secret in [self.token.as_deref(), basic.as_deref()]
+                .into_iter()
+                .flatten()
+            {
+                why = why.replace(secret, "[redacted]");
+            }
+            why.truncate(why.floor_char_boundary(600));
+            bail!("git {} failed: {why}", args.first().unwrap_or(&""));
+        }
+        Ok(out.stdout)
+    }
+
+    async fn line(&self, args: &[&str], stdin: Option<&[u8]>) -> Result<String> {
+        Ok(String::from_utf8(self.git(args, stdin).await?)?
+            .trim()
+            .to_string())
+    }
+
+    /// The mode of `path` in `commit`, or `None` when it is not there.
+    async fn mode_of(&self, commit: &str, path: &str) -> Result<Option<String>> {
+        let out = self
+            .line(
+                &["--literal-pathspecs", "ls-tree", commit, "--", path],
+                None,
+            )
+            .await?;
+        Ok(out.split_whitespace().next().map(str::to_string))
+    }
+}
+
+/// The repository path of a guest path under `root`, or `None` when it is outside it.
+fn repo_path(root: &str, guest: &str) -> Option<Result<String, &'static str>> {
+    let rest = guest
+        .strip_prefix(root.trim_end_matches('/'))?
+        .strip_prefix('/')?;
+    let bad = rest
+        .chars()
+        .any(|c| c.is_control() || c == '"' || c == '\\')
+        || rest
+            .split('/')
+            .any(|p| p.is_empty() || p == "." || p == ".." || p.eq_ignore_ascii_case(".git"));
+    Some(if bad {
+        Err("a path Git cannot safely carry")
+    } else {
+        Ok(rest.to_string())
+    })
+}
+
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+enum GuestFile {
+    Content(Vec<u8>),
+    Directory,
+    Absent,
+}
+
+async fn read_guest(state: &AppState, session: &SessionRecord, path: &str) -> Result<GuestFile> {
+    let command = format!(
+        "f={}; if [ -L \"$f\" ]; then exit 3; elif [ -d \"$f\" ]; then exit 4; elif [ ! -e \"$f\" ]; then exit 5; \
+         elif [ ! -f \"$f\" ] || [ \"$(wc -c < \"$f\")\" -gt {MAX_FILE_BYTES} ]; then exit 6; else base64 < \"$f\"; fi",
+        shell_quote(path)
+    );
+    let out = state
+        .fluxvm
+        .process_for_session(
+            session.confidential.as_ref(),
+            session.sandbox_id,
+            &command,
+            Some(20),
+        )
+        .await
+        .context("reading a file from the sandbox")?;
+    let field = |name: &str| {
+        out.get(name)
+            .or_else(|| out.get("data").and_then(|d| d.get(name)))
+            .cloned()
+    };
+    match field("exit_code").and_then(|v| v.as_i64()) {
+        Some(0) => {}
+        Some(3) => bail!("{path} is a symbolic link, which cannot be published"),
+        Some(4) => return Ok(GuestFile::Directory),
+        Some(5) => return Ok(GuestFile::Absent),
+        Some(6) => bail!("{path} is not a regular file of at most {MAX_FILE_BYTES} bytes"),
+        _ => bail!("the sandbox could not read {path}"),
+    }
+    let text: String = field("stdout")
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(text)
+        .with_context(|| format!("the sandbox returned an unreadable copy of {path}"))?;
+    Ok(GuestFile::Content(bytes))
+}
+
+struct Built {
+    commit: String,
+    diff: String,
+    files: Vec<Value>,
+    skipped: Vec<Value>,
+}
+
+/// Commit the changeset's files on top of the base branch, in the host's own repository.
+async fn build(
+    state: &AppState,
+    session: &SessionRecord,
+    remote: &Remote,
+    repo: &Repo,
+    changeset: &crate::fluxvm::Changeset,
+    message: &str,
+    base_commit: Option<&str>,
+) -> Result<Built> {
+    repo.git(&["init", "--quiet", "--bare", "--template="], None)
+        .await?;
+    let base_ref = format!("refs/heads/{}", remote.base);
+    let mut fetch = vec!["fetch", "--quiet", "--no-tags"];
+    // An older starting point needs history to check that it is on the base branch.
+    if base_commit.is_none() {
+        fetch.push("--depth=1");
+    }
+    fetch.extend(["--", &remote.url, &base_ref]);
+    repo.git(&fetch, None).await?;
+    let tip = repo
+        .line(&["rev-parse", "--verify", "FETCH_HEAD^{commit}"], None)
+        .await?;
+    let parent = match base_commit {
+        None => tip,
+        Some(c) => {
+            ensure!(
+                matches!(c.len(), 40 | 64) && c.bytes().all(|b| b.is_ascii_hexdigit()),
+                "base_commit must be a full commit id"
+            );
+            repo.git(&["merge-base", "--is-ancestor", c, &tip], None)
+                .await
+                .context("base_commit is not on the base branch")?;
+            c.to_string()
+        }
+    };
+    let index = repo.dir.join("repo.git/index");
+    let _ = tokio::fs::remove_file(&index).await;
+    repo.git(&["read-tree", &parent], None).await?;
+
+    let mut files = Vec::new();
+    let mut skipped = Vec::new();
+    let mut seen = 0usize;
+    for kind in ["added", "modified", "deleted"] {
+        let paths = changeset.changes.get(kind).and_then(Value::as_array);
+        for guest in paths.into_iter().flatten().filter_map(Value::as_str) {
+            let path = match repo_path(&remote.guest_root, guest) {
+                None => {
+                    skipped.push(json!({"path": guest, "why": "outside the repository"}));
+                    continue;
+                }
+                Some(Err(why)) => bail!("{guest}: {why}"),
+                Some(Ok(p)) => p,
+            };
+            seen += 1;
+            ensure!(seen <= MAX_FILES, "more than {MAX_FILES} changed files");
+            let before = repo.mode_of(&parent, &path).await?;
+            if let Some(mode) = before.as_deref() {
+                ensure!(
+                    matches!(mode, "100644" | "100755" | "040000"),
+                    "{path} is a link or a submodule in the repository"
+                );
+            }
+            let content = read_guest(state, session, guest).await?;
+            if kind == "deleted" {
+                ensure!(
+                    matches!(content, GuestFile::Absent),
+                    "{path} exists again in the sandbox; it changed after the changeset"
+                );
+                match before.as_deref() {
+                    Some("100644" | "100755") => {
+                        let entry = format!("0 {}\t{path}\n", "0".repeat(parent.len()));
+                        repo.git(&["update-index", "--index-info"], Some(entry.as_bytes()))
+                            .await?;
+                        files.push(json!({"path": path, "change": "deleted"}));
+                    }
+                    Some(_) => skipped.push(
+                        json!({"path": guest, "why": "a directory: only listed files are removed"}),
+                    ),
+                    None => {
+                        skipped.push(json!({"path": guest, "why": "not in the repository"}));
+                    }
+                }
+                continue;
+            }
+            let bytes = match content {
+                GuestFile::Content(b) => b,
+                GuestFile::Directory => continue,
+                GuestFile::Absent => {
+                    bail!("{path} is gone from the sandbox; it changed after the changeset")
+                }
+            };
+            ensure!(
+                before.as_deref() != Some("040000"),
+                "{path} is a directory in the repository"
+            );
+            let staged = changeset.staged.get(guest);
+            if let Some(size) = staged.and_then(|s| s.get("size")).and_then(Value::as_u64) {
+                ensure!(
+                    size == bytes.len() as u64,
+                    "{path} is not the size the changeset wrote; it changed since, or the read was cut short"
+                );
+            }
+            let text = std::str::from_utf8(&bytes)
+                .ok()
+                .filter(|t| !t.contains('\0'));
+            let text = text.with_context(|| format!("{path} is not a text file"))?;
+            let secrets = crate::l7::scan(text);
+            ensure!(
+                secrets.is_empty(),
+                "{path} looks like it holds a secret ({})",
+                secrets.join(", ")
+            );
+            let executable = match staged.and_then(|s| s.get("mode")).and_then(Value::as_u64) {
+                Some(mode) => mode & 0o111 != 0,
+                None => before.as_deref() == Some("100755"),
+            };
+            let mode = if executable { "100755" } else { "100644" };
+            let blob = repo
+                .line(
+                    &["hash-object", "-w", "--stdin", "--no-filters"],
+                    Some(&bytes),
+                )
+                .await?;
+            let entry = format!("{mode},{blob},{path}");
+            repo.git(&["update-index", "--add", "--cacheinfo", &entry], None)
+                .await?;
+            files.push(json!({"path": path, "change": kind}));
+        }
+    }
+    let tree = repo.line(&["write-tree"], None).await?;
+    let parent_tree = repo
+        .line(&["rev-parse", &format!("{parent}^{{tree}}")], None)
+        .await?;
+    ensure!(
+        tree != parent_tree,
+        "nothing to publish: the repository already matches, or no change is under {}",
+        remote.guest_root
+    );
+    let commit = repo
+        .line(
+            &["commit-tree", &tree, "-p", &parent],
+            Some(message.as_bytes()),
+        )
+        .await?;
+    let diff = repo
+        .git(
+            &[
+                "diff-tree",
+                "-r",
+                "-p",
+                "--text",
+                "--no-renames",
+                "--no-ext-diff",
+                "--no-textconv",
+                &parent,
+                &commit,
+            ],
+            None,
+        )
+        .await?;
+    ensure!(
+        diff.len() <= MAX_DIFF_BYTES,
+        "the diff is over {MAX_DIFF_BYTES} bytes, more than a person can be shown in full"
+    );
+    Ok(Built {
+        commit,
+        diff: String::from_utf8_lossy(&diff).into_owned(),
+        files,
+        skipped,
+    })
+}
+
+fn work_dir(state: &AppState, approval: Uuid) -> PathBuf {
+    state
+        .config
+        .state_dir
+        .join("git-publish")
+        .join(approval.to_string())
+}
+
+async fn discard(dir: &FsPath) {
+    if let Err(error) = tokio::fs::remove_dir_all(dir).await {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            tracing::warn!(%error, "failed to remove a git publication directory");
+        }
+    }
+}
+
+async fn audit(
+    state: &AppState,
+    session: Uuid,
+    phase: AuditPhase,
+    action: &str,
+    subject: Option<String>,
+    detail: Value,
+) {
+    if let Err(error) = state
+        .store
+        .audit
+        .append(Some(session), phase, action.to_string(), subject, detail)
+        .await
+    {
+        tracing::error!(%error, "failed to write audit entry");
+    }
+}
+
+fn published(record: &ApprovalRecord) -> bool {
+    record
+        .planned_action
+        .as_ref()
+        .is_some_and(|p| p.get("result").is_some())
+}
+
+/// Whether `POST /approvals/{id}/retry-apply` may try this publication again.
+pub(crate) fn retryable(record: &ApprovalRecord) -> bool {
+    record.kind == ApprovalKind::GitPublish
+        && record.status == ApprovalStatus::Approved
+        && !published(record)
+}
+
+fn changeset_of(record: &ApprovalRecord) -> Option<&str> {
+    record
+        .planned_action
+        .as_ref()?
+        .get("changeset_id")?
+        .as_str()
+}
+
+/// `POST /v1/sessions/{id}/changesets/{cs}/publish` (operator): prepare a publication and ask a person about it.
+pub(crate) async fn publish_changeset(
+    State(state): State<Arc<AppState>>,
+    Path((id, cs)): Path<(Uuid, Uuid)>,
+    Json(req): Json<PublishRequest>,
+) -> Result<(StatusCode, Json<ApprovalRecord>), ApiError> {
+    let session = state
+        .store
+        .get_session(id)
+        .await
+        .ok_or_else(|| ApiError::not_found("session not found"))?;
+    if session.status.is_terminal() || session.sandbox_released {
+        return Err(ApiError::conflict(
+            "the session has ended; its files can no longer be read",
+        ));
+    }
+    if session.shadow {
+        return Err(ApiError::conflict("a shadow session cannot publish"));
+    }
+    let remote = load_remote(&state, &req.remote)
+        .await
+        .map_err(|e| ApiError::internal(format!("{e:#}")))?
+        .ok_or_else(|| ApiError::not_found("no such git remote is configured"))?;
+    if !remote.agents.contains(&session.agent) {
+        return Err(ApiError::forbidden(
+            "this agent may not publish to that remote",
+        ));
+    }
+    let title = req
+        .title
+        .unwrap_or_else(|| format!("Agent changes from session {}", &id.to_string()[..8]));
+    let description = req.description.unwrap_or_default();
+    if title.trim().is_empty() || title.len() > 200 || title.chars().any(char::is_control) {
+        return Err(ApiError::bad_request(
+            "title must be one line of at most 200 bytes",
+        ));
+    }
+    if description.len() > 20_000 {
+        return Err(ApiError::bad_request("description is too long"));
+    }
+    if !crate::l7::scan(&format!("{title}\n{description}")).is_empty() {
+        return Err(ApiError::bad_request(
+            "the title or description looks like it holds a secret",
+        ));
+    }
+
+    let _guard = LOCK.lock().await;
+    let cs_text = cs.to_string();
+    let approvals = state.store.approvals_of_session(id).await;
+    if !approvals.iter().any(|a| {
+        a.kind == ApprovalKind::Changeset
+            && a.status == ApprovalStatus::Approved
+            && a.apply_error.is_none()
+            && changeset_of(a) == Some(cs_text.as_str())
+    }) {
+        return Err(ApiError::conflict(
+            "only a changeset that was approved and applied can be published",
+        ));
+    }
+    if approvals.iter().any(|a| {
+        a.kind == ApprovalKind::GitPublish
+            && matches!(a.status, ApprovalStatus::Pending | ApprovalStatus::Approved)
+            && changeset_of(a) == Some(cs_text.as_str())
+            && a.planned_action.as_ref().and_then(|p| p["remote"].as_str()) == Some(&remote.name)
+    }) {
+        return Err(ApiError::conflict(
+            "this changeset already has a publication for that remote",
+        ));
+    }
+    let changeset = state
+        .fluxvm
+        .get_changeset(session.sandbox_id, cs)
+        .await
+        .map_err(|e| ApiError::bad_gateway(format!("changeset: {e:#}")))?;
+    if changeset.state != "applied" {
+        return Err(ApiError::conflict(format!(
+            "the changeset is {}, not applied",
+            changeset.state
+        )));
+    }
+
+    let approval = Uuid::new_v4();
+    let dir = work_dir(&state, approval);
+    let branch = format!(
+        "sentra/{}-{}",
+        &id.simple().to_string()[..8],
+        &approval.simple().to_string()[..8]
+    );
+    let footer = format!(
+        "Sentra session {id}, agent {}, changeset {cs}.",
+        session.agent
+    );
+    let description = if description.trim().is_empty() {
+        footer
+    } else {
+        format!("{description}\n\n{footer}")
+    };
+    let prepared = async {
+        tokio::fs::create_dir_all(&dir).await?;
+        let repo = Repo {
+            dir: dir.clone(),
+            token: token(&remote)?,
+            url: remote.url.clone(),
+        };
+        let built = build(
+            &state,
+            &session,
+            &remote,
+            &repo,
+            &changeset,
+            &format!("{title}\n\n{description}\n"),
+            req.base_commit.as_deref(),
+        )
+        .await?;
+        let plan = Plan {
+            session_id: id,
+            changeset_id: cs,
+            remote: remote.name.clone(),
+            url: remote.url.clone(),
+            base: remote.base.clone(),
+            branch: branch.clone(),
+            commit: built.commit.clone(),
+            title: title.clone(),
+            description: description.clone(),
+            pull_request: remote.pull_request.clone(),
+        };
+        tokio::fs::write(dir.join("plan.json"), serde_json::to_vec(&plan)?).await?;
+        anyhow::Ok(built)
+    }
+    .await;
+    let built = match prepared {
+        Ok(b) => b,
+        Err(e) => {
+            discard(&dir).await;
+            let why = format!("{e:#}");
+            audit(
+                &state,
+                id,
+                AuditPhase::Failed,
+                "git.prepare",
+                Some(remote.name.clone()),
+                json!({"changeset_id": cs, "error": why}),
+            )
+            .await;
+            return Err(ApiError::conflict(format!("cannot publish: {why}")));
+        }
+    };
+
+    let target = match &remote.pull_request {
+        Some(pr) => format!("push {branch} and open a draft pull request on {}", pr.repo),
+        None => format!("push {branch}"),
+    };
+    let record = ApprovalRecord {
+        id: approval,
+        session_id: id,
+        kind: ApprovalKind::GitPublish,
+        subject: Some(format!("{}:{branch}", remote.name)),
+        planned_action: Some(json!({
+            "changeset_id": cs,
+            "remote": remote.name,
+            "base": remote.base,
+            "branch": branch,
+            "commit": built.commit,
+            "title": title,
+            "description": description,
+            "pull_request": remote.pull_request.as_ref().map(|p| &p.repo),
+            "files": built.files,
+            "skipped": built.skipped,
+        })),
+        prompt: format!("Publish to {}: {target}?", remote.name),
+        status: ApprovalStatus::Pending,
+        comment: None,
+        created_at: Utc::now(),
+        decided_at: None,
+        source_seq: None,
+        broker_held: false,
+        grant_scope: None,
+        // Source code stays out of the journal and webhooks, and is dropped once decided.
+        preview: Some(json!({"kind": "git publish", "fields": [
+            {"label": "Remote", "value": format!("{} ({})", remote.name, remote.url)},
+            {"label": "Title", "value": title},
+            {"label": "Diff", "value": built.diff},
+        ]})),
+        apply_error: None,
+        decided_by: None,
+    };
+    state
+        .store
+        .save_approval(record.clone())
+        .await
+        .map_err(ApiError::internal)?;
+    crate::app::audit_approval_planned(&state, &record).await;
+    Ok((StatusCode::CREATED, Json(record)))
+}
+
+/// Push the planned commit to its new branch. A branch that already holds that commit is left alone, so a retry after a
+/// failed pull request does not push twice.
+async fn push(repo: &Repo, plan: &Plan) -> Result<()> {
+    let full = format!("refs/heads/{}", plan.branch);
+    let existing = repo
+        .line(&["ls-remote", "--", &plan.url, &full], None)
+        .await?;
+    if let Some(sha) = existing.split_whitespace().next() {
+        ensure!(
+            sha == plan.commit,
+            "branch {} already exists with other commits",
+            plan.branch
+        );
+        return Ok(());
+    }
+    // An empty lease value: the push is refused if the branch has appeared since.
+    let lease = format!("--force-with-lease={full}:");
+    let spec = format!("{}:{full}", plan.commit);
+    repo.git(&["push", "--quiet", &lease, "--", &plan.url, &spec], None)
+        .await?;
+    Ok(())
+}
+
+/// The draft pull request for the pushed branch, opened once.
+async fn pull_request(
+    state: &AppState,
+    plan: &Plan,
+    target: &PullRequestTarget,
+    token: &str,
+) -> Result<String> {
+    let url = format!(
+        "{}/repos/{}/pulls",
+        target.api_url.trim_end_matches('/'),
+        target.repo
+    );
+    let owner = target.repo.split('/').next().unwrap_or_default();
+    let head = format!("{owner}:{}", plan.branch);
+    let send = |request: reqwest::RequestBuilder| {
+        request
+            .bearer_auth(token)
+            .header("accept", "application/vnd.github+json")
+            .header("user-agent", "sentra-agent-runtime")
+            .send()
+    };
+    let mut listing = url::Url::parse(&url)?;
+    listing
+        .query_pairs_mut()
+        .append_pair("head", &head)
+        .append_pair("state", "all");
+    let found = send(state.egress_http.get(listing.as_str())).await?;
+    ensure!(
+        found.status().is_success(),
+        "the Git host answered {} when asked for pull requests",
+        found.status()
+    );
+    let found: Value = found.json().await?;
+    if let Some(existing) = found[0]["html_url"].as_str() {
+        return Ok(existing.to_string());
+    }
+    let made = send(state.egress_http.post(&url).json(&json!({
+        "title": plan.title,
+        "body": plan.description,
+        "head": plan.branch,
+        "base": plan.base,
+        "draft": true,
+    })))
+    .await?;
+    ensure!(
+        made.status().is_success(),
+        "the Git host answered {} when asked to open the pull request",
+        made.status()
+    );
+    let made: Value = made.json().await?;
+    made["html_url"]
+        .as_str()
+        .map(str::to_string)
+        .context("the Git host did not return the pull request's address")
+}
+
+/// One line of the audit record per write to the remote.
+async fn journal(
+    state: &AppState,
+    record: &ApprovalRecord,
+    plan: &Plan,
+    action: &str,
+    error: Option<&anyhow::Error>,
+) {
+    let mut detail = json!({"approval_id": record.id, "changeset_id": plan.changeset_id,
+        "branch": plan.branch, "commit": plan.commit});
+    let phase = match error {
+        None => AuditPhase::Performed,
+        Some(e) => {
+            detail["error"] = json!(format!("{e:#}"));
+            AuditPhase::Failed
+        }
+    };
+    audit(
+        state,
+        record.session_id,
+        phase,
+        action,
+        record.subject.clone(),
+        detail,
+    )
+    .await;
+}
+
+async fn run(state: &AppState, record: &ApprovalRecord) -> Result<Value> {
+    let dir = work_dir(state, record.id);
+    let raw = tokio::fs::read(dir.join("plan.json"))
+        .await
+        .context("there is no prepared publication for this approval")?;
+    let plan: Plan = serde_json::from_slice(&raw)?;
+    let pinned = record
+        .planned_action
+        .as_ref()
+        .and_then(|p| p["commit"].as_str());
+    ensure!(
+        plan.session_id == record.session_id && pinned == Some(plan.commit.as_str()),
+        "the prepared publication does not match what was approved"
+    );
+    let remote = load_remote(state, &plan.remote)
+        .await?
+        .context("the remote is no longer configured")?;
+    let session = state
+        .store
+        .get_session(record.session_id)
+        .await
+        .context("session not found")?;
+    ensure!(
+        remote.url == plan.url
+            && remote.base == plan.base
+            && remote.pull_request == plan.pull_request
+            && remote.agents.contains(&session.agent),
+        "the remote's configuration changed after this was prepared"
+    );
+    let token = token(&remote)?;
+    let repo = Repo {
+        dir,
+        token: token.clone(),
+        url: plan.url.clone(),
+    };
+    let pushed = push(&repo, &plan).await;
+    journal(state, record, &plan, "git.push", pushed.as_ref().err()).await;
+    pushed?;
+    let mut result = json!({"branch": plan.branch, "commit": plan.commit});
+    if let Some(target) = &plan.pull_request {
+        let opened = pull_request(state, &plan, target, token.as_deref().unwrap_or_default()).await;
+        journal(
+            state,
+            record,
+            &plan,
+            "git.pull_request",
+            opened.as_ref().err(),
+        )
+        .await;
+        result["pull_request_url"] = json!(opened?);
+    }
+    Ok(result)
+}
+
+/// Carry out a decided `git-publish` approval. Returns the record with its result.
+pub(crate) async fn settle(
+    state: &AppState,
+    record: &ApprovalRecord,
+) -> Result<ApprovalRecord, ApiError> {
+    let _guard = LOCK.lock().await;
+    let record = state
+        .store
+        .get_approval(record.id)
+        .await
+        .ok_or_else(|| ApiError::not_found("approval not found"))?;
+    if record.status != ApprovalStatus::Approved {
+        discard(&work_dir(state, record.id)).await;
+        return Ok(record);
+    }
+    if published(&record) {
+        return Ok(record);
+    }
+    match run(state, &record).await {
+        Ok(result) => {
+            let updated = state
+                .store
+                .set_publish_result(record.id, result)
+                .await
+                .map_err(ApiError::internal)?
+                .unwrap_or(record);
+            discard(&work_dir(state, updated.id)).await;
+            Ok(updated)
+        }
+        Err(e) => {
+            let why = format!("{e:#}");
+            if let Err(error) = state.store.set_apply_error(record.id, why.clone()).await {
+                tracing::error!(%error, approval_id = %record.id, "failed to record the publish error");
+            }
+            Err(ApiError::bad_gateway(format!(
+                "your decision is recorded, but the changes were not fully published: {why}"
+            )))
+        }
+    }
+}
+
+/// Remove what a session's undecided or failed publications left on the host.
+pub(crate) async fn forget_session(state: &AppState, session: Uuid) {
+    for record in state.store.approvals_of_session(session).await {
+        if record.kind == ApprovalKind::GitPublish {
+            discard(&work_dir(state, record.id)).await;
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "git_publish_tests.rs"]
+mod tests;

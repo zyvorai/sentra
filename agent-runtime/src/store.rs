@@ -1622,6 +1622,34 @@ impl Store {
         Ok(Some(updated))
     }
 
+    /// Record what an approved `git-publish` approval did, and clear an earlier failure.
+    pub async fn set_publish_result(
+        &self,
+        id: Uuid,
+        result: serde_json::Value,
+    ) -> Result<Option<ApprovalRecord>> {
+        let mut map = self.approvals.write().await;
+        let Some(record) = map.get_mut(&id) else {
+            return Ok(None);
+        };
+        if record.status != ApprovalStatus::Approved {
+            return Ok(None);
+        }
+        let Some(planned) = record
+            .planned_action
+            .as_mut()
+            .and_then(|p| p.as_object_mut())
+        else {
+            return Ok(None);
+        };
+        planned.insert("result".into(), result);
+        record.apply_error = None;
+        let updated = record.clone();
+        self.persist_vec("approvals.json", &map.values().cloned().collect::<Vec<_>>())
+            .await?;
+        Ok(Some(updated))
+    }
+
     /// Record that an approved approval could not be carried out. Only an approved record takes it.
     pub async fn set_apply_error(&self, id: Uuid, error: String) -> Result<Option<ApprovalRecord>> {
         let mut map = self.approvals.write().await;
