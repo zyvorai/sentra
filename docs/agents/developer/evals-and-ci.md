@@ -65,6 +65,14 @@ curl -s -H "Authorization: Bearer $SENTRA_AGENT_TOKEN" $SENTRA_AGENT_URL/v1/agen
 
 `state` is `evaluating`, `released`, `held` or `superseded` (a newer deploy or a promote came first). Promoting or canarying a version that was not released answers 409; an operator can force it with `"override_gate": true` on the promote, or `"skip_eval_gate": true` on the canary (which then also needs the override to be made live).
 
+The same thing from the command line, with the operator token. It exits 0 when the version was released, 2 when it was not (held, still scoring or superseded) and 1 on an error:
+
+```bash
+sentra-agent release ops-healthcheck
+```
+
+In the console, an admin sees it under an agent's **Versions**: the state, the reason and both versions' scores on each golden set. When **Make live** is refused, the reason is shown and the button becomes **Override and make live**. That is the same `override_gate` as above and needs the same admin rights as any promote.
+
 An agent's first deploy, or a redeploy after it was retired, has nothing to be compared with and goes live at once. A restart during scoring holds the version; deploy it again.
 
 ## What was checked

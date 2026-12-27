@@ -14,7 +14,7 @@ python3 scripts/docs/agent_routes.py          # write this page
 python3 scripts/docs/agent_routes.py --check  # exit 1 if this page is out of date
 ```
 
-249 routes in all: 245 on the runtime API, 4 on the broker port, and 112 in the console gateway table. Not yet described: 180 of 249 runtime and broker routes.
+249 routes in all: 245 on the runtime API, 4 on the broker port, and 113 in the console gateway table. Not yet described: 180 of 249 runtime and broker routes.
 
 ## How callers are told apart
 
@@ -585,6 +585,7 @@ The console daemon (`sentrad`) forwards a fixed set of runtime routes at `/api/a
 | POST | `/api/agent/agents/{name}/promote` | `/v1/agents/{name}/promote` | Admin |  |
 | POST | `/api/agent/agents/{name}/redteam` | `/v1/agents/{name}/redteam` | Admin |  |
 | PUT | `/api/agent/agents/{name}/redteam-schedule` | `/v1/agents/{name}/redteam-schedule` | Admin |  |
+| GET | `/api/agent/agents/{name}/release` | `/v1/agents/{name}/release` | Admin |  |
 | POST | `/api/agent/agents/{name}/shadow` | `/v1/agents/{name}/shadow` | Admin |  |
 | GET | `/api/agent/agents/{name}/versions` | `/v1/agents/{name}/versions` | Read |  |
 | GET | `/api/agent/agents/{name}/versions/{version}/bom` | `/v1/agents/{name}/versions/{version}/bom` | Admin |  |

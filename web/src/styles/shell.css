@@ -1338,6 +1338,16 @@
 .sn-canary p {
   margin: 0;
 }
+.sn-release {
+  overflow-wrap: anywhere;
+}
+.sn-release[data-state='held'] {
+  background: color-mix(in srgb, var(--zf-warning) 14%, transparent);
+}
+.sn-release ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
 .sn-canary button {
   justify-self: start;
 }

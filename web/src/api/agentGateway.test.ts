@@ -19,19 +19,23 @@ describe('agentPath', () => {
 })
 
 describe('promoteAgentVersion', () => {
-  const sent = async (requireEval?: boolean) => {
+  const sent = async (requireEval?: boolean, override?: boolean) => {
     const calls: { url: string; body: unknown }[] = []
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} })
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       calls.push({ url, body: JSON.parse(String(init?.body ?? 'null')) })
       return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
     })
-    await promoteAgentVersion('a', 'v1', requireEval)
+    await promoteAgentVersion('a', 'v1', requireEval, override)
     vi.unstubAllGlobals()
     return calls[0]
   }
   it('only asks the runtime to check evals when told to', async () => {
     expect((await sent())?.body).toEqual({ version: 'v1' })
     expect((await sent(true))?.body).toEqual({ version: 'v1', require_eval: true })
+  })
+  it('overrides the golden set only when told to', async () => {
+    expect((await sent(false, false))?.body).toEqual({ version: 'v1' })
+    expect((await sent(false, true))?.body).toEqual({ version: 'v1', override_gate: true })
   })
 })

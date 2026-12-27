@@ -55,6 +55,7 @@ export class Sentra {
     this.agents = {
       list: async () => (await this.request("GET", "/v1/agents")).items,
       get: async (name) => this.request("GET", `/v1/agents/${encodeURIComponent(name)}`),
+      release: async (name) => this.request("GET", `/v1/agents/${encodeURIComponent(name)}/release`),
       warmPool: async (name) => this.request("GET", `/v1/agents/${encodeURIComponent(name)}/warm-pool`),
       reconcileWarmPool: async (name) => this.request("POST", `/v1/agents/${encodeURIComponent(name)}/warm-pool`, {}),
     };

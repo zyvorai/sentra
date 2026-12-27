@@ -417,6 +417,10 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         (["agents", name, "canary"], "POST" | "DELETE") if is_agent_name(name) => {
             Some(rule(format!("/v1/agents/{name}/canary"), Access::Admin))
         }
+        // A gated release carries eval scores and failure text, so it is admin only, like evals.
+        (["agents", name, "release"], "GET") if is_agent_name(name) => {
+            Some(rule(format!("/v1/agents/{name}/release"), Access::Admin))
+        }
         (["agents", name, "promote"], "POST") if is_agent_name(name) => {
             Some(rule(format!("/v1/agents/{name}/promote"), Access::Admin))
         }
@@ -811,6 +815,17 @@ mod tests {
         assert!(classify(&Method::POST, "agents/code-fixer/versions").is_none());
         assert!(classify(&Method::GET, "agents/../versions").is_none());
         assert!(classify(&Method::POST, "agents/a%2fb/promote").is_none());
+    }
+
+    #[test]
+    fn a_gated_release_is_admin_read_only() {
+        let r = get("agents/code-fixer/release").unwrap();
+        assert_eq!(r.upstream, "/v1/agents/code-fixer/release");
+        assert_eq!(r.access, Access::Admin);
+        for method in [Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
+            assert!(classify(&method, "agents/code-fixer/release").is_none());
+        }
+        assert!(get("agents/../release").is_none());
     }
 
     #[test]
