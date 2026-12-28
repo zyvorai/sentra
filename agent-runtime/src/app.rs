@@ -1400,6 +1400,8 @@ async fn admit_session(
     // A child is handed work by its parent, so what the parent had read stays with it, along with the hold on writes.
     let mut inherited_taint = inherited_taint;
     let mut taint_held = false;
+    // The child also starts with the parent's tool history, for history conditions in tool rules.
+    let mut mcp_calls = std::collections::BTreeMap::new();
     if let Some(parent_id) = req.parent_session_id {
         let parent = state
             .store
@@ -1410,6 +1412,7 @@ async fn admit_session(
             return Err(ApiError::conflict("parent session is not active"));
         }
         crate::schedules::delegation_allowed(&state, parent_id).await?;
+        mcp_calls = parent.mcp_calls.clone();
         if !parent.tainted_by.is_empty() {
             // An agent version that cannot be read counts as holding writes.
             taint_held = parent.taint_held
@@ -1592,6 +1595,7 @@ async fn admit_session(
             taint_held,
             writes: 0,
             tool_calls: 0,
+            mcp_calls,
             shadow,
             waiting: false,
             confidential: confidential.clone(),
@@ -2572,6 +2576,7 @@ fn fork_child_record(
         taint_held: parent.taint_held,
         writes: parent.writes,
         tool_calls: parent.tool_calls,
+        mcp_calls: parent.mcp_calls.clone(),
         shadow: parent.shadow,
         waiting: false,
         confidential: None,
@@ -6776,6 +6781,7 @@ pub(crate) mod tests {
             taint_held: false,
             writes: 0,
             tool_calls: 0,
+            mcp_calls: Default::default(),
             shadow: false,
             waiting: false,
             confidential: None,
@@ -7172,6 +7178,7 @@ pub(crate) mod tests {
             taint_held: true,
             writes: 3,
             tool_calls: 5,
+            mcp_calls: Default::default(),
             shadow: true,
             waiting: false,
             confidential: None,
@@ -7189,6 +7196,7 @@ pub(crate) mod tests {
         assert_eq!(child.tainted_by, parent.tainted_by);
         assert!(child.taint_held, "the hold on writes is forked too");
         assert_eq!((child.writes, child.tool_calls), (3, 5));
+        assert_eq!(child.mcp_calls.get("files/read_file"), Some(&2));
         assert!(child.shadow, "a shadow run's fork stays unable to write");
         assert_eq!(child.user_id.as_deref(), Some("alice"));
         assert_eq!(
@@ -7394,6 +7402,7 @@ pub(crate) mod tests {
                 s.tainted_by = vec!["evil.example".into()];
                 s.writes = 3;
                 s.tool_calls = 5;
+                s.mcp_calls.insert("files/read_file".into(), 2);
             })
             .await
             .unwrap();

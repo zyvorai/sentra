@@ -975,6 +975,10 @@ pub struct SessionRecord {
     /// Brokered requests this session has made (see [`SequencePolicy::max_tool_calls`]).
     #[serde(default)]
     pub tool_calls: u32,
+    /// MCP tool calls the gateway has let through, by `server/tool` (see `tool_conditions`). Copied to children and
+    /// forks, so a history rule is not shed by handing the next step to another session.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub mcp_calls: std::collections::BTreeMap<String, u32>,
     /// A shadow run (see `shadow`): the broker refuses writes, so replaying a past input cannot repeat its side effects.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shadow: bool,
@@ -1434,6 +1438,8 @@ pub enum ApprovalKind {
     Changeset,
     /// Pushing an applied changeset to a Git remote (see `git_publish`).
     GitPublish,
+    /// One tool call held by the host until a person decides (see `tool_approval`).
+    Tool,
 }
 
 impl ApprovalKind {
@@ -1445,6 +1451,7 @@ impl ApprovalKind {
             Self::Send => "send",
             Self::Changeset => "changeset",
             Self::GitPublish => "git-publish",
+            Self::Tool => "tool",
         }
     }
 }

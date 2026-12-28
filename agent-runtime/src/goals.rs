@@ -1151,6 +1151,7 @@ pub(crate) mod tests {
                 taint_held: false,
                 writes: 0,
                 tool_calls: 0,
+                mcp_calls: Default::default(),
                 shadow: false,
                 waiting: false,
                 confidential: None,

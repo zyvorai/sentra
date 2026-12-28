@@ -2,7 +2,7 @@
 import { ToolPreview, ToolHistory } from './ToolPreview'
 import { useCallback, useEffect, useState } from 'react'
 import { approveToolPin, getToolDryRun, getToolPins, putToolServer, type DryRunReport, type ToolPin, type ToolRule, type ToolServer } from '../api/agentGateway'
-import { ACTION_LABEL, findingText, PIN_LABEL, rulesProblem, serverBody, unreachableRules } from '../lib/toolRules'
+import { ACTION_LABEL, conditionText, findingText, PIN_LABEL, rulesProblem, serverBody, unreachableRules } from '../lib/toolRules'
 import { useToastContext } from '../contexts/ToastContext'
 import { formatUserError } from '../utils/apiError'
 
@@ -56,13 +56,14 @@ export default function ToolPolicy({ server, onSaved, onClose }: { server: ToolS
       <h2 className="sn-section" id="tool-policy-title">Rules for {server.name}</h2>
       <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" onClick={onClose}>Close</button>
     </div>
-    <p className="sn-card-sub">A tool is a name, or a prefix ending in * (delete_*). “Refuse” blocks the call. “Require a reason” blocks it unless the call includes a reason of 10 to 300 characters, which goes in the audit log. Refuse wins when both match.</p>
+    <p className="sn-card-sub">A tool is a name, or a prefix ending in * (delete_*). “Refuse” blocks the call. “Require a reason” blocks it unless the call includes a reason of 10 to 300 characters, which goes in the audit log. “Ask a person” holds the call until someone approves it. Refuse wins over the others. A rule can also carry conditions on the call’s arguments or the session; these are set through the API and kept when you save here.</p>
     {rules.length === 0 && <p className="sn-empty">No per-tool rules. Definition holds and broker limits still apply.</p>}
     <ul className="space-y-2">{rules.map((r, i) => <li key={i} className="gov-line">
       <input className="sn-input" aria-label={`Tool for rule ${i + 1}`} placeholder="delete_*" value={r.tool} onChange={e => update(i, { tool: e.target.value })} />
       <select className="sn-input" aria-label={`Action for rule ${i + 1}`} value={r.action} onChange={e => update(i, { action: e.target.value as ToolRule['action'] })}>
         {Object.entries(ACTION_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
+      {r.when?.length ? <span className="sn-card-sub">Only when {r.when.map(conditionText).join(' and ')}</span> : null}
       <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" aria-label={`Remove rule ${i + 1}`} onClick={() => setRules(rules.filter((_, j) => j !== i))}>Remove</button>
     </li>)}</ul>
     <button type="button" className="zf-btn zf-btn-sm" onClick={() => setRules([...rules, { tool: '', action: 'deny' }])}>Add a rule</button>

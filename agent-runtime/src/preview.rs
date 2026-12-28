@@ -103,6 +103,61 @@ fn clean(text: &str, max: usize) -> String {
     out
 }
 
+/// Longest rendering of a tool call's arguments that a person is asked to read.
+const MAX_ARGUMENT_CHARS: usize = 16_000;
+
+/// What a person is shown before approving a held tool call: all of its arguments, or nothing. Characters that would
+/// display differently from what they are come out as `\u` escapes rather than being dropped.
+pub fn tool_call(
+    server: &str,
+    tool: &str,
+    arguments: &Value,
+    justification: Option<&str>,
+) -> Result<Preview> {
+    let pretty = serde_json::to_string_pretty(arguments)?;
+    let shown = visible(&pretty);
+    if shown.chars().count() > MAX_ARGUMENT_CHARS {
+        bail!(
+            "the arguments are too large to review (the limit is {MAX_ARGUMENT_CHARS} characters)"
+        );
+    }
+    let mut p = Preview {
+        kind: "tool-call",
+        fields: vec![],
+    };
+    p.push("Server", server);
+    p.push("Tool", visible(tool));
+    p.fields.push(("Arguments".into(), shown));
+    if let Some(j) = justification {
+        p.push("Reason given by the agent", visible(j));
+    }
+    let secrets = crate::l7::scan(&arguments.to_string());
+    if !secrets.is_empty() {
+        p.push(
+            "Warning",
+            format!("looks like it carries: {}", secrets.join(", ")),
+        );
+    }
+    Ok(p)
+}
+
+fn visible(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        let hidden = (c.is_control() && c != '\n' && c != '\t')
+            || matches!(c, '\u{00AD}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}' | '\u{E0000}'..='\u{E007F}');
+        if hidden {
+            let mut units = [0u16; 2];
+            for unit in c.encode_utf16(&mut units) {
+                out.push_str(&format!("\\u{unit:04x}"));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 fn json_body(body: &[u8], limit: usize) -> Result<Value> {
     if body.len() > limit {
         bail!(

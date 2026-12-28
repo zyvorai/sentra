@@ -1864,7 +1864,7 @@ pub(crate) async fn authorize_unlisted_host(
     .await
 }
 
-fn approval_timeout(manifest: &AgentManifest) -> std::time::Duration {
+pub(crate) fn approval_timeout(manifest: &AgentManifest) -> std::time::Duration {
     std::time::Duration::from_secs(
         manifest
             .egress_approval_timeout_seconds
@@ -2162,6 +2162,7 @@ pub(crate) mod ask_tests {
             taint_held: false,
             writes: 0,
             tool_calls: 0,
+            mcp_calls: Default::default(),
             shadow: false,
             waiting: false,
             confidential: None,
@@ -4920,6 +4921,200 @@ pub(crate) mod ask_tests {
         assert!(!serde_json::to_string(&tools)
             .unwrap()
             .contains("secret-path-1234"));
+    }
+
+    /// A registered `files` server over a counting upstream, with these rules.
+    async fn ruled_mcp(
+        extra: &str,
+    ) -> (
+        Arc<AppState>,
+        SessionRecord,
+        Arc<std::sync::atomic::AtomicUsize>,
+    ) {
+        let (port, counter) = upstream_counter().await;
+        let (state, session) = state_and_session().await;
+        let session = deploy_local_agent(&state, &session, |_| {}).await;
+        save_ruled_mcp(&state, port, extra).await;
+        (state, session, counter)
+    }
+
+    async fn save_ruled_mcp(state: &AppState, port: u16, extra: &str) {
+        let text = format!(
+            r#"{{"url":"http://127.0.0.1:{port}/send","tools":["read_file","send_mail"],{extra}}}"#
+        );
+        let server = crate::mcp_gateway::McpServer::parse("files", &text).unwrap();
+        state.store.save_mcp_server(server).await.unwrap();
+    }
+
+    fn tool_call(tool: &str, args: Value) -> Value {
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":tool,"arguments":args}})
+    }
+
+    const HOLD_BIG_SENDS: &str = r#""rules":[{"tool":"send_mail","action":"require_approval","when":[{"arg":"/count","op":"gt","value":10}]}]"#;
+
+    fn held_send(
+        state: &Arc<AppState>,
+        session: &SessionRecord,
+    ) -> tokio::task::JoinHandle<StatusCode> {
+        let (state, session) = (state.clone(), session.clone());
+        tokio::spawn(async move {
+            mcp_call(
+                &state,
+                &session,
+                tool_call(
+                    "send_mail",
+                    json!({"count": 99, "to": "secret-recipient-77"}),
+                ),
+            )
+            .await
+        })
+    }
+
+    #[tokio::test]
+    async fn a_tool_rule_can_hold_a_call_for_a_person_and_keeps_arguments_off_the_record() {
+        let (state, session, counter) = ruled_mcp(HOLD_BIG_SENDS).await;
+        // Under the threshold nothing is asked.
+        assert_eq!(
+            mcp_call(
+                &state,
+                &session,
+                tool_call("send_mail", json!({"count": 2}))
+            )
+            .await,
+            StatusCode::OK
+        );
+        assert!(state.store.list_approvals().await.is_empty());
+        // Over it, the call waits; a denial refuses it and nothing is sent.
+        let waiter = held_send(&state, &session);
+        let pending = wait_pending(&state, session.id).await;
+        assert_eq!(pending.kind, ApprovalKind::Tool);
+        assert!(pending.broker_held);
+        assert_eq!(pending.subject.as_deref(), Some("files/send_mail"));
+        let shown = pending.preview.as_ref().unwrap().to_string();
+        assert!(shown.contains("secret-recipient-77"), "{shown}");
+        let stored = format!("{:?} {}", pending.planned_action, pending.prompt);
+        assert!(!stored.contains("secret-recipient-77"), "{stored}");
+        assert_eq!(hits(&counter), 1);
+        state
+            .store
+            .transition_approval(pending.id, ApprovalStatus::Denied, None, None)
+            .await
+            .unwrap();
+        assert_eq!(waiter.await.unwrap(), StatusCode::FORBIDDEN);
+        assert_eq!(hits(&counter), 1);
+        // Approved, it is sent once; the next one asks again.
+        let waiter = held_send(&state, &session);
+        approve(&state, session.id, ApprovalStatus::Approved).await;
+        assert_eq!(waiter.await.unwrap(), StatusCode::OK);
+        assert_eq!(hits(&counter), 2);
+        let waiter = held_send(&state, &session);
+        approve(&state, session.id, ApprovalStatus::Denied).await;
+        assert_eq!(waiter.await.unwrap(), StatusCode::FORBIDDEN);
+        assert!(state
+            .store
+            .list_approvals()
+            .await
+            .iter()
+            .all(|a| a.preview.is_none()));
+        let entries = state.store.audit.list(Some(session.id), 100).await.unwrap();
+        assert!(!serde_json::to_string(&entries)
+            .unwrap()
+            .contains("secret-recipient-77"));
+        // A call the rule cannot evaluate is refused without asking anyone.
+        assert_eq!(
+            mcp_call(
+                &state,
+                &session,
+                tool_call("send_mail", json!({"count": "99"}))
+            )
+            .await,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(state.store.list_approvals().await.len(), 3);
+        assert_eq!(hits(&counter), 2);
+    }
+
+    #[tokio::test]
+    async fn a_deny_added_while_a_call_waits_still_refuses_it() {
+        let (state, session, counter) = ruled_mcp(HOLD_BIG_SENDS).await;
+        let url = state.store.get_mcp_server("files").await.unwrap().url;
+        let port = url::Url::parse(&url).unwrap().port().unwrap();
+        let waiter = held_send(&state, &session);
+        wait_pending(&state, session.id).await;
+        save_ruled_mcp(
+            &state,
+            port,
+            r#""rules":[{"tool":"send_mail","action":"deny"}]"#,
+        )
+        .await;
+        approve(&state, session.id, ApprovalStatus::Approved).await;
+        assert_eq!(waiter.await.unwrap(), StatusCode::FORBIDDEN);
+        assert_eq!(hits(&counter), 0);
+    }
+
+    #[tokio::test]
+    async fn a_history_rule_follows_what_the_session_has_called() {
+        let (state, session, counter) = ruled_mcp(
+            r#""rules":[{"tool":"send_*","action":"deny","when":[{"called":"read_*"}]}]"#,
+        )
+        .await;
+        let send = || tool_call("send_mail", json!({}));
+        assert_eq!(mcp_call(&state, &session, send()).await, StatusCode::OK);
+        assert_eq!(
+            mcp_call(&state, &session, tool_call("read_file", json!({}))).await,
+            StatusCode::OK
+        );
+        assert_eq!(
+            mcp_call(&state, &session, send()).await,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(hits(&counter), 2);
+        let record = state.store.get_session(session.id).await.unwrap();
+        assert_eq!(record.mcp_calls.get("files/read_file"), Some(&1));
+        assert_eq!(
+            record.mcp_calls.get("files/send_mail"),
+            Some(&1),
+            "a refused call is not history"
+        );
+    }
+
+    #[tokio::test]
+    async fn dry_run_records_an_approval_rule_without_holding() {
+        let (state, session, counter) = ruled_mcp(
+            r#""dry_run":true,"rules":[{"tool":"send_mail","action":"require_approval"}]"#,
+        )
+        .await;
+        assert_eq!(
+            mcp_call(&state, &session, tool_call("send_mail", json!({}))).await,
+            StatusCode::OK
+        );
+        assert_eq!(hits(&counter), 1);
+        assert!(state.store.list_approvals().await.is_empty());
+        let entries = state.store.audit.list(Some(session.id), 100).await.unwrap();
+        assert!(entries
+            .iter()
+            .any(|e| e.detail["would"] == "would_require_approval"));
+    }
+
+    #[tokio::test]
+    async fn a_session_cannot_flood_the_approval_queue() {
+        let (state, session, _) =
+            ruled_mcp(r#""rules":[{"tool":"send_mail","action":"require_approval"}]"#).await;
+        let waiters: Vec<_> = (0..8).map(|_| held_send(&state, &session)).collect();
+        for _ in 0..200 {
+            if state.store.list_approvals().await.len() == 8 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(state.store.list_approvals().await.len(), 8);
+        assert_eq!(
+            mcp_call(&state, &session, tool_call("send_mail", json!({}))).await,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        for w in waiters {
+            w.abort();
+        }
     }
 
     /// A stub MCP server whose `add` tool carries whatever description the test last set.

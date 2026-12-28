@@ -145,11 +145,23 @@ export interface ToolPin {
   seen: string
 }
 
-export type ToolRuleAction = 'deny' | 'require_justification'
+export type ToolRuleAction = 'deny' | 'require_justification' | 'require_approval'
+/** One condition of a rule: an argument test, a history test or a taint test. Edited through the API. */
+export interface ToolCondition {
+  arg?: string
+  op?: string
+  value?: unknown
+  called?: string
+  server?: string
+  at_least?: number
+  tainted?: boolean
+}
 export interface ToolRule {
   /** A tool name, or a prefix ending in `*`. */
   tool: string
   action: ToolRuleAction
+  /** All must hold for the rule to apply. */
+  when?: ToolCondition[]
 }
 export interface DryRunReport {
   server: string

@@ -106,3 +106,19 @@ describe('rule preview', () => {
     expect(historyRows(report, '', '')).toHaveLength(2)
   })
 })
+
+describe('approval and conditional rules', () => {
+  const policy: Policy = {
+    dryRun: false,
+    pinTools: false,
+    rules: [
+      { tool: 'write', action: 'require_approval' },
+      { tool: 'read_a', action: 'deny', when: [{ tainted: true }] },
+    ],
+  }
+  it('does not claim an outcome for a rule with conditions', () => {
+    expect(evaluate('write', policy, false, 0).decision).toBe('approval')
+    expect(evaluate('read_a', policy, false, 0)).toMatchObject({ decision: 'conditional', denied: false })
+    expect(evaluate('read_b', policy, false, 0).decision).toBe('pass')
+  })
+})

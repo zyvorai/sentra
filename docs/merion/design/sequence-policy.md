@@ -18,8 +18,9 @@ building agent gateways ask for rules over the sequence of calls; this adds the 
 **Not built**
 - It applies to the **brokered** path only. The CONNECT proxy cannot see a method, so writes through it are not
   counted.
-- No rule for ordering (for example "no send after reading from host X" other than what `taint` gives), byte totals,
-  or time windows.
+- No rule for ordering here (for example "no send after reading from host X" other than what `taint` gives), byte
+  totals, or time windows. MCP gateway tool rules can order tool calls with a `called` condition (see
+  [mcp-gateway.md](mcp-gateway.md)).
 - Tested with unit tests and a local stub upstream; not against a real agent.
 
 ## Tool-call limit
