@@ -940,6 +940,7 @@ async fn run_demo_inner(
         taint_held: false,
         writes: 0,
         tool_calls: 0,
+        mcp_calls: Default::default(),
         shadow: false,
         waiting: false,
         confidential: sandbox.confidential.clone(),

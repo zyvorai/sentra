@@ -18,6 +18,9 @@ export const decisions = {
   reason: 'Reason required',
   logDeny: 'Record refusal only',
   logReason: 'Record missing reason only',
+  approval: 'Held for a person',
+  logApproval: 'Record approval rule only',
+  conditional: 'Depends on arguments or session',
   held: 'Definition held',
   unknown: 'Definition status unavailable',
 }
@@ -27,11 +30,18 @@ type Decision = keyof typeof decisions
 // definition holds. Only the per-tool rules participate in dry run.
 export function evaluate(name: string, policy: Policy, blocked: boolean | null, reasonLength: number) {
   const hits = policy.rules.flatMap((r, i) => (matches(r.tool, name) ? [i + 1] : []))
-  const denied = hits.some((n) => policy.rules[n - 1].action === 'deny')
+  // A rule with conditions cannot be judged from a tool name alone.
+  const sure = hits.map((n) => policy.rules[n - 1]).filter((r) => !r.when?.length)
+  const maybe = sure.length < hits.length
+  const denied = sure.some((r) => r.action === 'deny')
   const justified = reasonLength >= 10 && reasonLength <= 300
+  const wantsReason = sure.some((r) => r.action === 'require_justification')
   let rule: Decision = 'pass'
   if (denied) rule = policy.dryRun ? 'logDeny' : 'deny'
-  else if (hits.length) rule = justified ? 'justified' : policy.dryRun ? 'logReason' : 'reason'
+  else if (maybe) rule = 'conditional'
+  else if (wantsReason && !justified) rule = policy.dryRun ? 'logReason' : 'reason'
+  else if (sure.some((r) => r.action === 'require_approval')) rule = policy.dryRun ? 'logApproval' : 'approval'
+  else if (wantsReason) rule = 'justified'
   let decision: Decision = rule
   if (policy.pinTools && rule !== 'deny' && rule !== 'reason') {
     if (blocked === null) decision = 'unknown'
@@ -62,8 +72,7 @@ export type Row = ReturnType<typeof preview>[number]
 export function diagnostics(rows: Row[], rules: ToolRule[]) {
   return rules.map((rule, index) => {
     const matching = rows.filter((row) => row.after.hits.includes(index + 1))
-    const overridden =
-      rule.action === 'require_justification' ? matching.filter((r) => r.after.denied).length : 0
+    const overridden = rule.action === 'deny' ? 0 : matching.filter((r) => r.after.denied).length
     return { number: index + 1, matches: matching.length, overridden }
   })
 }
@@ -77,7 +86,7 @@ export function selectTools(rows: Row[], query: string, filter: string) {
         (filter === 'changed' && r.changed) ||
         (filter === 'overlap' && r.after.hits.length > 1) ||
         (filter === 'unmatched' && !r.after.hits.length) ||
-        (filter === 'refusal' && ['held', 'deny', 'reason'].includes(r.after.decision))),
+        (filter === 'refusal' && ['held', 'deny', 'reason', 'approval'].includes(r.after.decision))),
   )
 }
 

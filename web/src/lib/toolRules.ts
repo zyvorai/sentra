@@ -1,13 +1,22 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-import type { ToolRule, ToolRuleAction, ToolServer } from '../api/agentGateway'
+import type { ToolCondition, ToolRule, ToolRuleAction, ToolServer } from '../api/agentGateway'
 
 export const MAX_RULES = 64
 
 export const ACTION_LABEL: Record<ToolRuleAction, string> = {
   deny: 'Refuse',
   require_justification: 'Require a reason',
+  require_approval: 'Ask a person',
+}
+
+/** A rule's conditions in words. */
+export function conditionText(c: ToolCondition): string {
+  if (c.tainted !== undefined) return c.tainted ? 'the session is tainted' : 'the session is not tainted'
+  if (c.called !== undefined) return `the session has called ${c.called}${c.server ? ` on ${c.server}` : ''} at least ${c.at_least ?? 1} time(s)`
+  const value = c.value === undefined ? '' : ` ${JSON.stringify(c.value)}`
+  return `${c.arg} ${(c.op ?? '').replace(/_/g, ' ')}${value}`
 }
 
 /** Why the rules cannot be saved, or null. Mirrors the runtime's checks. */
@@ -16,7 +25,7 @@ export function rulesProblem(rules: ToolRule[]): string | null {
   if (rules.some(r => !r.tool.trim())) return 'Every rule needs a tool name or a prefix ending in *.'
   const seen = new Set<string>()
   for (const r of rules) {
-    const key = `${r.tool.trim()}|${r.action}`
+    const key = `${r.tool.trim()}|${r.action}|${JSON.stringify(r.when ?? [])}`
     if (seen.has(key)) return `“${r.tool.trim()}” appears twice with the same action.`
     seen.add(key)
   }
@@ -27,7 +36,7 @@ export function rulesProblem(rules: ToolRule[]): string | null {
 export function serverBody(server: ToolServer, rules: ToolRule[], dryRun: boolean, pinTools = !!server.pin_tools): Omit<ToolServer, 'name'> {
   const { name: _name, rules: _rules, dry_run: _dry, pin_tools: _pin, ...rest } = server
   void _name; void _rules; void _dry; void _pin
-  const clean = rules.map(r => ({ tool: r.tool.trim(), action: r.action }))
+  const clean = rules.map(r => ({ tool: r.tool.trim(), action: r.action, ...(r.when?.length ? { when: r.when } : {}) }))
   return { ...rest, ...(clean.length ? { rules: clean } : {}), ...(dryRun ? { dry_run: true } : {}), ...(pinTools ? { pin_tools: true } : {}) }
 }
 

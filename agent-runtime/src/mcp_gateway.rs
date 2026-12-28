@@ -13,7 +13,8 @@
 use crate::{
     app::{ApiError, ApiResult},
     audit::AuditPhase,
-    model::EgressRequest,
+    model::{EgressRequest, SessionRecord},
+    tool_conditions::{call_key, name_matches, Condition, Facts, MAX_CONDITIONS},
     AppState,
 };
 use axum::{
@@ -25,6 +26,7 @@ use axum::{
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::Digest;
 use std::{
     collections::{HashMap, VecDeque},
     sync::{Arc, Mutex, OnceLock},
@@ -64,8 +66,8 @@ pub struct McpServer {
     /// Per-tool rules on top of `tools`. A listed tool with no matching rule is allowed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<ToolRule>,
-    /// When true the rules never block: a call a rule would have refused goes through and is journaled as
-    /// `would_deny` / `would_require_justification`, so a policy can be tried on real traffic first.
+    /// When true the rules never block or hold: a call a rule would have refused or held goes through and is journaled
+    /// as `would_deny` / `would_require_justification` / `would_require_approval`, so a policy can be tried first.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dry_run: bool,
     /// Tool-definition pinning (see `mcp_pins`): a listed tool whose definition looks planted, or differs from the
@@ -82,6 +84,8 @@ pub enum RuleAction {
     Deny,
     /// Refuse unless `params._meta.justification` gives a reason of 10 to 300 characters; the reason is journaled.
     RequireJustification,
+    /// Hold the call until a person approves it (see `tool_approval`).
+    RequireApproval,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -90,13 +94,30 @@ pub struct ToolRule {
     /// A tool name, or a prefix ending in `*` (`delete_*`).
     pub tool: String,
     pub action: RuleAction,
+    /// Conditions that must all hold for the rule to apply. Empty means every call of the tool.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub when: Vec<Condition>,
 }
 
 impl ToolRule {
     fn matches(&self, tool: &str) -> bool {
-        match self.tool.strip_suffix('*') {
-            Some(prefix) => tool.starts_with(prefix),
-            None => self.tool == tool,
+        name_matches(&self.tool, tool)
+    }
+
+    /// Whether every condition holds for this call. One condition that is definitely false settles it; otherwise one
+    /// that cannot be evaluated is an error, so the order of conditions never matters.
+    fn applies(&self, arguments: Option<&Value>, facts: &Facts) -> Result<bool, String> {
+        let mut failed = None;
+        for condition in &self.when {
+            match condition.holds(arguments, facts) {
+                Ok(true) => {}
+                Ok(false) => return Ok(false),
+                Err(why) => failed = Some(why),
+            }
+        }
+        match failed {
+            Some(why) => Err(why),
+            None => Ok(true),
         }
     }
 }
@@ -113,27 +134,59 @@ pub enum Verdict {
     /// A rule asked for a reason and this call gave one.
     Justified(String),
     NeedsJustification(String),
+    /// A person must approve this call. Carries the reason the call gave, if any.
+    NeedsApproval(Option<String>),
 }
 
-/// Pure: judge a `tools/call` of `tool` against the server's rules. Deny beats require_justification.
-pub fn judge(server: &McpServer, tool: &str, body: &Value) -> Verdict {
-    let matching: Vec<&ToolRule> = server.rules.iter().filter(|r| r.matches(tool)).collect();
-    if matching.iter().any(|r| r.action == RuleAction::Deny) {
+/// Pure: judge a `tools/call` of `tool` against the server's rules. Deny beats everything; a rule whose conditions
+/// cannot be evaluated refuses the call; then a required reason, then a required approval.
+pub fn judge(server: &McpServer, tool: &str, body: &Value, facts: &Facts) -> Verdict {
+    let arguments = body.pointer("/params/arguments");
+    let mut actions = Vec::new();
+    let mut unevaluable = None;
+    for (index, rule) in server.rules.iter().enumerate() {
+        if !rule.matches(tool) {
+            continue;
+        }
+        match rule.applies(arguments, facts) {
+            Ok(true) => actions.push(rule.action),
+            Ok(false) => {}
+            Err(why) => unevaluable = Some((index + 1, why)),
+        }
+    }
+    if actions.contains(&RuleAction::Deny) {
         return Verdict::Deny(format!("tool {tool} is denied by policy"));
     }
-    if matching.is_empty() {
-        return Verdict::Allow;
+    if let Some((number, why)) = unevaluable {
+        return Verdict::Deny(format!(
+            "tool {tool} is refused: rule {number} could not be evaluated ({why})"
+        ));
     }
     let reason = body
         .pointer("/params/_meta/justification")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|r| (JUSTIFICATION_MIN..=JUSTIFICATION_MAX).contains(&r.chars().count()));
-    match reason {
-        Some(r) => Verdict::Justified(r.to_string()),
-        None => Verdict::NeedsJustification(format!(
+        .filter(|r| (JUSTIFICATION_MIN..=JUSTIFICATION_MAX).contains(&r.chars().count()))
+        .map(str::to_string);
+    let wants_reason = actions.contains(&RuleAction::RequireJustification);
+    if wants_reason && reason.is_none() {
+        return Verdict::NeedsJustification(format!(
             "tool {tool} needs a reason: add params._meta.justification ({JUSTIFICATION_MIN} to {JUSTIFICATION_MAX} characters)"
-        )),
+        ));
+    }
+    if actions.contains(&RuleAction::RequireApproval) {
+        return Verdict::NeedsApproval(reason);
+    }
+    match reason {
+        Some(r) if wants_reason => Verdict::Justified(r),
+        _ => Verdict::Allow,
+    }
+}
+
+fn facts(session: &SessionRecord) -> Facts {
+    Facts {
+        tainted: !session.tainted_by.is_empty(),
+        calls: session.mcp_calls.clone(),
     }
 }
 
@@ -180,6 +233,19 @@ impl McpServer {
             return Err(format!(
                 "rules: at most {MAX_RULES}, none with an empty tool"
             ));
+        }
+        for (index, rule) in s.rules.iter().enumerate() {
+            if rule.when.len() > MAX_CONDITIONS {
+                return Err(format!(
+                    "rule {}: at most {MAX_CONDITIONS} conditions",
+                    index + 1
+                ));
+            }
+            for condition in &rule.when {
+                condition
+                    .validate()
+                    .map_err(|e| format!("rule {}: {e}", index + 1))?;
+            }
         }
         if s.max_calls_per_minute
             .is_some_and(|n| n == 0 || n > MAX_RATE)
@@ -315,8 +381,14 @@ pub async fn relay(
         }
     };
     if let (Some(t), "tools/call") = (tool.as_deref(), method.as_str()) {
-        let refusal = match judge(&server, t, &body) {
+        let refusal = match judge(&server, t, &body, &facts(&session)) {
             Verdict::Allow => None,
+            // Held further down, after the checks that could refuse the call without bothering anyone.
+            Verdict::NeedsApproval(_) if !server.dry_run => None,
+            Verdict::NeedsApproval(_) => Some((
+                "would_require_approval",
+                format!("tool {t} would be held for a person"),
+            )),
             Verdict::Justified(reason) => {
                 journal(
                     AuditPhase::Approved,
@@ -379,6 +451,22 @@ pub async fn relay(
             return deny(StatusCode::FORBIDDEN, reason);
         }
     }
+    let server = match tool.as_deref() {
+        Some(t) if method == "tools/call" => {
+            match admit(&state, session.id, server.clone(), t, &body).await {
+                Ok(current) => current,
+                Err((status, policy, reason)) => {
+                    journal(
+                        AuditPhase::Denied,
+                        json!({ "tool": t, "policy": policy, "reason": reason }),
+                    )
+                    .await;
+                    return deny(status, reason);
+                }
+            }
+        }
+        _ => server.clone(),
+    };
     let request = EgressRequest {
         url: server.url.clone(),
         method: "POST".into(),
@@ -409,6 +497,125 @@ pub async fn relay(
             deny(status, message)
         }
     }
+}
+
+type Refusal = (StatusCode, &'static str, String);
+
+/// The last word before a `tools/call` is sent. It judges the call against the server as registered now and the
+/// session's history as it is now, and records the call in that history in the same step, so two calls in flight cannot
+/// both slip under a history rule. A call that needs a person is held here, then judged again: a rule or a listing that
+/// changed while it waited still applies.
+async fn admit(
+    state: &AppState,
+    session_id: Uuid,
+    registered: McpServer,
+    tool: &str,
+    body: &Value,
+) -> Result<McpServer, Refusal> {
+    let refuse = |policy, reason: String| Err((StatusCode::FORBIDDEN, policy, reason));
+    let mut approved = false;
+    loop {
+        let Some(server) = state.store.get_mcp_server(&registered.name).await else {
+            return refuse("registry", "the server was removed".into());
+        };
+        // An approval is for one destination and one credential.
+        if server.url != registered.url || server.credential != registered.credential {
+            return refuse(
+                "registry",
+                "the server's registration changed; call again".into(),
+            );
+        }
+        if let Call::Refuse(reason) = check(&server, body) {
+            return refuse("registry", reason);
+        }
+        if server.pin_tools {
+            let held = state
+                .store
+                .list_mcp_pins(&server.name)
+                .await
+                .into_iter()
+                .any(|p| p.tool == tool && p.blocked());
+            if held {
+                return refuse("pin_tools", format!("tool {tool} is held back"));
+            }
+        }
+        let mut verdict = Verdict::Allow;
+        let session = state
+            .store
+            .update_session(session_id, |s| {
+                verdict = judge(&server, tool, body, &facts(s));
+                let admitted = server.dry_run
+                    || match verdict {
+                        Verdict::Allow | Verdict::Justified(_) => true,
+                        Verdict::NeedsApproval(_) => approved,
+                        Verdict::Deny(_) | Verdict::NeedsJustification(_) => false,
+                    };
+                if admitted && !s.status.is_terminal() {
+                    let n = s.mcp_calls.entry(call_key(&server.name, tool)).or_insert(0);
+                    *n = n.saturating_add(1);
+                }
+            })
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "failed to record a tool call");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "history",
+                    "the call could not be recorded, so it was not sent".to_string(),
+                )
+            })?;
+        if session.status.is_terminal() {
+            return refuse("session", "the session has ended".into());
+        }
+        if server.dry_run {
+            return Ok(server);
+        }
+        match verdict {
+            Verdict::Allow | Verdict::Justified(_) => return Ok(server),
+            Verdict::Deny(reason) => return refuse("deny", reason),
+            Verdict::NeedsJustification(reason) => return refuse("require_justification", reason),
+            Verdict::NeedsApproval(_) if approved => return Ok(server),
+            Verdict::NeedsApproval(justification) => {
+                let ask = approval_ask(&server.name, tool, body, justification.as_deref())
+                    .map_err(|why| (StatusCode::FORBIDDEN, "require_approval", why))?;
+                crate::tool_approval::hold(state, &session, ask)
+                    .await
+                    .map_err(|(status, why)| (status, "require_approval", why))?;
+                approved = true;
+            }
+        }
+    }
+}
+
+/// What the approver sees. Refuses a call whose arguments cannot be shown in full.
+fn approval_ask(
+    server: &str,
+    tool: &str,
+    body: &Value,
+    justification: Option<&str>,
+) -> Result<crate::tool_approval::ToolAsk, String> {
+    let arguments = body
+        .pointer("/params/arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let raw = arguments.to_string();
+    let preview = crate::preview::tool_call(server, tool, &arguments, justification)
+        .map_err(|e| e.to_string())?;
+    let mut planned = json!({
+        "server": server,
+        "tool": tool,
+        "arguments_bytes": raw.len(),
+        "arguments_sha256": hex::encode(sha2::Sha256::digest(raw.as_bytes())),
+    });
+    if let Some(j) = justification {
+        planned["justification"] = json!(j);
+    }
+    Ok(crate::tool_approval::ToolAsk {
+        subject: call_key(server, tool),
+        planned,
+        prompt: format!("Agent wants to call {tool} on MCP server {server}"),
+        preview,
+    })
 }
 
 /// Tells the session's event stream (and so AG-UI) that a tool call finished or was refused: its server, tool and outcome only.
@@ -717,16 +924,22 @@ mod tests {
             judge(
                 &s,
                 "delete_file",
-                &call("delete_file", Some("cleaning up old logs"))
+                &call("delete_file", Some("cleaning up old logs")),
+                &Facts::default()
             ),
             Verdict::Deny(_)
         ));
         assert!(matches!(
-            judge(&s, "delete_dir", &call("delete_dir", None)),
+            judge(
+                &s,
+                "delete_dir",
+                &call("delete_dir", None),
+                &Facts::default()
+            ),
             Verdict::Deny(_)
         ));
         assert_eq!(
-            judge(&s, "read_file", &call("read_file", None)),
+            judge(&s, "read_file", &call("read_file", None), &Facts::default()),
             Verdict::Allow
         );
     }
@@ -735,18 +948,29 @@ mod tests {
     fn a_justification_rule_wants_a_reason_of_sensible_length() {
         let s = ruled(r#"[{"tool":"delete_file","action":"require_justification"}]"#);
         assert!(matches!(
-            judge(&s, "delete_file", &call("delete_file", None)),
-            Verdict::NeedsJustification(_)
-        ));
-        assert!(matches!(
-            judge(&s, "delete_file", &call("delete_file", Some("too short"))),
+            judge(
+                &s,
+                "delete_file",
+                &call("delete_file", None),
+                &Facts::default()
+            ),
             Verdict::NeedsJustification(_)
         ));
         assert!(matches!(
             judge(
                 &s,
                 "delete_file",
-                &call("delete_file", Some(&"x".repeat(301)))
+                &call("delete_file", Some("too short")),
+                &Facts::default()
+            ),
+            Verdict::NeedsJustification(_)
+        ));
+        assert!(matches!(
+            judge(
+                &s,
+                "delete_file",
+                &call("delete_file", Some(&"x".repeat(301))),
+                &Facts::default()
             ),
             Verdict::NeedsJustification(_)
         ));
@@ -754,10 +978,60 @@ mod tests {
             judge(
                 &s,
                 "delete_file",
-                &call("delete_file", Some("  removing the stale export  "))
+                &call("delete_file", Some("  removing the stale export  ")),
+                &Facts::default()
             ),
             Verdict::Justified("removing the stale export".into())
         );
+    }
+
+    #[test]
+    fn conditions_narrow_a_rule_and_deny_still_wins() {
+        let s = ruled(
+            r#"[{"tool":"delete_*","action":"require_approval","when":[{"arg":"/path","op":"not_starts_with","value":"/tmp/"}]},
+                {"tool":"delete_file","action":"deny","when":[{"arg":"/path","op":"starts_with","value":"/etc/"}]},
+                {"tool":"delete_dir","action":"deny","when":[{"tainted":true}]}]"#,
+        );
+        let with = |tool: &str, args: Value| json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":tool,"arguments":args}});
+        let clean = Facts::default();
+        let verdict = |tool: &str, args: Value| judge(&s, tool, &with(tool, args), &clean);
+        assert_eq!(
+            verdict("delete_file", json!({"path":"/tmp/x"})),
+            Verdict::Allow
+        );
+        assert_eq!(
+            verdict("delete_file", json!({"path":"/home/x"})),
+            Verdict::NeedsApproval(None)
+        );
+        assert!(matches!(
+            verdict("delete_file", json!({"path":"/etc/passwd"})),
+            Verdict::Deny(_)
+        ));
+        // Cannot be evaluated: refused, whatever the action of the rule.
+        for args in [
+            json!({}),
+            json!({"path":7}),
+            json!({"path":"/tmp/../etc"}),
+            json!("/tmp/x"),
+        ] {
+            assert!(
+                matches!(verdict("delete_file", args.clone()), Verdict::Deny(_)),
+                "{args}"
+            );
+        }
+        let tainted = Facts {
+            tainted: true,
+            ..Facts::default()
+        };
+        assert!(matches!(
+            judge(
+                &s,
+                "delete_dir",
+                &with("delete_dir", json!({"path":"/tmp/x"})),
+                &tainted
+            ),
+            Verdict::Deny(_)
+        ));
     }
 
     #[test]
@@ -771,6 +1045,11 @@ mod tests {
         assert!(McpServer::parse(
             "a",
             r#"{"url":"https://a.example","rules":[{"tool":"x","action":"allow"}]}"#
+        )
+        .is_err());
+        assert!(McpServer::parse(
+            "a",
+            r#"{"url":"https://a.example","rules":[{"tool":"x","action":"deny","when":[{"arg":"/a","op":"gt","value":"1"}]}]}"#
         )
         .is_err());
         let s = ruled(r#"[{"tool":"x","action":"deny"}]"#);

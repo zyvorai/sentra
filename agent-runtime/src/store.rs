@@ -1694,6 +1694,30 @@ impl Store {
         Ok((new, true))
     }
 
+    /// Saves a new tool-call approval unless the session already has `max_pending` of them waiting.
+    pub async fn open_tool_approval(
+        &self,
+        new: ApprovalRecord,
+        max_pending: usize,
+    ) -> Result<bool> {
+        let mut map = self.approvals.write().await;
+        let waiting = map
+            .values()
+            .filter(|r| {
+                r.session_id == new.session_id
+                    && r.kind == ApprovalKind::Tool
+                    && r.status == ApprovalStatus::Pending
+            })
+            .count();
+        if waiting >= max_pending {
+            return Ok(false);
+        }
+        map.insert(new.id, new);
+        self.persist_vec("approvals.json", &map.values().cloned().collect::<Vec<_>>())
+            .await?;
+        Ok(true)
+    }
+
     /// True when an operator approved this host for the rest of the session.
     pub async fn has_session_egress_grant(&self, session_id: Uuid, host: &str) -> bool {
         self.approvals.read().await.values().any(|r| {
@@ -2093,6 +2117,7 @@ mod tests {
                 taint_held: false,
                 writes: 0,
                 tool_calls: 0,
+                mcp_calls: Default::default(),
                 shadow: false,
                 waiting: false,
                 confidential: None,

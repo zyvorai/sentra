@@ -24,8 +24,67 @@ approvals, the vault). This adds the registry and the relay on top, so none of t
   still apply. **A registry entry is necessary, not sufficient:** the agent's policy must also allow the server's
   host, and an `ask` rule there holds a call for a person.
 
+## Tool rules
+
+`rules` adds to `tools`. Each rule is `{"tool", "action", "when"?}`; `tool` is a name or a prefix ending in `*`.
+
+| `action` | Effect on a matching `tools/call` |
+|---|---|
+| `deny` | Refused (403). Beats every other rule. |
+| `require_justification` | Refused unless `params._meta.justification` gives 10 to 300 characters; the reason is journaled. |
+| `require_approval` | Held until a person approves it. Each call is asked about; nothing is remembered. |
+
+A rule without `when` applies to every call of the tool. With `when` (at most 8), all conditions must hold:
+
+| Condition | Holds when |
+|---|---|
+| `{"arg": "/amount", "op": "gt", "value": 500}` | the argument compares so. `arg` is a JSON pointer into `params.arguments`. |
+| `{"called": "read_*", "server": "files", "at_least": 2}` | the session has already made that many such calls. `server` and `at_least` are optional. |
+| `{"tainted": true}` | the session has read from an untrusted source (`false`: has not). |
+
+Operators: `eq`, `ne`, `in`, `not_in` (strings, numbers, booleans, compared with no conversion), `lt`, `lte`, `gt`,
+`gte` (numbers), `starts_with`, `not_starts_with`, `contains` (strings), `exists`, `missing` (no `value`).
+
+```json
+"rules": [
+  {"tool": "transfer", "action": "require_approval", "when": [{"arg": "/amount", "op": "gt", "value": 500}]},
+  {"tool": "create_issue", "action": "deny", "when": [{"arg": "/repo", "op": "not_in", "value": ["acme/app"]}]},
+  {"tool": "send_*", "action": "deny", "when": [{"called": "read_secret*"}]}
+]
+```
+
+**A condition that cannot be evaluated refuses the call**, whatever the rule's action: the argument is absent where a
+value is compared, has another type (`"1000"` is not a number), the path runs into a list or a plain value,
+`arguments` is not an object, or a prefix is tested against a value with a `..` segment. A condition that is plainly
+false still settles its rule, so to make an optional argument optional, pair it with another condition that is false
+when the rule should not apply, or match on `exists` in a rule of its own.
+
+Matching is exact: no case folding, no path or URL normalisation. Prefer "not in the allowed list" to "in the bad
+list". `not_starts_with` is a text test, not a filesystem boundary.
+
+**Approval.** The approval (kind `tool`) shows the server, tool, all arguments and any reason given. Arguments appear
+only there, only while it is pending; the journal and `planned_action` carry their SHA-256. A call whose arguments are
+too large to show (over 16,000 characters) is refused. It waits as long as an egress approval
+(`egress_approval_timeout_seconds`), then is refused. At most 8 calls of a session wait at once. After approval the
+rules, allowlist and pin are checked again, so a `deny` added while it waited still refuses; a changed URL or
+credential does too.
+
+**History** is the calls this gateway let through, counted per session before they are sent (a call that the broker
+then refuses still counts). A delegated child or a fork starts with its parent's counts; what a child calls later is
+not added to the parent's. It does not include calls that did not go through the gateway.
+
+**Dry run** covers all three actions, including conditions that cannot be evaluated: nothing is refused or held.
+
+**These rules bind calls made through the gateway.** An agent whose egress policy lets it reach the server's URL can
+also call it directly with `/v1/egress`, where they do not apply. Treat them as policy for the gateway route, and use
+egress rules (`mcp_tools`, `ask`) for what must hold on every route.
+
+A runtime older than this cannot read a registry that uses `when` or `require_approval`; remove those before
+downgrading.
+
 **Not built**
-- No per-tool "ask" in the registry itself; approvals come from the agent's egress rules for the host.
+- No conditions on the result of a call, on time, or on who the user is; no nesting or "any of" (write two rules).
+- The console shows conditions but cannot edit them.
 - No discovery or health checking of servers, no SSE or streaming responses, no session ids for stateful servers.
 - The rate limit is not shared across runtime replicas.
 - Tested with unit tests and a local stub server that answers every request with `ok`; not against a real MCP server.

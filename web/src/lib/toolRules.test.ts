@@ -21,6 +21,12 @@ describe('tool rules', () => {
     expect(serverBody(server, [], false)).not.toHaveProperty('dry_run')
   })
 
+  it('keeps a rule’s conditions when it builds the body', () => {
+    const rule = { tool: 'a', action: 'require_approval' as const, when: [{ arg: '/amount', op: 'gt', value: 5 }] }
+    expect(serverBody(server, [rule], false).rules).toEqual([rule])
+    expect(rulesProblem([rule, { tool: 'a', action: 'require_approval' }])).toBeNull()
+  })
+
   it('summarises the policy', () => {
     expect(policySummary(server)).toBe('No per-tool rules')
     expect(policySummary({ ...server, rules: [{ tool: 'x', action: 'deny' }] })).toBe('1 rule, enforced')
