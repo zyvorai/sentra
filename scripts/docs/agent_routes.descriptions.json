@@ -47,6 +47,7 @@
   "POST /v1/export-tokens": "Mints a scoped export token. Without one nothing leaves through the export routes.",
   "POST /v1/halt": "Sets the kill switch: no new session starts (423). With a JSON body, `cancel_running` defaults to true and running sessions are cancelled; with no body they are left to finish.",
   "POST /v1/hooks/{id}": "Signed ingress for a webhook. The HMAC is the credential; the body is the session input, merged with the webhook's static input under `webhook`.",
+  "POST /v1/tool-gate": "Used by the tool hooks of a Claude Code session (`tool_hooks`): records a tool call and answers allow or deny, holding it for a person when a rule asks. The content is the guest's own report.",
   "POST /v1/mcp/{server}": "Relays a call to a registered tool server (see `/v1/mcp/servers`). The session authenticates with its egress capability.",
   "POST /v1/projects/{id}/notes": "A person writes a note into the project's memory. Owner, approver or operator.",
   "POST /v1/projects/{id}/proposals/{proposal}/approve": "Approves what a session proposed. Owner, approver or operator; 409 if the proposer has since lost access.",

@@ -90,3 +90,40 @@ for (const runtime of ["gemini", "codex", "claude", "opencode"]) {
     assert.equal(tail.items.at(-1).kind,"session.result");
   });
 }
+
+// With tool hooks on, a run whose start hook never fired must not be allowed to carry on.
+for (const active of [true, false]) {
+  test("claude with tool hooks " + (active ? "runs once the hooks are active" : "fails when the hooks did not run"), {timeout:12000}, async t => {
+    const dir = await mkdtemp(join(tmpdir(), "sentra-cli-"));
+    t.after(() => rm(dir, {recursive:true, force:true}));
+    const bundle = join(dir, "bundle"), marker = join(dir, "hooks.active");
+    await writeFile(bundle, "rule");
+    // A marker left by an earlier run does not count.
+    await writeFile(marker, "stale");
+    await writeFile(join(dir, "claude"), `#!${process.execPath}
+      const fs = require('node:fs');
+      if (${active}) fs.writeFileSync(${JSON.stringify(marker)}, 'active');
+      process.stdout.write(JSON.stringify({type:"assistant",message:{content:[{type:"text",text:"done"}]}}) + "\\n");
+      ${active ? "" : "setTimeout(() => {}, 30000);"}`, {mode:0o700});
+    const child = spawn(process.execPath, ["--input-type=module","-e",boot,
+      new URL("../src/harness.mjs", import.meta.url).href], {
+      stdio:["ignore","ignore","inherit","ipc"],
+      env:{PATH:dir, HOME:dir, ZYVOR_SESSION_ID:"local", ZYVOR_EGRESS_CAPABILITY:"test",
+        ZYVOR_EGRESS_BROKER:"http://127.0.0.1:1", ZYVOR_AGENT_RUNTIME:"claude", ZYVOR_TOOL_HOOKS:marker,
+        ZYVOR_AGENT_BUNDLE:bundle, ZYVOR_HARNESS_WORKSPACE:join(dir,"workspace")}
+    });
+    t.after(() => child.kill());
+    const [port] = await once(child,"message",{signal:AbortSignal.timeout(4000)});
+    const url = "http://127.0.0.1:" + port;
+    await fetch(url + "/run", {method:"POST", body:JSON.stringify({input:"go"})});
+    const expected = active ? "completed" : "failed";
+    let status;
+    for (let i = 0; i < 200; i++) {
+      status = await (await fetch(url + "/status")).json();
+      if (status.status !== "running") break;
+      await sleep(25);
+    }
+    assert.equal(status.status, expected, status.error);
+    if (!active) assert.match(status.error, /tool hooks .* did not run/);
+  });
+}
