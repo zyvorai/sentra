@@ -376,6 +376,7 @@ mod tests {
             project_id: None,
             project_proposals: 0,
             tainted_by: vec![],
+            taint_held: false,
             writes: 0,
             tool_calls: 0,
             shadow: false,

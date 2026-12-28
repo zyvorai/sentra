@@ -1339,11 +1339,9 @@ async fn proxy_attempt(
     if !dlp_hits.is_empty() {
         reasons.push(format!("request contains: {}", dlp_hits.join(", ")));
     }
-    if agent.manifest.taint.is_some()
-        && !matches!(method, reqwest::Method::GET | reqwest::Method::HEAD)
-    {
+    if !matches!(method, reqwest::Method::GET | reqwest::Method::HEAD) {
         if let Some(current) = state.store.get_session(session.id).await {
-            if !current.tainted_by.is_empty() {
+            if holds_on_taint(&current, &agent.manifest) {
                 reasons.push(format!(
                     "session is tainted by {}",
                     current.tainted_by.join(", ")
@@ -1676,14 +1674,18 @@ pub(crate) async fn taint_on_read(
     }
 }
 
-/// True when the agent tracks taint and this session is currently tainted.
+/// True when this session is tainted and that holds its writes: its agent tracks taint, or a parent that did passed
+/// the taint on.
+fn holds_on_taint(session: &SessionRecord, manifest: &AgentManifest) -> bool {
+    (manifest.taint.is_some() || session.taint_held) && !session.tainted_by.is_empty()
+}
+
 async fn is_tainted(state: &AppState, session: &SessionRecord, manifest: &AgentManifest) -> bool {
-    manifest.taint.is_some()
-        && state
-            .store
-            .get_session(session.id)
-            .await
-            .is_some_and(|s| !s.tainted_by.is_empty())
+    state
+        .store
+        .get_session(session.id)
+        .await
+        .is_some_and(|s| holds_on_taint(&s, manifest))
 }
 
 enum SentinelOutcome {
@@ -2157,6 +2159,7 @@ pub(crate) mod ask_tests {
             project_id: None,
             project_proposals: 0,
             tainted_by: vec![],
+            taint_held: false,
             writes: 0,
             tool_calls: 0,
             shadow: false,

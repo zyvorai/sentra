@@ -530,3 +530,184 @@ async fn only_the_operator_runs_teams_and_only_with_the_projects_agents() {
     let other = format!("/v1/projects/{}/team-runs/{run}", Uuid::new_v4());
     assert_eq!(w.call("GET", &other, None).await.0, StatusCode::NOT_FOUND);
 }
+
+/// A local upstream that counts what reaches it.
+async fn upstream() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
+    let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = hits.clone();
+    let app = Router::new().route(
+        "/send",
+        any(move || {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async { "ok" }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (port, hits)
+}
+
+impl World {
+    /// (Re)deploy `name` so it may reach the local upstream, with or without a taint policy.
+    async fn agent(&self, name: &str, tracks_taint: bool) {
+        let mut manifest = ask_tests::manifest(EgressMode::Deny, Some(30));
+        manifest.max_concurrent_sessions = Some(20);
+        manifest.egress_allow_hosts = vec!["127.0.0.1".into()];
+        manifest.allow_private_networks = true;
+        manifest.taint = tracks_taint.then(Default::default);
+        self.state
+            .store
+            .deploy_agent(DeployAgentRequest {
+                name: name.into(),
+                bundle_base64: base64::engine::general_purpose::STANDARD.encode("agent"),
+                manifest,
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn create(&self, path: &str, body: Value) -> Uuid {
+        let (status, view) = self.call("POST", path, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{path}: {view}");
+        view["id"].as_str().unwrap().parse().unwrap()
+    }
+
+    async fn running(&self, id: Uuid) -> crate::model::SessionRecord {
+        eventually(|| async {
+            self.state.store.get_session(id).await.unwrap().status == SessionStatus::Running
+        })
+        .await;
+        self.state.store.get_session(id).await.unwrap()
+    }
+
+    /// The child that `parent`'s worker asked for with a `delegate.request` event.
+    async fn delegated_by_worker(&self, parent: Uuid, agent: &str) -> Uuid {
+        let cell = self.running(parent).await.sandbox_id;
+        self.emit(cell, "delegate.request", json!({"agent": agent}));
+        let child = || async {
+            self.state
+                .store
+                .list_sessions()
+                .await
+                .into_iter()
+                .find(|s| s.parent_session_id == Some(parent) && s.agent == agent)
+        };
+        eventually(|| async { child().await.is_some() }).await;
+        child().await.unwrap().id
+    }
+
+    async fn taint_of(&self, id: Uuid) -> Vec<String> {
+        self.state.store.get_session(id).await.unwrap().tainted_by
+    }
+
+    /// A brokered POST from `session`: `true` if the broker holds it for a person, `false` if it reaches the upstream.
+    async fn write_is_held(&self, session: Uuid, port: u16) -> bool {
+        let record = self.running(session).await;
+        let request = Request::post("/v1/egress")
+            .header("content-type", "application/json")
+            .header("x-zyvor-session-id", session.to_string())
+            .header("x-zyvor-egress-capability", record.capability_token)
+            .body(Body::from(
+                json!({"url": format!("http://127.0.0.1:{port}/send"), "method": "POST"})
+                    .to_string(),
+            ))
+            .unwrap();
+        let broker = crate::egress::broker_router(self.state.clone());
+        let mut sent = tokio::spawn(async move { broker.oneshot(request).await.unwrap().status() });
+        for _ in 0..500 {
+            let pending = self.state.store.list_approvals().await;
+            if pending.iter().any(|a| a.session_id == session) {
+                sent.abort();
+                return true;
+            }
+            tokio::select! {
+                status = &mut sent => {
+                    assert_eq!(status.unwrap(), StatusCode::OK);
+                    return false;
+                }
+                () = tokio::time::sleep(Duration::from_millis(20)) => {}
+            }
+        }
+        panic!("the write was neither held nor sent");
+    }
+}
+
+#[tokio::test]
+async fn every_way_of_making_a_child_passes_the_parents_taint_on() {
+    let w = World::new().await;
+    w.agent("planner", true).await;
+    w.agent("outsider", true).await;
+    let parent = w
+        .create("/v1/sessions", json!({"agent": "planner", "input": {}}))
+        .await;
+    w.running(parent).await;
+    w.state
+        .store
+        .taint_session(parent, "evil.example")
+        .await
+        .unwrap();
+
+    let by_worker = w.delegated_by_worker(parent, "outsider").await;
+    assert_eq!(w.taint_of(by_worker).await, ["evil.example"], "worker");
+    let by_route = w
+        .create(
+            &format!("/v1/sessions/{parent}/delegate"),
+            json!({"agent": "outsider"}),
+        )
+        .await;
+    assert_eq!(w.taint_of(by_route).await, ["evil.example"], "delegate");
+    let by_field = w
+        .create(
+            "/v1/sessions",
+            json!({"agent": "outsider", "input": {}, "parent_session_id": parent}),
+        )
+        .await;
+    assert_eq!(w.taint_of(by_field).await, ["evil.example"], "create");
+    let (status, spawned) = w
+        .call(
+            "POST",
+            &format!("/v1/sessions/{parent}/ephemeral"),
+            Some(json!({"max_tool_calls": 5, "ttl_seconds": 600})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{spawned}");
+    let ephemeral: Uuid = spawned["session"]["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(w.taint_of(ephemeral).await, ["evil.example"], "ephemeral");
+}
+
+#[tokio::test]
+async fn delegating_does_not_free_a_tainted_sessions_writes() {
+    let (port, hits) = upstream().await;
+    let w = World::new().await;
+    w.agent("planner", true).await;
+    // The target of the delegation tracks no taint of its own.
+    w.agent("outsider", false).await;
+    w.agent("coder", false).await;
+    w.agent("reviewer", false).await;
+    let parent = w
+        .create("/v1/sessions", json!({"agent": "planner", "input": {}}))
+        .await;
+    w.running(parent).await;
+
+    // Delegated while clean: nothing to carry, and the child's writes are its own policy's business.
+    let clean = w.delegated_by_worker(parent, "coder").await;
+    assert!(w.taint_of(clean).await.is_empty());
+    assert!(!w.write_is_held(clean, port).await);
+
+    w.state
+        .store
+        .taint_session(parent, "evil.example")
+        .await
+        .unwrap();
+    assert!(w.write_is_held(parent, port).await, "the parent is held");
+    let child = w.delegated_by_worker(parent, "outsider").await;
+    assert!(w.write_is_held(child, port).await, "so is its child");
+    let grandchild = w.delegated_by_worker(child, "reviewer").await;
+    assert!(w.write_is_held(grandchild, port).await, "and its child's");
+    assert_eq!(
+        hits.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "only the clean child's"
+    );
+}

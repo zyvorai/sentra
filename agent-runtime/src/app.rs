@@ -1393,6 +1393,9 @@ async fn admit_session(
             return Err(ApiError::conflict("rerun_of: that run has not finished"));
         }
     }
+    // A child is handed work by its parent, so what the parent had read stays with it, along with the hold on writes.
+    let mut inherited_taint = inherited_taint;
+    let mut taint_held = false;
     if let Some(parent_id) = req.parent_session_id {
         let parent = state
             .store
@@ -1403,6 +1406,16 @@ async fn admit_session(
             return Err(ApiError::conflict("parent session is not active"));
         }
         crate::schedules::delegation_allowed(&state, parent_id).await?;
+        if !parent.tainted_by.is_empty() {
+            // An agent version that cannot be read counts as holding writes.
+            taint_held = parent.taint_held
+                || state
+                    .store
+                    .get_agent_version(&parent.agent, &parent.agent_version)
+                    .await
+                    .map_or(true, |a| a.manifest.taint.is_some());
+            inherited_taint.extend(parent.tainted_by);
+        }
     }
 
     // The lock protects idempotency, quota admission and single-use warm-pool
@@ -1565,9 +1578,14 @@ async fn admit_session(
             project_proposals: 0,
             tainted_by: {
                 let mut taint = crate::mail::initial_taint(&req.input);
-                taint.extend(inherited_taint);
+                for source in inherited_taint {
+                    if !taint.contains(&source) {
+                        taint.push(source);
+                    }
+                }
                 taint
             },
+            taint_held,
             writes: 0,
             tool_calls: 0,
             shadow,
@@ -2547,6 +2565,7 @@ fn fork_child_record(
         project_id: parent.project_id,
         project_proposals: parent.project_proposals,
         tainted_by: parent.tainted_by.clone(),
+        taint_held: parent.taint_held,
         writes: parent.writes,
         tool_calls: parent.tool_calls,
         shadow: parent.shadow,
@@ -6750,6 +6769,7 @@ pub(crate) mod tests {
             project_id: None,
             project_proposals: 0,
             tainted_by: vec![],
+            taint_held: false,
             writes: 0,
             tool_calls: 0,
             shadow: false,
@@ -7145,6 +7165,7 @@ pub(crate) mod tests {
             project_id: None,
             project_proposals: 0,
             tainted_by: vec!["evil.example".into()],
+            taint_held: true,
             writes: 3,
             tool_calls: 5,
             shadow: true,
@@ -7162,6 +7183,7 @@ pub(crate) mod tests {
         let child = fork_child_record(&parent, id, sandbox, "child-cap".into(), 41, Utc::now());
         // Nothing a fork must not escape is reset.
         assert_eq!(child.tainted_by, parent.tainted_by);
+        assert!(child.taint_held, "the hold on writes is forked too");
         assert_eq!((child.writes, child.tool_calls), (3, 5));
         assert!(child.shadow, "a shadow run's fork stays unable to write");
         assert_eq!(child.user_id.as_deref(), Some("alice"));
