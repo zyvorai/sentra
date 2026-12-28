@@ -101,6 +101,50 @@ function credentialFor(provider) {
   return match || credentialNames[0] || null;
 }
 
+const STREAM_TYPE = "application/vnd.sentra.stream";
+
+/// A streamed answer from the broker: one line of JSON describing the upstream response, then its body.
+async function openStream(response) {
+  const reader = response.body.getReader();
+  let buffered = Buffer.alloc(0);
+  let end;
+  while ((end = buffered.indexOf(10)) < 0) {
+    const { done, value } = await reader.read();
+    if (done) throw new Error("egress broker closed the stream early");
+    buffered = Buffer.concat([buffered, value]);
+  }
+  const head = JSON.parse(buffered.subarray(0, end).toString("utf8"));
+  return { status: head.status, headers: head.headers || {}, reader, rest: buffered.subarray(end + 1) };
+}
+
+/// Pass the body on as it arrives. A cut upstream ends in `res.destroy()`, so the CLI sees a truncated response, not a
+/// complete one.
+async function relayStream(res, result) {
+  const headers = {};
+  for (const [name, value] of Object.entries(result.headers)) {
+    if (!["content-length", "transfer-encoding", "connection"].includes(name.toLowerCase())) headers[name] = value;
+  }
+  res.writeHead(result.status, headers);
+  res.flushHeaders();
+  res.on("close", () => result.reader.cancel().catch(() => {}));
+  const write = async (chunk) => {
+    if (chunk.length && !res.write(chunk)) {
+      await new Promise((resolve) => {
+        const done = () => { res.off("drain", done); res.off("close", done); resolve(); };
+        res.on("drain", done);
+        res.on("close", done);
+      });
+    }
+  };
+  await write(result.rest);
+  for (;;) {
+    const { done, value } = await result.reader.read();
+    if (done || res.destroyed) break;
+    await write(value);
+  }
+  res.end();
+}
+
 async function brokerFetch(url, options = {}) {
   const { credential, headers = {}, body, method } = options;
   const requestBody = body == null || body.length === 0
@@ -112,6 +156,8 @@ async function brokerFetch(url, options = {}) {
       "content-type": "application/json",
       "x-zyvor-session-id": sessionId,
       "x-zyvor-egress-capability": capability,
+      // The broker may answer an event stream as it arrives; an older broker ignores this.
+      "x-sentra-stream": "1",
     },
     body: JSON.stringify({
       url: String(url),
@@ -121,6 +167,7 @@ async function brokerFetch(url, options = {}) {
       credential,
     }),
   });
+  if (response.ok && response.headers.get("content-type") === STREAM_TYPE) return openStream(response);
   const envelope = await response.json().catch(() => ({ error: `broker returned HTTP ${response.status}` }));
   if (!response.ok) throw new Error(envelope.error || `egress broker returned HTTP ${response.status}`);
   return {
@@ -393,10 +440,18 @@ function startShim() {
         body: Buffer.concat(chunks),
         credential: credentialFor(provider),
       });
+      if (result.reader) {
+        await relayStream(res, result);
+        return;
+      }
       res.writeHead(result.status, result.headers);
       res.end(result.body);
     } catch (error) {
       console.error(error);
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
       res.writeHead(502, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: "upstream request failed" }));
     }

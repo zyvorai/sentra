@@ -28,6 +28,10 @@ use std::{
     time::Duration,
 };
 
+pub(crate) mod stream;
+#[cfg(test)]
+mod stream_tests;
+
 /// The router the sandbox can reach: the JSON egress broker and nothing else.
 /// Approvals, the journal and every other operator route live only on the
 /// public router, behind the operator token, so an agent cannot decide its own
@@ -70,6 +74,9 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for MaybePeer {
     }
 }
 
+/// How long a brokered request may take, and a streamed one may take to start.
+const UPSTREAM_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// The header that carries the agent's identity token to a host named in `identity_hosts`.
 pub const IDENTITY_HEADER: &str = "x-sentra-agent-identity";
 /// A token minted for one brokered request only needs to outlive the request.
@@ -82,8 +89,16 @@ pub async fn proxy(
     Json(request): Json<EgressRequest>,
 ) -> Response {
     let mut target = AuditTarget::from_request(&headers, &request);
-    match proxy_with_chain(&state, &headers, request, peer, &mut target).await {
+    let wants_stream = headers
+        .get(stream::REQUEST_HEADER)
+        .is_some_and(|v| v == "1");
+    let mut live = None;
+    let slot = wants_stream.then_some(&mut live);
+    match proxy_with_chain(&state, &headers, request, peer, &mut target, slot).await {
         Ok(value) => {
+            if let Some(live) = live {
+                return stream::relay(state, target, value, live).await;
+            }
             target
                 .record(
                     &state,
@@ -133,9 +148,10 @@ async fn proxy_with_chain(
     request: EgressRequest,
     peer: Option<std::net::SocketAddr>,
     target: &mut AuditTarget,
+    mut live: Option<&mut Option<stream::Live>>,
 ) -> Result<Value, (StatusCode, String)> {
     let Some((agent, socket, guardrails)) = socket_call(state, headers, &request).await else {
-        return proxy_inner(state, headers, request, peer).await;
+        return proxy_attempt(state, headers, request, peer, None, live).await;
     };
     // Personal data in what the agent sends to its model: before the cache key, the chain and the send, so a
     // redacted body is what is cached, retargeted and journaled, and a blocked one goes nowhere.
@@ -215,15 +231,33 @@ async fn proxy_with_chain(
         let attempt_target = AuditTarget::from_request(headers, &req);
         let started = std::time::Instant::now();
         let used = req.clone();
-        let result = proxy_attempt(state, headers, req, peer, cred.as_deref()).await;
-        journal_model_call(state, &attempt_target, &used, &result, started.elapsed()).await;
+        let result = proxy_attempt(
+            state,
+            headers,
+            req,
+            peer,
+            cred.as_deref(),
+            live.as_deref_mut(),
+        )
+        .await;
+        // A streamed answer is journaled when it ends; it is only ever a success.
+        let streaming = match live.as_deref_mut().and_then(Option::as_mut) {
+            Some(open) => {
+                open.model = Some((used.clone(), started));
+                true
+            }
+            None => {
+                journal_model_call(state, &attempt_target, &used, &result, started.elapsed()).await;
+                false
+            }
+        };
         let unreachable = failover_outcome(&result);
         crate::model_gateway::record(&key, !unreachable, now());
         // A fallback that is refused (policy, vault) is skipped like one that is down; the pack's own endpoint
         // being refused is final, since another place would be a different decision.
         let failed = unreachable || (index > 0 && result.is_err());
         if !failed {
-            if let (Some((key, ttl)), Ok(reply)) = (cache_slot.take(), &result) {
+            if let (Some((key, ttl)), Ok(reply), false) = (cache_slot.take(), &result, streaming) {
                 if crate::model_gateway::cacheable_reply(reply) {
                     crate::model_gateway::cache_put(key, reply.clone(), ttl);
                 }
@@ -522,7 +556,7 @@ pub(crate) async fn proxy_inner(
     request: EgressRequest,
     peer: Option<std::net::SocketAddr>,
 ) -> Result<Value, (StatusCode, String)> {
-    proxy_attempt(state, headers, request, peer, None).await
+    proxy_attempt(state, headers, request, peer, None, None).await
 }
 
 /// The session the caller proves it owns with its egress capability, or why not.
@@ -942,6 +976,7 @@ async fn proxy_attempt(
     request: EgressRequest,
     peer: Option<std::net::SocketAddr>,
     chain_credential: Option<&str>,
+    live: Option<&mut Option<stream::Live>>,
 ) -> Result<Value, (StatusCode, String)> {
     let session = authenticate_session(state, headers).await?;
     require_session_source(state, &session, peer).await?;
@@ -1139,10 +1174,15 @@ async fn proxy_attempt(
             "shadow run: writes are not performed".into(),
         ));
     }
+    let may_stream = live.is_some() && stream::allowed_by(agent.manifest.guardrails.as_ref());
     let mut client_builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(std::time::Duration::from_secs(120))
         .resolve(host, pinned);
+    // A stream has no overall 120 s cap: `stream` bounds silence and length instead. The wait for the response to start,
+    // and reading any answer that is not streamed after all, are held to the same 120 s by `deadline` below.
+    if !may_stream {
+        client_builder = client_builder.timeout(UPSTREAM_TIMEOUT);
+    }
     for root in &state.extra_roots {
         client_builder = client_builder.add_root_certificate(root.clone());
     }
@@ -1158,6 +1198,8 @@ async fn proxy_attempt(
         if is_hop_or_secret_header(&name)
             || state.credentials.is_injection_header(&name)
             || name.eq_ignore_ascii_case(IDENTITY_HEADER)
+            // A compressed stream could be neither scanned nor read for usage.
+            || (may_stream && name.eq_ignore_ascii_case("accept-encoding"))
         {
             continue;
         }
@@ -1430,12 +1472,20 @@ async fn proxy_attempt(
         upstream = upstream.body(body);
     }
 
-    let response = upstream.send().await.map_err(|e| {
+    if may_stream {
+        upstream = upstream.header(reqwest::header::ACCEPT_ENCODING, "identity");
+    }
+    let deadline = tokio::time::Instant::now() + UPSTREAM_TIMEOUT;
+    let failed = |e: String| {
         (
             StatusCode::BAD_GATEWAY,
             format!("egress upstream failed: {e}"),
         )
-    })?;
+    };
+    let response = tokio::time::timeout_at(deadline, upstream.send())
+        .await
+        .map_err(|_| failed("timed out waiting for a response".into()))?
+        .map_err(|e| failed(e.to_string()))?;
     let status = response.status().as_u16();
     if is_write && agent.manifest.sequence.is_some() {
         if let Err(error) = state
@@ -1459,41 +1509,64 @@ async fn proxy_attempt(
             }
         }
     }
-    let body = response.bytes().await.map_err(|e| {
-        (
-            StatusCode::BAD_GATEWAY,
-            format!("reading upstream body: {e}"),
-        )
-    })?;
-    if body.len() > 16 * 1024 * 1024 {
-        return Err((
-            StatusCode::BAD_GATEWAY,
-            "upstream response exceeds 16 MiB".into(),
-        ));
-    }
-
-    let body = apply_guardrails(
-        state,
-        &session,
-        agent.manifest.guardrails.as_ref(),
-        host,
-        &mut out_headers,
-        &mut header_list,
-        body,
-    )
-    .await?;
-
-    watch_loop(
-        state,
-        &session,
-        &agent.manifest,
-        method.as_str(),
-        host,
-        url.path(),
-        status,
-        &body,
-    )
-    .await;
+    let body = match live.filter(|_| may_stream && stream::eligible(status, &out_headers)) {
+        Some(slot) => {
+            *slot = Some(stream::Live {
+                response,
+                session: session.clone(),
+                manifest: agent.manifest.clone(),
+                method: method.as_str().to_string(),
+                host: host.to_string(),
+                path: url.path().to_string(),
+                model: None,
+            });
+            bytes::Bytes::new()
+        }
+        None => {
+            let body = tokio::time::timeout_at(deadline, response.bytes())
+                .await
+                .map_err(|_| {
+                    (
+                        StatusCode::BAD_GATEWAY,
+                        "reading upstream body: timed out".to_string(),
+                    )
+                })?
+                .map_err(|e| {
+                    (
+                        StatusCode::BAD_GATEWAY,
+                        format!("reading upstream body: {e}"),
+                    )
+                })?;
+            if body.len() > 16 * 1024 * 1024 {
+                return Err((
+                    StatusCode::BAD_GATEWAY,
+                    "upstream response exceeds 16 MiB".into(),
+                ));
+            }
+            let body = apply_guardrails(
+                state,
+                &session,
+                agent.manifest.guardrails.as_ref(),
+                host,
+                &mut out_headers,
+                &mut header_list,
+                body,
+            )
+            .await?;
+            watch_loop(
+                state,
+                &session,
+                &agent.manifest,
+                method.as_str(),
+                host,
+                url.path(),
+                status,
+                &body,
+            )
+            .await;
+            body
+        }
+    };
     tracing::info!(session = %session.id, agent = %session.agent, %host, credential = ?request.credential, status, "agent egress");
     // A receipt for what a person approved: recorded when the upstream answered with anything below 500 (a 5xx or a network error may be retried).
     let mut receipt_id = None;
@@ -3471,7 +3544,7 @@ pub(crate) mod ask_tests {
 
     /// Deploy an agent that may reach 127.0.0.1 and adjust its manifest, and
     /// point the session at that version.
-    async fn deploy_local_agent(
+    pub(super) async fn deploy_local_agent(
         state: &AppState,
         session: &SessionRecord,
         tweak: impl FnOnce(&mut AgentManifest),
@@ -3825,7 +3898,7 @@ pub(crate) mod ask_tests {
             credential: None,
         };
         let mut target = AuditTarget::from_request(&headers, &request);
-        proxy_with_chain(state, &headers, request, None, &mut target).await
+        proxy_with_chain(state, &headers, request, None, &mut target, None).await
     }
 
     async fn guarded_socket_agent(
