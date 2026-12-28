@@ -257,17 +257,10 @@ pub fn cache_put(key: String, reply: Value, ttl: Duration) {
     map.insert(key, (Instant::now(), reply));
 }
 
-/// Prompt and completion tokens from an OpenAI-style `usage` object. Absent means unknown, never zero.
+/// Prompt and completion tokens a reply reports, whole or streamed (see `model_usage`). Absent means unknown, never zero.
 pub fn tokens(body: &[u8]) -> (Option<u64>, Option<u64>) {
-    let Ok(v) = serde_json::from_slice::<Value>(body) else {
-        return (None, None);
-    };
-    let n = |k: &str| {
-        v.get("usage")
-            .and_then(|u| u.get(k))
-            .and_then(Value::as_u64)
-    };
-    (n("prompt_tokens"), n("completion_tokens"))
+    let used = crate::model_usage::usage(body);
+    (used.prompt, used.completion)
 }
 
 /// Identifies an endpoint for the breaker: where it is, which model, and which key.
@@ -341,6 +334,12 @@ pub struct Prices {
 pub struct Price {
     pub input_per_mtok: f64,
     pub output_per_mtok: f64,
+    /// Input read from the provider's prompt cache. Priced as other input when absent.
+    #[serde(default)]
+    pub cache_read_per_mtok: Option<f64>,
+    /// Input written to the provider's prompt cache. Priced as other input when absent.
+    #[serde(default)]
+    pub cache_write_per_mtok: Option<f64>,
 }
 
 /// A rolling 24-hour allowance for one agent's model calls, over both the use-case step and the `model_socket`.
@@ -384,17 +383,18 @@ impl Prices {
         let text = std::fs::read_to_string(path).map_err(|e| format!("prices file: {e}"))?;
         let p: Prices = serde_json::from_str(&text).map_err(|e| format!("prices file: {e}"))?;
         let bad = |x: f64| !x.is_finite() || x < 0.0;
-        if p.prices
-            .values()
-            .any(|v| bad(v.input_per_mtok) || bad(v.output_per_mtok))
-            || p.budgets.values().chain(p.default_budget.iter()).any(|b| {
-                b.max_cost_per_day.is_some_and(bad)
-                    || [b.run, b.goal]
-                        .into_iter()
-                        .flatten()
-                        .any(|l| l.max_cost.is_some_and(bad))
-            })
-        {
+        if p.prices.values().any(|v| {
+            bad(v.input_per_mtok)
+                || bad(v.output_per_mtok)
+                || v.cache_read_per_mtok.is_some_and(bad)
+                || v.cache_write_per_mtok.is_some_and(bad)
+        }) || p.budgets.values().chain(p.default_budget.iter()).any(|b| {
+            b.max_cost_per_day.is_some_and(bad)
+                || [b.run, b.goal]
+                    .into_iter()
+                    .flatten()
+                    .any(|l| l.max_cost.is_some_and(bad))
+        }) {
             return Err("prices file: prices and budgets must be finite and not negative".into());
         }
         if p.user_budgets
@@ -435,10 +435,16 @@ impl Prices {
         self.budgets.get(agent).copied().or(self.default_budget)
     }
 
-    fn cost(&self, model: &str, prompt: u64, completion: u64) -> Option<f64> {
+    /// `cached` is the part of `prompt` read from and written to the provider's cache.
+    fn cost(&self, model: &str, prompt: u64, completion: u64, cached: (u64, u64)) -> Option<f64> {
         let p = self.prices.get(model)?;
+        let (read, write) = cached;
+        let plain = prompt.saturating_sub(read.saturating_add(write));
         Some(
-            (prompt as f64 * p.input_per_mtok + completion as f64 * p.output_per_mtok)
+            (plain as f64 * p.input_per_mtok
+                + read as f64 * p.cache_read_per_mtok.unwrap_or(p.input_per_mtok)
+                + write as f64 * p.cache_write_per_mtok.unwrap_or(p.input_per_mtok)
+                + completion as f64 * p.output_per_mtok)
                 / 1_000_000.0,
         )
     }
@@ -448,7 +454,11 @@ impl Prices {
 pub(crate) fn call_cost(prices: Option<&Prices>, r: &crate::audit::AuditEntry) -> Option<f64> {
     let n = |k: &str| r.detail.get(k).and_then(Value::as_u64);
     let model = r.detail.get("model").and_then(Value::as_str)?;
-    prices?.cost(model, n("prompt_tokens")?, n("completion_tokens")?)
+    let cached = (
+        n("cache_read_tokens").unwrap_or(0),
+        n("cache_write_tokens").unwrap_or(0),
+    );
+    prices?.cost(model, n("prompt_tokens")?, n("completion_tokens")?, cached)
 }
 
 /// Refuse a model call when `agent` is at its budget. `rows` are the journal rows of the agent's sessions. Calls that

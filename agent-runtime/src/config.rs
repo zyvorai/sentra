@@ -30,6 +30,8 @@ pub struct Config {
     pub model_chains_file: Option<PathBuf>,
     /// Operator-written prices and per-agent budgets for model calls (see `model_gateway::Prices`).
     pub model_prices_file: Option<PathBuf>,
+    /// Hosts, beyond the providers' own, whose model APIs are metered and checked (a gateway or regional endpoint).
+    pub model_hosts: Vec<String>,
     /// Seconds a use-case model reply may be reused for the same user, agent, endpoint and text. Off unless set.
     pub model_cache_secs: Option<u64>,
     /// JSON policy mapping an agent `skill_scope` to the skill scopes it may mount.
@@ -149,6 +151,14 @@ impl Config {
             credentials_file: env_opt("ZYVOR_AGENT_CREDENTIALS_FILE").map(PathBuf::from),
             model_chains_file: env_opt("ZYVOR_AGENT_MODEL_CHAINS_FILE").map(PathBuf::from),
             model_prices_file: env_opt("ZYVOR_AGENT_MODEL_PRICES_FILE").map(PathBuf::from),
+            model_hosts: env_opt("ZYVOR_AGENT_MODEL_HOSTS")
+                .map(|v| {
+                    v.split(',')
+                        .map(|h| h.trim().to_string())
+                        .filter(|h| !h.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default(),
             model_cache_secs: env_opt("ZYVOR_AGENT_MODEL_CACHE_SECS")
                 .and_then(|v| v.trim().parse::<u64>().ok())
                 .filter(|n| *n > 0)
