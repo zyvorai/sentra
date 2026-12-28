@@ -54,6 +54,7 @@ pub mod evidence;
 pub mod export_tokens;
 pub mod feedback;
 pub mod fluxvm;
+pub mod git_follow_up;
 pub mod git_publish;
 pub mod goal_plan;
 pub mod goal_worker;

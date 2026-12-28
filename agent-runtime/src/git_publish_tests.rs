@@ -16,6 +16,9 @@ use axum::{
 use std::sync::Mutex as StdMutex;
 use tower::ServiceExt;
 
+#[path = "git_follow_up_tests.rs"]
+mod follow_up;
+
 const CS: &str = "00000000-0000-0000-0000-00000000c0de";
 
 fn git(dir: &FsPath, args: &[&str]) -> String {
@@ -50,6 +53,10 @@ struct Fake {
     commands: Arc<StdMutex<Vec<String>>>,
     pulls: Arc<StdMutex<Vec<Value>>>,
     fail_pull: Arc<std::sync::atomic::AtomicBool>,
+    /// Other Git host API answers, by path.
+    hub: Arc<StdMutex<std::collections::HashMap<String, Value>>>,
+    /// Whether each request for a job log's storage carried a credential.
+    log_auth: Arc<StdMutex<Vec<bool>>>,
 }
 
 async fn serve(app: Router) -> String {
@@ -73,6 +80,10 @@ async fn fake_server(fake: Fake) -> String {
     let process = move |Json(body): Json<Value>| async move {
         let command = body["command"].as_str().unwrap().to_string();
         f.commands.lock().unwrap().push(command.clone());
+        // Only the read of a guest file is run. Whatever else provisioning asks for is answered, never run here.
+        if !command.starts_with("f=") {
+            return Json(json!({"exit_code": 0, "stdout": ""}));
+        }
         let out = Command::new("sh")
             .args(["-c", &command])
             .output()
@@ -95,8 +106,14 @@ async fn fake_server(fake: Fake) -> String {
         (StatusCode::CREATED, Json(body))
     };
     serve(
-        Router::new()
-            .route("/v1/sandboxes/{id}/changesets/{cs}", get(changeset))
+        follow_up::routes(fake.clone())
+            .route("/v1/sandboxes/{id}/changesets/{cs}", get(changeset.clone()))
+            .route(
+                "/v1/sandboxes/{id}/changesets/{cs}/{verb}",
+                post(move |Path((sandbox, cs, _)): Path<(Uuid, Uuid, String)>| {
+                    changeset(Path((sandbox, cs)))
+                }),
+            )
             .route("/v1/sandboxes/{id}/process", post(process))
             .route("/repos/o/r/pulls", get(list).post(create)),
     )
@@ -174,6 +191,7 @@ impl World {
         let data_policy = tmp.path().join("data-policy.json");
         std::fs::write(&data_policy, r#"{"rules":[]}"#).unwrap();
         cfg.data_policy_file = Some(data_policy.clone());
+        cfg.egress_advertise_host = Some("10.0.0.1".into());
         let state = AppState::from_config(cfg).await.unwrap();
         let session = running_session(&state, SessionStatus::Running).await;
         let world = Self {

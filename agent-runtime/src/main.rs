@@ -68,6 +68,9 @@ async fn main() -> Result<()> {
         state.clone(),
     ));
     tokio::spawn(sentra_agent_runtime::triggers::trigger_loop(state.clone()));
+    tokio::spawn(sentra_agent_runtime::git_follow_up::follow_up_loop(
+        state.clone(),
+    ));
     tokio::spawn(sentra_agent_runtime::workstations::workstation_loop(
         state.clone(),
     ));
