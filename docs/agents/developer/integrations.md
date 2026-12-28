@@ -115,6 +115,8 @@ This writes nothing to the remote. It commits the changed files in a temporary r
 
 Send `base_commit` when the sandbox's copy was taken from a commit older than the tip of `base`; otherwise the files are committed on top of the tip, and the diff you approve shows any newer work they would overwrite.
 
+In the console, an admin can do the same from the session's Merion view (`/app/merion/{session}`): **Publish to Git** lists the applied changesets and the remotes the agent may use, and the diff is shown on the pending approval. `GET /v1/sessions/{id}/changesets` (operator) returns that list; a remote appears with its name, base branch and repository only.
+
 Limits: at most 64 files of up to 64 KiB each, UTF-8 text only, a diff of up to 200 KiB; symbolic links, submodules and anything under `.git` are refused, as are files that look like they hold a secret. Changes outside `guest_root` are left out and listed under `skipped`. The pull request API is GitHub's.
 
 ## What was checked

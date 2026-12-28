@@ -702,6 +702,10 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         )
         .route("/v1/sessions/{id}/speculate", post(speculate_session))
         .route(
+            "/v1/sessions/{id}/changesets",
+            get(crate::git_publish::list_publishable),
+        )
+        .route(
             "/v1/sessions/{id}/changesets/{cs}/publish",
             post(crate::git_publish::publish_changeset),
         )

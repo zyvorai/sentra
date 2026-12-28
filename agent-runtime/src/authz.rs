@@ -577,6 +577,11 @@ mod tests {
                 UserRoute::Denied,
             ),
             (
+                Method::GET,
+                format!("/v1/sessions/{sid}/changesets"),
+                UserRoute::Denied,
+            ),
+            (
                 Method::POST,
                 format!("/v1/sessions/{sid}/changesets/{aid}/publish"),
                 UserRoute::Denied,

@@ -201,6 +201,8 @@ export interface MerionCockpit {
     subject?: string | null
     /** For a `changeset` approval: the diff to review (see lib/changeset.ts). */
     planned_action?: unknown
+    /** Labelled fields to read before deciding; a `git-publish` approval carries its diff here. */
+    preview?: unknown
   }>
   /** Approved by a person, but FluxVM could not apply the changeset. Nothing changed in the cell. */
   failed_applies?: Array<{
@@ -835,3 +837,34 @@ export interface SkillPublication {
 }
 
 export const publishSkill = (body: SkillPublication) => apiPost<SkillRecord>('/api/skills', body)
+
+export interface GitPublication {
+  approval_id: string
+  remote: string | null
+  branch: string | null
+  status: string
+  published: boolean
+  apply_error: string | null
+  pull_request_url: string | null
+}
+
+export interface PublishableChangesets {
+  /** Why nothing new can be published (the session has ended, or is a shadow run). */
+  blocked: string | null
+  remotes: Array<{ name: string; base: string; repo: string | null }>
+  changesets: Array<{ changeset_id: string; command: string | null; publications: GitPublication[] }>
+}
+
+/** Admin only: the session's applied changesets and the Git remotes its agent may publish to. */
+export async function getPublishableChangesets(id: string): Promise<PublishableChangesets> {
+  return apiGet(`/api/sessions/${encodeURIComponent(id)}/changesets`)
+}
+
+/** Admin only. Opens a `git-publish` approval; nothing is pushed until it is approved. */
+export async function publishChangeset(
+  id: string,
+  changesetId: string,
+  body: { remote: string; title?: string; description?: string },
+): Promise<unknown> {
+  return apiPost(`/api/sessions/${encodeURIComponent(id)}/changesets/${encodeURIComponent(changesetId)}/publish`, body)
+}

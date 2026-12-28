@@ -21,6 +21,8 @@ import {
   getChangesetPolicy,
   setChangesetPolicy,
   removeChangesetPolicy,
+  getPublishableChangesets,
+  PublishableChangesets,
 } from '../api/agents'
 import { getToken } from '../api/client'
 import { PageHeader, Card, EmptyState, GlowCard } from '../components/ui'
@@ -29,6 +31,7 @@ import SessionReplay from '../components/merion/SessionReplay'
 import { ChangesetDiff } from '../components/merion/ChangesetDiff'
 import { EgressSeal } from '../components/merion/EgressSeal'
 import { BudgetGauges } from '../components/merion/BudgetGauges'
+import { GitPublishCard, GitPublishPreview } from '../components/merion/GitPublish'
 import { RunTimeline, type TimelineEntry } from '../components/merion/RunTimeline'
 import { usePageLoader } from '../hooks/usePageLoader'
 import { useToastContext } from '../contexts/ToastContext'
@@ -72,6 +75,7 @@ export default function MerionSession() {
   const [browser, setBrowser] = useState<BrowserView | null>(null)
   const [shot, setShot] = useState<BrowserScreenshot | null>(null)
   const [casting, setCasting] = useState(false)
+  const [publishable, setPublishable] = useState<PublishableChangesets | null>(null)
   const castWs = useRef<WebSocket | null>(null)
   const { loading, loadError, run } = usePageLoader('Failed to load Merion session')
 
@@ -88,6 +92,12 @@ export default function MerionSession() {
         setReport(await getSessionReport(sessionId))
       } catch {
         setReport(null)
+      }
+      try {
+        // Admin only; anyone else gets 403 and no card.
+        setPublishable(await getPublishableChangesets(sessionId))
+      } catch {
+        setPublishable(null)
       }
       try {
         const b = await getSessionBrowserView(sessionId)
@@ -335,7 +345,11 @@ export default function MerionSession() {
                   <div className="text-[var(--zf-muted)] text-xs mt-1">
                     {a.kind ?? 'custom'} {a.subject ? `· ${a.subject}` : ''}
                   </div>
-                  <ChangesetDiff planned={a.planned_action} />
+                  {a.kind === 'git-publish' ? (
+                    <GitPublishPreview preview={a.preview} />
+                  ) : (
+                    <ChangesetDiff planned={a.planned_action} />
+                  )}
                   <div className="flex gap-2 mt-2">
                     <button
                       type="button"
@@ -376,6 +390,10 @@ export default function MerionSession() {
                 </div>
               ))}
             </GlowCard>
+          )}
+
+          {sessionId && publishable && (
+            <GitPublishCard sessionId={sessionId} data={publishable} onChanged={() => void load()} />
           )}
 
           <div className="space-y-4 lg:hidden">{proofAndBudget}</div>
