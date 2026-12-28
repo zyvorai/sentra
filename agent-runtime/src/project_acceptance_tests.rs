@@ -648,6 +648,160 @@ async fn what_a_session_sends_is_checked_bounded_and_marked() {
 }
 
 #[tokio::test]
+async fn members_and_settings_change_one_at_a_time() {
+    let w = World::new().await;
+    let base = format!("/v1/projects/{}", w.web);
+    let (status, p) = w
+        .call(
+            "PUT",
+            &format!("{base}/members/lee"),
+            &op(),
+            Some(json!({"role": "approver"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert_eq!(p["members"].as_array().unwrap().len(), 3);
+    let (status, _) = w
+        .call(
+            "PUT",
+            &format!("{base}/members/ana"),
+            &op(),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, p) = w
+        .call("DELETE", &format!("{base}/members/bob"), &op(), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert!(!p["members"].to_string().contains("bob"));
+    // A member cannot change who is in the project or what it may do.
+    for (method, path) in [("PUT", "/members/eve"), ("PATCH", "")] {
+        let (status, _) = w
+            .call(
+                method,
+                &format!("{base}{path}"),
+                &person("kim"),
+                Some(json!({})),
+            )
+            .await;
+        assert!(
+            status == StatusCode::FORBIDDEN || status == StatusCode::UNAUTHORIZED,
+            "{status}"
+        );
+    }
+
+    let (status, p) = w
+        .call(
+            "PATCH",
+            &base,
+            &op(),
+            Some(json!({"preferred_models": ["m-1"], "branch_strategy": "branch from main", "allowed_tools": ["files/read_file"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    // Replacing the project without these fields leaves them, so an older client cannot lift the limit by saving.
+    w.set_web_members(json!([])).await;
+    let (_, p) = w.call("GET", &base, &op(), None).await;
+    assert_eq!(p["allowed_tools"], json!(["files/read_file"]));
+    assert_eq!(p["branch_strategy"], "branch from main");
+
+    let run = w.start("coder", None).await;
+    let sent = w.sent(run).to_string();
+    assert!(
+        sent.contains("branch from main") && sent.contains("m-1"),
+        "{sent}"
+    );
+
+    let (status, _) = w
+        .call(
+            "PATCH",
+            &base,
+            &op(),
+            Some(json!({"allowed_tools": ["a b"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, p) = w
+        .call("PATCH", &base, &op(), Some(json!({"allowed_tools": null})))
+        .await;
+    assert_eq!(p["allowed_tools"], Value::Null);
+    assert_eq!(p["branch_strategy"], "branch from main");
+}
+
+#[tokio::test]
+async fn a_tool_limit_follows_delegated_work_out_of_the_project() {
+    let w = World::new().await;
+    w.call(
+        "PATCH",
+        &format!("/v1/projects/{}", w.web),
+        &op(),
+        Some(json!({"allowed_tools": ["files/read_file"]})),
+    )
+    .await;
+    let parent = w.start("coder", None).await;
+    let (status, view) = w
+        .call(
+            "POST",
+            &format!("/v1/sessions/{}/delegate", parent.id),
+            &op(),
+            Some(json!({"agent": "loose", "input": {}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{view}");
+    let child = w
+        .state
+        .store
+        .get_session(view["id"].as_str().unwrap().parse().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(child.tool_limits, [w.web]);
+    let refused = |tool: &'static str| {
+        let (w, child) = (&w, child.clone());
+        async move {
+            w.state
+                .store
+                .projects
+                .tool_refusal(&child.tool_limits, &child.agent, "files", tool)
+                .await
+                .is_some()
+        }
+    };
+    assert!(refused("delete_file").await);
+    assert!(!refused("read_file").await);
+    // The gateway itself refuses the call, before anything is sent to the tool server.
+    let server = crate::mcp_gateway::McpServer::parse(
+        "files",
+        r#"{"url":"http://127.0.0.1:9/mcp","tools":["read_file","delete_file"]}"#,
+    )
+    .unwrap();
+    w.state.store.save_mcp_server(server).await.unwrap();
+    for (tool, limited) in [("delete_file", true), ("read_file", false)] {
+        let request = Request::builder()
+            .method("POST")
+            .uri("/v1/mcp/files")
+            .header("content-type", "application/json")
+            .header("x-zyvor-session-id", child.id.to_string())
+            .header("x-zyvor-egress-capability", &child.capability_token)
+            .body(Body::from(
+                json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":tool}})
+                    .to_string(),
+            ))
+            .unwrap();
+        let (_, body) = answer(broker_router(w.state.clone()), request).await;
+        assert_eq!(
+            body.to_string().contains("does not allow the tool"),
+            limited,
+            "{tool}: {body}"
+        );
+    }
+    // A session with nothing to do with the project is not limited.
+    let other = w.start("loose", None).await;
+    let other = w.state.store.get_session(other.id).await.unwrap();
+    assert!(other.tool_limits.is_empty());
+}
+
+#[tokio::test]
 async fn a_delegated_session_from_outside_the_project_gets_none_of_it() {
     let w = World::new().await;
     w.call(

@@ -417,7 +417,12 @@ pub fn public_router(state: Arc<AppState>) -> Router {
             "/v1/projects/{id}",
             get(crate::projects::get_project)
                 .put(crate::projects::replace_project)
+                .patch(crate::projects::patch_project)
                 .delete(crate::projects::delete_project),
+        )
+        .route(
+            "/v1/projects/{id}/members/{user}",
+            axum::routing::put(crate::projects::put_member).delete(crate::projects::delete_member),
         )
         .route(
             "/v1/schedules",
@@ -1405,6 +1410,15 @@ async fn admit_session(
     let mut taint_held = false;
     // The child also starts with the parent's tool history, for history conditions in tool rules.
     let mut mcp_calls = std::collections::BTreeMap::new();
+    // A project's tool limit follows the work it is handed to, inside the project or out of it.
+    let mut tool_limits: Vec<Uuid> = state
+        .store
+        .projects
+        .project_of(&agent.name)
+        .await
+        .map(|p| p.id)
+        .into_iter()
+        .collect();
     if let Some(parent_id) = req.parent_session_id {
         let parent = state
             .store
@@ -1416,6 +1430,17 @@ async fn admit_session(
         }
         crate::schedules::delegation_allowed(&state, parent_id).await?;
         mcp_calls = parent.mcp_calls.clone();
+        let parents_own = state.store.projects.project_of(&parent.agent).await;
+        for id in parent
+            .tool_limits
+            .iter()
+            .copied()
+            .chain(parents_own.map(|p| p.id))
+        {
+            if !tool_limits.contains(&id) {
+                tool_limits.push(id);
+            }
+        }
         if !parent.tainted_by.is_empty() {
             // An agent version that cannot be read counts as holding writes.
             taint_held = parent.taint_held
@@ -1586,6 +1611,7 @@ async fn admit_session(
             )
             .await,
             project_proposals: 0,
+            tool_limits,
             tainted_by: {
                 let mut taint = crate::mail::initial_taint(&req.input);
                 for source in inherited_taint {
@@ -2615,6 +2641,7 @@ fn fork_child_record(
         user_id: parent.user_id.clone(),
         project_id: parent.project_id,
         project_proposals: parent.project_proposals,
+        tool_limits: parent.tool_limits.clone(),
         tainted_by: parent.tainted_by.clone(),
         taint_held: parent.taint_held,
         writes: parent.writes,
@@ -6822,6 +6849,7 @@ pub(crate) mod tests {
             project_proposals: 0,
             tainted_by: vec![],
             taint_held: false,
+            tool_limits: Vec::new(),
             writes: 0,
             tool_calls: 0,
             mcp_calls: Default::default(),
@@ -7219,6 +7247,7 @@ pub(crate) mod tests {
             project_proposals: 0,
             tainted_by: vec!["evil.example".into()],
             taint_held: true,
+            tool_limits: Vec::new(),
             writes: 3,
             tool_calls: 5,
             mcp_calls: [("files/read_file".to_string(), 2)].into(),

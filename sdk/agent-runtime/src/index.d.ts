@@ -299,6 +299,10 @@ export interface ProjectRecord {
   owner: string;
   agents: string[];
   members: { user_id: string; role: "member" | "approver" }[];
+  preferred_models: string[];
+  branch_strategy: string;
+  /** `null`: no project limit on tools. */
+  allowed_tools: string[] | null;
 }
 
 export interface ProjectNoteRecord extends AgentProjectNote {
@@ -371,6 +375,11 @@ export declare class Sentra {
   /** A project's rules and memory. Rules and `list` need the operator token; notes need the owner, an approver or the operator. */
   projects: {
     list(): Promise<ProjectRecord[]>;
+    get(id: string): Promise<ProjectRecord>;
+    /** Operator only. A setting left out stays as it is; `allowed_tools: null` lifts the limit. */
+    update(id: string, settings: { preferred_models?: string[]; branch_strategy?: string; allowed_tools?: string[] | null }): Promise<ProjectRecord>;
+    setMember(id: string, userId: string, role?: "member" | "approver"): Promise<ProjectRecord>;
+    removeMember(id: string, userId: string): Promise<ProjectRecord>;
     context(id: string): Promise<ProjectContextRecord>;
     /** `revision` must be the current one. */
     setRules(id: string, rules: { revision: number; rules: string }): Promise<{ revision: number }>;

@@ -37,6 +37,9 @@ pub const MAX_PROJECTS: usize = 200;
 pub const MAX_AGENTS: usize = 64;
 pub const MAX_MEMBERS: usize = 200;
 pub const MAX_BUDGET: u64 = 10_000_000;
+pub const MAX_MODELS: usize = 16;
+pub const MAX_ALLOWED_TOOLS: usize = 200;
+const MAX_STRATEGY_CHARS: usize = 500;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
@@ -87,6 +90,82 @@ pub struct ProjectSpec {
     /// Left out when replacing a project, the members stay as they are.
     #[serde(default)]
     pub members: Option<Vec<Member>>,
+    /// The next three are [`Settings`]; left out, they stay as they are.
+    #[serde(default)]
+    pub preferred_models: Option<Vec<String>>,
+    #[serde(default)]
+    pub branch_strategy: Option<String>,
+    #[serde(default, deserialize_with = "given")]
+    pub allowed_tools: Option<Option<Vec<String>>>,
+}
+
+impl ProjectSpec {
+    fn settings(&self) -> Settings {
+        Settings {
+            preferred_models: self.preferred_models.clone(),
+            branch_strategy: self.branch_strategy.clone(),
+            allowed_tools: self.allowed_tools.clone(),
+        }
+    }
+}
+
+/// A project's preferences and tool limit. In a request, a field left out stays as it is.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    /// Models the project prefers, in order. Told to its sessions; it does not restrict what they may call.
+    #[serde(default)]
+    pub preferred_models: Option<Vec<String>>,
+    /// How the project works with branches. Told to its sessions.
+    #[serde(default)]
+    pub branch_strategy: Option<String>,
+    /// The tools its sessions may call through the tool gateway, as `server` or `server/tool`. `null` lifts the limit;
+    /// an empty list allows none.
+    #[serde(default, deserialize_with = "given")]
+    pub allowed_tools: Option<Option<Vec<String>>>,
+}
+
+/// Tells a field that is `null` from one that is left out.
+fn given<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
+}
+
+fn tool_word(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 128 && s.chars().all(|c| !c.is_whitespace() && !c.is_control())
+}
+
+pub fn validate_settings(spec: &Settings) -> Result<Settings, String> {
+    let mut s = spec.clone();
+    if let Some(models) = &s.preferred_models {
+        if models.len() > MAX_MODELS || !models.iter().all(|m| tool_word(m)) {
+            return Err(format!(
+                "preferred_models is at most {MAX_MODELS} names of up to 128 characters, without spaces"
+            ));
+        }
+    }
+    if let Some(text) = &spec.branch_strategy {
+        let text = clean_text("branch_strategy", text, MAX_STRATEGY_CHARS)?;
+        if !crate::l7::scan(&text).is_empty() {
+            return Err("branch_strategy looks like it holds a secret".into());
+        }
+        s.branch_strategy = Some(text);
+    }
+    if let Some(Some(tools)) = &s.allowed_tools {
+        let ok = |t: &String| match t.split_once('/') {
+            Some((server, tool)) => tool_word(server) && tool_word(tool),
+            None => tool_word(t),
+        };
+        if tools.len() > MAX_ALLOWED_TOOLS || !tools.iter().all(ok) {
+            return Err(format!(
+                "allowed_tools is at most {MAX_ALLOWED_TOOLS} entries, each 'server' or 'server/tool'"
+            ));
+        }
+    }
+    Ok(s)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -100,6 +179,13 @@ pub struct Project {
     pub budget: Option<Budget>,
     #[serde(default)]
     pub members: Vec<Member>,
+    #[serde(default)]
+    pub preferred_models: Vec<String>,
+    #[serde(default)]
+    pub branch_strategy: String,
+    /// `None`: no project limit on tools.
+    #[serde(default)]
+    pub allowed_tools: Option<Vec<String>>,
     /// Calls charged in the current window.
     pub used_tool_calls: u64,
     pub window_start: DateTime<Utc>,
@@ -137,6 +223,28 @@ impl Project {
     /// Whether this user is one of the project's people.
     pub fn has_user(&self, user: &str) -> bool {
         self.owner == user || self.members.iter().any(|m| m.user_id == user)
+    }
+
+    /// Whether the project's tool limit lets `tool` of the tool server `server` be called.
+    pub fn allows_tool(&self, server: &str, tool: &str) -> bool {
+        self.allowed_tools.as_ref().is_none_or(|list| {
+            list.iter().any(|entry| match entry.split_once('/') {
+                Some((s, t)) => s == server && t == tool,
+                None => entry == server,
+            })
+        })
+    }
+
+    fn apply(&mut self, s: Settings) {
+        if let Some(models) = s.preferred_models {
+            self.preferred_models = models;
+        }
+        if let Some(text) = s.branch_strategy {
+            self.branch_strategy = text;
+        }
+        if let Some(tools) = s.allowed_tools {
+            self.allowed_tools = tools;
+        }
     }
 
     fn roll(&mut self, now: DateTime<Utc>) {
@@ -198,6 +306,8 @@ fn clean_text(what: &str, text: &str, max: usize) -> Result<String, String> {
 /// Shape checks that need no store. Whether the agents exist is checked by the handler.
 pub fn validate(spec: &ProjectSpec) -> Result<ProjectSpec, String> {
     let mut s = spec.clone();
+    let settings = validate_settings(&spec.settings())?;
+    s.branch_strategy = settings.branch_strategy;
     s.name = clean_text("name", &spec.name, 80)?;
     if s.name.is_empty()
         || !s
@@ -325,7 +435,8 @@ impl ProjectStore {
         if let Some(why) = Self::clash(&items, &spec, None) {
             return Err(why);
         }
-        let p = Project {
+        let settings = spec.settings();
+        let mut p = Project {
             id: Uuid::new_v4(),
             name: spec.name,
             description: spec.description,
@@ -334,12 +445,16 @@ impl ProjectStore {
             steward: spec.steward,
             budget: spec.budget,
             members: spec.members.unwrap_or_default(),
+            preferred_models: Vec::new(),
+            branch_strategy: String::new(),
+            allowed_tools: None,
             used_tool_calls: 0,
             window_start: now,
             alerted: 0,
             created_at: now,
             updated_at: now,
         };
+        p.apply(settings);
         items.push(p.clone());
         self.save(&items).await.map_err(|e| e.to_string())?;
         Ok(p)
@@ -359,6 +474,7 @@ impl ProjectStore {
         let Some(p) = items.iter_mut().find(|p| p.id == id) else {
             return Ok(None);
         };
+        let settings = spec.settings();
         let budget_changed = p.budget != spec.budget;
         p.name = spec.name;
         p.description = spec.description;
@@ -369,6 +485,7 @@ impl ProjectStore {
         if let Some(members) = spec.members {
             p.members = members;
         }
+        p.apply(settings);
         p.updated_at = now;
         if budget_changed {
             p.used_tool_calls = 0;
@@ -378,6 +495,99 @@ impl ProjectStore {
         let out = p.clone();
         self.save(&items).await.map_err(|e| e.to_string())?;
         Ok(Some(out))
+    }
+
+    /// Change one project under the lock, so two changes cannot overwrite each other. `Ok(None)`: no such project.
+    async fn change(
+        &self,
+        id: Uuid,
+        now: DateTime<Utc>,
+        edit: impl FnOnce(&mut Project) -> Result<(), String>,
+    ) -> Result<Option<Project>, String> {
+        let mut items = self.items.lock().await;
+        let Some(at) = items.iter().position(|p| p.id == id) else {
+            return Ok(None);
+        };
+        let mut changed = items[at].clone();
+        edit(&mut changed)?;
+        changed.updated_at = now;
+        items[at] = changed.clone();
+        self.save(&items).await.map_err(|e| e.to_string())?;
+        Ok(Some(changed))
+    }
+
+    /// Add a member or change their role.
+    pub async fn set_member(
+        &self,
+        id: Uuid,
+        member: Member,
+        now: DateTime<Utc>,
+    ) -> Result<Option<Project>, String> {
+        self.change(id, now, |p| {
+            if p.owner == member.user_id {
+                return Err("the owner is always a member".into());
+            }
+            let full = p.members.len() >= MAX_MEMBERS;
+            match p.members.iter_mut().find(|m| m.user_id == member.user_id) {
+                Some(m) => m.role = member.role,
+                None if full => return Err(format!("a project has at most {MAX_MEMBERS} members")),
+                None => p.members.push(member),
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn remove_member(
+        &self,
+        id: Uuid,
+        user: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<Project>, String> {
+        self.change(id, now, |p| {
+            let before = p.members.len();
+            p.members.retain(|m| m.user_id != user);
+            if p.members.len() == before {
+                return Err(format!("'{user}' is not a member of this project"));
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn set_settings(
+        &self,
+        id: Uuid,
+        settings: Settings,
+        now: DateTime<Utc>,
+    ) -> Result<Option<Project>, String> {
+        self.change(id, now, |p| {
+            p.apply(settings);
+            Ok(())
+        })
+        .await
+    }
+
+    /// The projects whose tool limit binds a session: those recorded at admission and the agent's own now.
+    pub async fn tool_refusal(
+        &self,
+        recorded: &[Uuid],
+        agent: &str,
+        server: &str,
+        tool: &str,
+    ) -> Option<String> {
+        self.items
+            .lock()
+            .await
+            .iter()
+            .filter(|p| recorded.contains(&p.id) || p.agents.iter().any(|a| a == agent))
+            .find(|p| !p.allows_tool(server, tool))
+            .map(|p| {
+                format!(
+                    "project '{}' does not allow the tool {server}/{tool}",
+                    p.name
+                )
+            })
     }
 
     pub async fn delete(&self, id: Uuid) -> Result<bool> {
@@ -477,7 +687,8 @@ async fn journal(state: &AppState, op: &str, p: &Project) {
             crate::audit::AuditPhase::Performed,
             format!("project.{op}"),
             Some(p.name.clone()),
-            json!({"project_id": p.id, "owner": p.owner, "agents": p.agents, "steward": p.steward, "budget": p.budget, "members": p.members}),
+            json!({"project_id": p.id, "owner": p.owner, "agents": p.agents, "steward": p.steward, "budget": p.budget, "members": p.members,
+                   "preferred_models": p.preferred_models, "branch_strategy": p.branch_strategy, "allowed_tools": p.allowed_tools}),
         )
         .await;
 }
@@ -546,6 +757,64 @@ pub(crate) async fn replace_project(
         .ok_or_else(|| ApiError::not_found("project not found"))?;
     journal(&state, "updated", &p).await;
     Ok(Json(p.view(now)))
+}
+
+/// `PUT /v1/projects/{id}/members/{user}`: add a member or change their role.
+pub(crate) async fn put_member(
+    State(state): State<Arc<AppState>>,
+    Path((id, user)): Path<(Uuid, String)>,
+    Json(req): Json<MemberRequest>,
+) -> ApiResult<Json<Value>> {
+    crate::model::validate_user_id(&user)
+        .map_err(|e| ApiError::bad_request(format!("member: {e}")))?;
+    let now = Utc::now();
+    let member = Member {
+        user_id: user,
+        role: req.role,
+    };
+    let p = state.store.projects.set_member(id, member, now).await;
+    changed(&state, p, now).await
+}
+
+/// `DELETE /v1/projects/{id}/members/{user}`. A running session keeps what it was given; see [`crate::project_context`].
+pub(crate) async fn delete_member(
+    State(state): State<Arc<AppState>>,
+    Path((id, user)): Path<(Uuid, String)>,
+) -> ApiResult<Json<Value>> {
+    let now = Utc::now();
+    let p = state.store.projects.remove_member(id, &user, now).await;
+    changed(&state, p, now).await
+}
+
+/// `PATCH /v1/projects/{id}`: preferred models, branch strategy and the tool limit, without replacing the project.
+pub(crate) async fn patch_project(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<Uuid>,
+    Json(req): Json<Settings>,
+) -> ApiResult<Json<Value>> {
+    let settings = validate_settings(&req).map_err(ApiError::bad_request)?;
+    let now = Utc::now();
+    let p = state.store.projects.set_settings(id, settings, now).await;
+    changed(&state, p, now).await
+}
+
+async fn changed(
+    state: &AppState,
+    result: Result<Option<Project>, String>,
+    now: DateTime<Utc>,
+) -> ApiResult<Json<Value>> {
+    let p = result
+        .map_err(ApiError::conflict)?
+        .ok_or_else(|| ApiError::not_found("project not found"))?;
+    journal(state, "updated", &p).await;
+    Ok(Json(p.view(now)))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemberRequest {
+    #[serde(default)]
+    role: Role,
 }
 
 /// `DELETE /v1/projects/{id}`: the agents and their sessions are untouched.

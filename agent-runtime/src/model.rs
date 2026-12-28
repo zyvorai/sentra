@@ -965,6 +965,10 @@ pub struct SessionRecord {
     /// Notes this session has proposed for its project's memory.
     #[serde(default)]
     pub project_proposals: u8,
+    /// Projects whose tool limit binds this session, fixed at admission: its own and its parent's. Passed on to its
+    /// children and forks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_limits: Vec<Uuid>,
     /// Untrusted hosts this session has read from. Non-empty means tainted; see
     /// [`TaintPolicy`]. Cleared only by an operator.
     #[serde(default)]

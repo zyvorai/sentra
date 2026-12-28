@@ -14,7 +14,7 @@ python3 scripts/docs/agent_routes.py          # write this page
 python3 scripts/docs/agent_routes.py --check  # exit 1 if this page is out of date
 ```
 
-251 routes in all: 246 on the runtime API, 5 on the broker port, and 113 in the console gateway table. Not yet described: 180 of 251 runtime and broker routes.
+254 routes in all: 249 on the runtime API, 5 on the broker port, and 113 in the console gateway table. Not yet described: 180 of 254 runtime and broker routes.
 
 ## How callers are told apart
 
@@ -309,9 +309,12 @@ Served on `ZYVOR_AGENT_LISTEN` (default `127.0.0.1:9096`).
 | POST | `/v1/projects` | `projects::create_project` | operator only |  |
 | GET | `/v1/projects/{id}` | `projects::get_project` | operator only |  |
 | PUT | `/v1/projects/{id}` | `projects::replace_project` | operator only |  |
+| PATCH | `/v1/projects/{id}` | `projects::patch_project` | operator only | Operator only. Sets preferred models, branch strategy and the tool limit; a field left out stays as it is. |
 | DELETE | `/v1/projects/{id}` | `projects::delete_project` | operator only |  |
 | GET | `/v1/projects/{id}/context` | `project_context::get_context` | also user token, scope `read` | A project's rules, approved notes, waiting proposals and revisions. For a user token, only its own projects. |
 | PUT | `/v1/projects/{id}/context` | `project_context::put_rules` | operator only | Replaces the project's rules. `revision` must be the current one. |
+| PUT | `/v1/projects/{id}/members/{user}` | `projects::put_member` | operator only | Operator only. Adds a member or changes their role. |
+| DELETE | `/v1/projects/{id}/members/{user}` | `projects::delete_member` | operator only | Operator only. Removes a member. |
 | POST | `/v1/projects/{id}/notes` | `project_context::add_note` | also user token, scope `approve` | A person writes a note into the project's memory. Owner, approver or operator. |
 | DELETE | `/v1/projects/{id}/notes/{note}` | `project_context::delete_note` | also user token, scope `approve` | Deletes an approved note. Owner, approver or operator. |
 | POST | `/v1/projects/{id}/proposals/{proposal}/approve` | `project_context::approve_proposal` | also user token, scope `approve` | Approves what a session proposed. Owner, approver or operator; 409 if the proposer has since lost access. |

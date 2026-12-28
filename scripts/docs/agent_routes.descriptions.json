@@ -69,5 +69,8 @@
   "PUT /v1/a2a-remotes/{name}": "Registers or replaces a remote A2A agent (endpoint URL and timeout). The change is journaled.",
   "PUT /v1/alert-rules": "Replaces the whole set of alert rules.",
   "PUT /v1/mcp/servers/{name}": "Registers or replaces a tool server from the request body. The change is journaled.",
+  "PATCH /v1/projects/{id}": "Operator only. Sets preferred models, branch strategy and the tool limit; a field left out stays as it is.",
+  "PUT /v1/projects/{id}/members/{user}": "Operator only. Adds a member or changes their role.",
+  "DELETE /v1/projects/{id}/members/{user}": "Operator only. Removes a member.",
   "PUT /v1/projects/{id}/context": "Replaces the project's rules. `revision` must be the current one."
 }
