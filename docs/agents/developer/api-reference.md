@@ -14,7 +14,7 @@ python3 scripts/docs/agent_routes.py          # write this page
 python3 scripts/docs/agent_routes.py --check  # exit 1 if this page is out of date
 ```
 
-249 routes in all: 245 on the runtime API, 4 on the broker port, and 113 in the console gateway table. Not yet described: 180 of 249 runtime and broker routes.
+250 routes in all: 245 on the runtime API, 5 on the broker port, and 113 in the console gateway table. Not yet described: 180 of 250 runtime and broker routes.
 
 ## How callers are told apart
 
@@ -561,6 +561,7 @@ These routes are on the egress broker port (`ZYVOR_AGENT_EGRESS_LISTEN`, default
 | POST | `/v1/egress` | `proxy` | Brokers one outbound HTTP request for a session. The caller proves it owns the session with the `x-zyvor-egress-capability` header; the agent's host rules and approval mode apply. |
 | POST | `/v1/mcp/{server}` | `mcp_gateway::relay` | Relays a call to a registered tool server (see `/v1/mcp/servers`). The session authenticates with its egress capability. |
 | GET | `/v1/project/notes/{key}` | `project_context::lookup` | A running session reads one approved note of its own project by key, with its session id and capability. |
+| POST | `/v1/tool-gate` | `tool_gate::gate` | Used by the tool hooks of a Claude Code session (`tool_hooks`): records a tool call and answers allow or deny, holding it for a person when a rule asks. The content is the guest's own report. |
 
 ## Console gateway
 

@@ -10,6 +10,7 @@
 import http from "node:http";
 import { spawn } from "node:child_process";
 import { Buffer } from "node:buffer";
+import { existsSync } from "node:fs";
 import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +23,8 @@ const port = Number(process.env.ZYVOR_AGENT_PORT || "8080");
 const runtime = process.env.ZYVOR_AGENT_RUNTIME || "";
 const bundlePath = process.env.ZYVOR_AGENT_BUNDLE || "/opt/zyvor/agent/bundle.mjs";
 const workspace = process.env.ZYVOR_HARNESS_WORKSPACE || "/opt/zyvor/agent/workspace";
+/// Set by the host when the manifest has `tool_hooks`: the file the start hook writes once the hooks are active.
+const hookMarker = process.env.ZYVOR_TOOL_HOOKS || "";
 const credentialNames = parseCredentials(process.env.ZYVOR_HARNESS_CREDENTIALS || "[]");
 
 const BINS = { claude: "claude", codex: "codex", gemini: "gemini", opencode: "opencode" };
@@ -426,7 +429,13 @@ function modelLines(line) {
     .map((text) => text.replace(/\r$/, ""));
 }
 
-function runCli() {
+/// True for the first sign that the model is replying, which comes after Claude Code has run its start hooks.
+function isAssistantEvent(line) {
+  try { return JSON.parse(line)?.type === "assistant"; } catch { return false; }
+}
+
+async function runCli() {
+  if (hookMarker) await rm(hookMarker, { force: true });
   return new Promise((resolve) => {
     let settled = false;
     const finish = (value) => {
@@ -458,6 +467,7 @@ function runCli() {
       });
     });
     let approval = null;
+    let hooksMissing = false;
     const consume = (stream, name) => {
       let pending = "";
       const line = (raw) => {
@@ -465,6 +475,11 @@ function runCli() {
         if (!text) return;
         emit("session.log", { stream: name, line: text });
         if (name !== "stdout") return;
+        if (hookMarker && !hooksMissing && isAssistantEvent(text) && !existsSync(hookMarker)) {
+          hooksMissing = true;
+          spawned.kill("SIGKILL");
+        }
+        if (hooksMissing) return;
         for (const said of modelLines(text)) {
           if (approval || !said.startsWith("ZYVOR_APPROVAL ")) continue;
           const prompt = said.slice("ZYVOR_APPROVAL ".length).trim();
@@ -487,7 +502,7 @@ function runCli() {
     consume(spawned.stdout, "stdout");
     consume(spawned.stderr, "stderr");
     // Process exit may precede delivery of the last stdout bytes.
-    spawned.on("close", (code) => finish({ code: code ?? 1, approval }));
+    spawned.on("close", (code) => finish({ code: code ?? 1, approval, hooksMissing }));
   });
 }
 
@@ -508,6 +523,7 @@ async function run(input, memoryItems, project) {
         // Never let a note file fail the run.
         if (projectText) await collectProposals().catch(() => emit("session.log", { stream: "harness", line: `${NOTES_FILE} could not be read` }));
         if (result.error && result.code === 127) throw new Error(result.error);
+        if (result.hooksMissing) throw new Error("tool hooks are required for this agent and did not run");
         if (result.approval) {
           const decision = await nextSteer();
           if (decision == null || cancelled) break;

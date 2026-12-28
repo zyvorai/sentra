@@ -998,6 +998,9 @@ pub(crate) async fn validate_deploy(
     if let Err(message) = crate::org::validate_links(&req.name, &req.manifest) {
         return Err(ApiError::bad_request(message));
     }
+    if let Err(message) = crate::tool_gate::validate(&req.manifest) {
+        return Err(ApiError::bad_request(message));
+    }
     if let Err(message) = req.manifest.validate_model_socket() {
         return Err(ApiError::bad_request(message));
     }
@@ -1881,6 +1884,38 @@ fn egress_endpoints(
     (broker, proxy)
 }
 
+/// Writes the hook script, its config and the managed settings that register it (see `tool_gate`).
+async fn install_tool_hooks(state: &AppState, session: &SessionRecord, broker: &str) -> Result<()> {
+    with_timeout(
+        HEALTH_CHECK_ATTEMPT_TIMEOUT,
+        state.fluxvm.process(
+            session.sandbox_id,
+            &format!(
+                "mkdir -p /opt/zyvor {}",
+                crate::tool_gate::GUEST_SETTINGS_DIR
+            ),
+            Some(10),
+        ),
+    )
+    .await?;
+    let config = crate::tool_gate::guest_config(broker, session);
+    let settings = crate::tool_gate::managed_settings();
+    for (path, contents) in [
+        (crate::tool_gate::GUEST_HOOK, crate::tool_gate::HOOK_SCRIPT),
+        (crate::tool_gate::GUEST_CONFIG, config.as_str()),
+        (crate::tool_gate::GUEST_SETTINGS, settings.as_str()),
+    ] {
+        with_timeout(
+            HEALTH_CHECK_ATTEMPT_TIMEOUT,
+            state
+                .fluxvm
+                .fs_write(session.sandbox_id, path, contents.as_bytes(), 0o644),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 /// Apply the strict network policy (when the agent or the host asks for one) to the session's sandbox.
 async fn confine_sandbox(
     state: &AppState,
@@ -2039,6 +2074,10 @@ async fn provision_guest(
     mount_skills(state, session, agent).await?;
 
     let (broker, proxy) = egress_endpoints(state, session, &host);
+    // Fail the session rather than run it without the hooks its manifest asks for.
+    if agent.manifest.tool_hooks.is_some() {
+        install_tool_hooks(state, session, &broker).await?;
+    }
     let proxy_env = proxy
         .map(|url| format!("ZYVOR_EGRESS_PROXY={} ", shell_quote(&url)))
         .unwrap_or_default();
@@ -2090,8 +2129,12 @@ async fn provision_guest(
             shell_quote(&serde_json::to_string(&surrogates).unwrap_or_else(|_| "{}".into())),
         );
     }
+    let hooks_env = match agent.manifest.tool_hooks {
+        Some(_) => format!("ZYVOR_TOOL_HOOKS={} ", crate::tool_gate::GUEST_MARKER),
+        None => String::new(),
+    };
     let command = format!(
-        "mkdir -p /opt/zyvor/agent; {proxy_env}{mitm_env}ZYVOR_SESSION_ID={} ZYVOR_EGRESS_CAPABILITY={} ZYVOR_EGRESS_BROKER={} ZYVOR_AGENT_PORT={} ZYVOR_AGENT_RUNTIME={} ZYVOR_HARNESS_CREDENTIALS={} ZYVOR_MODEL_BASE_URL={} ZYVOR_MODEL_NAME={} ZYVOR_MODEL_CREDENTIAL={} nohup {launcher}node /opt/zyvor/worker.mjs >/tmp/zyvor-agent.log 2>&1 </dev/null &",
+        "mkdir -p /opt/zyvor/agent; {proxy_env}{mitm_env}ZYVOR_SESSION_ID={} ZYVOR_EGRESS_CAPABILITY={} ZYVOR_EGRESS_BROKER={} ZYVOR_AGENT_PORT={} ZYVOR_AGENT_RUNTIME={} ZYVOR_HARNESS_CREDENTIALS={} ZYVOR_MODEL_BASE_URL={} ZYVOR_MODEL_NAME={} ZYVOR_MODEL_CREDENTIAL={} {hooks_env}nohup {launcher}node /opt/zyvor/worker.mjs >/tmp/zyvor-agent.log 2>&1 </dev/null &",
         shell_quote(&session.id.to_string()),
         shell_quote(&session.capability_token),
         shell_quote(&broker),

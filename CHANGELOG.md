@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Tool-call events and rules for Claude Code sessions (`tool_hooks`, off by default).** With `tool_hooks` in a `claude` agent's manifest, hooks in the guest report each tool call before it runs, the timeline shows it (`host.cli_tool`), and `deny` / `require_approval` rules (same conditions and approval as the MCP gateway) apply. **The hooks run in the guest and are not a security boundary.** Tested with the hook script and a stand-in CLI, not with a real Claude Code. See `docs/merion/design/cli-tool-hooks.md`.
+
 - **Tool rules on arguments and history, and `require_approval`.** A rule on a registered MCP server can carry `when` conditions on the call's arguments (`{"arg": "/amount", "op": "gt", "value": 500}`), on what the session has already called, or on its taint, and can hold the call for a person (approval kind `tool`). A condition that cannot be evaluated refuses the call. Arguments are shown only on the pending approval, never journaled. Rules without `when` behave as before. The rules apply to calls through the gateway, not to direct `/v1/egress` calls to the same URL. Unit and stub-server tests only; not run against a real MCP server. See `docs/merion/design/mcp-gateway.md`.
 
 - **Signed skills (#798, first part).** With `ZYVOR_AGENT_SKILL_TRUSTED_SIGNERS` set, a skill without a valid Ed25519 signature from a listed key is refused at publish, deploy and session start; `agent-runtime/scripts/sign-skill.py` signs a skill folder. Off by default. Library import is refused while it is on, and there is no `sentractl` or console support for signing yet.

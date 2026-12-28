@@ -157,6 +157,10 @@ pub struct AgentManifest {
     /// new version.
     #[serde(default)]
     pub runtime: AgentRuntimeKind,
+    /// Report the CLI's tool calls through hooks in the guest, and apply rules to them (see `tool_gate`). Off when
+    /// absent. Claude runtime only. A cooperative control inside the guest, not a security boundary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_hooks: Option<crate::tool_gate::ToolHooks>,
     /// Bring-your-own model socket (Keep). The cell does not care which brain
     /// answers; only this endpoint config changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1655,6 +1659,7 @@ mod home_volume_tests {
             skill_scope: None,
             egress_approval_timeout_seconds: None,
             model_socket: None,
+            tool_hooks: None,
             cell_backend: None,
             gpus: None,
             verify_command: None,
