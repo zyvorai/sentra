@@ -73,6 +73,7 @@ pub mod mitm;
 pub mod model;
 pub mod model_call;
 pub mod model_gateway;
+pub mod model_usage;
 pub mod notify;
 pub mod ocsf;
 pub mod org;

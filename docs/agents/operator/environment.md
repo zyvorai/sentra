@@ -14,7 +14,7 @@ python3 scripts/docs/agent_env.py          # write this page
 python3 scripts/docs/agent_env.py --check  # exit 1 if this page is out of date
 ```
 
-127 variables for the agent runtime and 9 for the console daemon (`sentrad`). Most settings loaded at start treat a blank value as unset. The default is the value the code uses when the variable is absent; `unset` means the feature is off or the value is derived elsewhere, as the description says.
+128 variables for the agent runtime and 9 for the console daemon (`sentrad`). Most settings loaded at start treat a blank value as unset. The default is the value the code uses when the variable is absent; `unset` means the feature is off or the value is derived elsewhere, as the description says.
 
 Before the Sentra rename the variables were called `ZYVOR_FABRIC_*` (runtime) and `ZYVOR_FABRICD_*` (daemon). Both programs copy each old name to its new name (`SENTRA_*`, `SENTRAD_*`) at start unless the new one is already set, so an existing service file keeps working. The tables below use the new names, except where a variable keeps its own `ZYVOR_AGENT_*` name.
 
@@ -100,6 +100,7 @@ Read by `sentra-agent-runtime`. The credentials file can also name further varia
 | `ZYVOR_AGENT_JUDGE_URL` | unset | OpenAI-compatible base URL of the model that grades `judge` eval checks; `/chat/completions` is appended. Unset means a judge check fails with a reason. |
 | `ZYVOR_AGENT_MODEL_CACHE_SECS` | unset | Seconds a use-case model reply may be reused for the same user, agent, endpoint and text. Unset or 0 turns the cache off; values above 86400 are capped at 86400. |
 | `ZYVOR_AGENT_MODEL_CHAINS_FILE` | unset | Path to the operator-written JSON file of fallback chains for the model step. |
+| `ZYVOR_AGENT_MODEL_HOSTS` | unset | Comma-separated hosts, beyond the Anthropic, OpenAI and Gemini APIs, whose model calls are metered, budgeted and checked by `input_pii` (a model gateway or a regional endpoint). |
 | `ZYVOR_AGENT_MODEL_PRICES_FILE` | unset | Path to the operator-written JSON file of model prices and per-agent budgets. Without it a model call has no cost figure and cost-based alert rules are skipped. |
 
 ### Notifications
