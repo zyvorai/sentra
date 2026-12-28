@@ -29,8 +29,8 @@ enforces. `inner_container: strict` keeps the agent's process from editing the h
 [MCP gateway](mcp-gateway.md#tool-rules), over the CLI's tool names (`Bash`, `Write`, `Edit`, `mcp__*`) and the tool's
 input; only `deny` and `require_approval` apply. History conditions count these calls under the server name `cli`.
 
-A text test on a shell command is a convenience, not a filter: the same effect can be written many ways. To have a
-person see every command, give `Bash` a `require_approval` rule with no condition.
+A text test on a shell command is a convenience, not a filter. To have a person see every command, give `Bash` a
+`require_approval` rule with no condition.
 
 Other runtimes are refused at deploy, so the setting never looks on while doing nothing.
 
@@ -45,7 +45,7 @@ Other runtimes are refused at deploy, so the setting never looks on while doing 
 - The hook refuses the tool on every failure it can see: no host, a bad answer, a wrong capability, no decision in
   300 s. A paused or halted agent is refused.
 - A start hook leaves a marker. If the model replies and the marker is absent, the harness stops the run as failed.
-  This catches a CLI or template that ignored the settings; a tool could begin in the instant before the stop.
+  This catches a CLI or template that ignored the settings. It is a check after the fact, not a gate.
 
 ## What you see
 

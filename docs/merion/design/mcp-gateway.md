@@ -75,9 +75,8 @@ not added to the parent's. It does not include calls that did not go through the
 
 **Dry run** covers all three actions, including conditions that cannot be evaluated: nothing is refused or held.
 
-**These rules bind calls made through the gateway.** An agent whose egress policy lets it reach the server's URL can
-also call it directly with `/v1/egress`, where they do not apply. Treat them as policy for the gateway route, and use
-egress rules (`mcp_tools`, `ask`) for what must hold on every route.
+**These rules are enforced by the gateway only,** not by the agent's other egress controls. A registry entry is
+necessary, not sufficient: keep what must hold on every route in the agent's egress rules.
 
 A runtime older than this cannot read a registry that uses `when` or `require_approval`; remove those before
 downgrading.
