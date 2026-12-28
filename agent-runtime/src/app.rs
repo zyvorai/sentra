@@ -7221,7 +7221,7 @@ pub(crate) mod tests {
             taint_held: true,
             writes: 3,
             tool_calls: 5,
-            mcp_calls: Default::default(),
+            mcp_calls: [("files/read_file".to_string(), 2)].into(),
             shadow: true,
             waiting: false,
             confidential: None,
