@@ -304,6 +304,7 @@ fn usable_baseline(runs: &[EvalRun], set: &EvalSet, version: &str) -> Option<Eva
     runs.iter()
         .filter(|r| {
             r.eval_id == set.id
+                && r.revision == set.revision
                 && r.agent_version == version
                 && r.status == RunStatus::Done
                 && r.results.len() == set.cases.len()
@@ -413,6 +414,146 @@ async fn finish(state: &Arc<AppState>, id: Uuid, verdicts: Vec<Verdict>, reasons
     }
 }
 
+/// Looks at a finished golden-set run of the live version. If it regressed, says so; with the gate's `rollback`, also
+/// makes the version it replaced live again. The bar is the one the live version had to clear when it was released, or
+/// else the previous complete run of the same cases.
+///
+/// Only a version the gate itself released is rolled back: what an admin made live by hand is theirs to change.
+pub(crate) async fn check_live(state: &Arc<AppState>, run: &EvalRun) {
+    let Some(set) = state.store.get_eval(run.eval_id).await else {
+        return;
+    };
+    let Some(gate) = set.gate else { return };
+    // A run that did not finish every case says nothing about the version.
+    if run.revision != set.revision
+        || run.results.len() != set.cases.len()
+        || run.results.iter().any(|c| c.error.is_some())
+    {
+        return;
+    }
+    let Some(live) = state.store.get_agent(&set.agent).await else {
+        return;
+    };
+    if live.version != run.agent_version {
+        return;
+    }
+    let release = state.store.releases.get(&set.agent, &live.version).await;
+    let runs = state.store.list_eval_runs(Some(set.id)).await;
+    let cleared = release.as_ref().and_then(|r| {
+        r.evals.iter().find(|v| {
+            v.eval_id == set.id
+                && runs
+                    .iter()
+                    .any(|b| b.id == v.baseline_run && b.revision == set.revision)
+        })
+    });
+    let bar = match cleared {
+        Some(v) => v.baseline,
+        None => {
+            let previous = runs
+                .iter()
+                .filter(|r| {
+                    r.id != run.id
+                        && r.revision == set.revision
+                        && r.status == RunStatus::Done
+                        && r.started_at < run.started_at
+                        && r.results.len() == set.cases.len()
+                        && r.results.iter().all(|c| c.error.is_none())
+                })
+                .max_by_key(|r| r.started_at);
+            match previous {
+                Some(r) => score(r),
+                None => return,
+            }
+        }
+    };
+    let now = score(run);
+    let Some(why) = regression(&gate, &bar, &now) else {
+        return;
+    };
+    let reason = format!("{}: {why}", set.name);
+    let detail = json!({"agent": set.agent, "version": live.version, "eval_id": set.id, "run": run.id,
+        "reason": reason, "expected": bar, "got": now});
+    record(state, "live_regressed", &set.agent, detail).await;
+    let back = match release {
+        Some(r) if gate.rollback && cleared.is_some() && r.reason.is_none() => {
+            roll_back(state, &r, &reason).await
+        }
+        _ => None,
+    };
+    let text = match &back {
+        Some(to) => format!(
+            "Version {} of {} regressed: {reason}. Rolled back to {}.",
+            short(&live.version),
+            set.agent,
+            short(to)
+        ),
+        None => format!(
+            "The live version {} of {} regressed: {reason}. It is still live.",
+            short(&live.version),
+            set.agent
+        ),
+    };
+    let what = if back.is_some() {
+        "rolled_back"
+    } else {
+        "live_regressed"
+    };
+    notify(state, &set.agent, &live.version, what, &reason, text);
+}
+
+/// Makes the release's baseline live again and holds the release's version. Returns the version rolled back to.
+async fn roll_back(state: &Arc<AppState>, release: &Release, reason: &str) -> Option<String> {
+    let (agent, version, to) = (&release.agent, &release.version, &release.baseline_version);
+    // Never back to a version the gate has not passed.
+    if check_promotable(state, agent, to).await.is_err() {
+        return None;
+    }
+    let (held, promoted) = {
+        // Held across the promote, as in `finish`.
+        let mut items = state.store.releases.items.lock().await;
+        if state.store.get_agent(agent).await?.version != *version {
+            return None;
+        }
+        let r = items.iter_mut().find(|r| {
+            r.id == release.id && r.state == ReleaseState::Released && r.reason.is_none()
+        })?;
+        let promoted = match state.store.promote_agent(agent, to).await {
+            Ok(promoted) => promoted,
+            Err(error) => {
+                tracing::error!(%error, agent = %agent, "rollback failed");
+                return None;
+            }
+        };
+        r.close(ReleaseState::Held, Some(format!("rolled back: {reason}")));
+        let held = r.clone();
+        if let Err(error) = state.store.releases.save(&items).await {
+            tracing::error!(%error, "release state was not saved");
+        }
+        (held, promoted)
+    };
+    app::reconcile_pool_of(state, &promoted);
+    journal(state, "release_rolled_back", &held).await;
+    Some(to.clone())
+}
+
+async fn record(state: &AppState, op: &str, agent: &str, detail: Value) {
+    if let Err(error) = state
+        .store
+        .audit
+        .append(
+            None,
+            AuditPhase::Performed,
+            format!("agent.{op}"),
+            Some(agent.to_string()),
+            detail,
+        )
+        .await
+    {
+        tracing::error!(%error, "failed to write audit entry");
+    }
+}
+
 async fn journal(state: &AppState, op: &str, r: &Release) {
     let detail = json!({
         "agent": r.agent, "version": r.version, "baseline": r.baseline_version,
@@ -434,21 +575,30 @@ async fn journal(state: &AppState, op: &str, r: &Release) {
     }
 }
 
+fn short(version: &str) -> String {
+    version.chars().take(8).collect()
+}
+
 fn announce(state: &AppState, r: &Release) {
     let reason = r.reason.clone().unwrap_or_default();
     let text = format!(
         "Version {} of {} was held back: {reason}. The live version keeps serving.",
-        r.version.chars().take(8).collect::<String>(),
+        short(&r.version),
         r.agent
     );
+    notify(state, &r.agent, &r.version, "held", &reason, text);
+}
+
+/// The chat notice and webhook every release event goes out on.
+fn notify(state: &AppState, agent: &str, version: &str, what: &str, reason: &str, text: String) {
     let chat = crate::chatops::notice_text(state, text.clone());
     let webhook = state.config.approval_webhook.clone();
     let http = state.egress_http.clone();
     let body = serde_json::to_vec(&json!({
         "event": "agent.release",
         "channel": "out_of_band",
-        "state": "held",
-        "agent": r.agent, "version": r.version,
+        "state": what,
+        "agent": agent, "version": version,
         "reason": reason, "note": text,
     }))
     .unwrap_or_default();
@@ -466,7 +616,7 @@ fn announce(state: &AppState, r: &Release) {
             )
             .await
             {
-                tracing::warn!(%error, "held-release alert failed");
+                tracing::warn!(%error, "release alert failed");
             }
         }
     });

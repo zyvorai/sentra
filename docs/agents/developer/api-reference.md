@@ -14,7 +14,7 @@ python3 scripts/docs/agent_routes.py          # write this page
 python3 scripts/docs/agent_routes.py --check  # exit 1 if this page is out of date
 ```
 
-254 routes in all: 249 on the runtime API, 5 on the broker port, and 113 in the console gateway table. Not yet described: 180 of 254 runtime and broker routes.
+254 routes in all: 249 on the runtime API, 5 on the broker port, and 113 in the console gateway table. Not yet described: 179 of 254 runtime and broker routes.
 
 ## How callers are told apart
 
@@ -153,7 +153,7 @@ Served on `ZYVOR_AGENT_LISTEN` (default `127.0.0.1:9096`).
 |---|---|---|---|---|
 | GET | `/v1/evals` | `evals::list_evals` | operator only |  |
 | POST | `/v1/evals` | `evals::create_eval` | operator only | Creates an eval set `{name, agent, cases}`. Answers 404 for an unknown agent and 400 when validation fails. |
-| PATCH | `/v1/evals/{id}` | `evals::patch_eval` | operator only |  |
+| PATCH | `/v1/evals/{id}` | `evals::patch_eval` | operator only | Sets `nightly` or the `gate`, or replaces `cases` (with the current `revision`; 409 otherwise). |
 | DELETE | `/v1/evals/{id}` | `evals::delete_eval` | operator only |  |
 | POST | `/v1/evals/{id}/run` | `evals::start_eval_run` | operator only | Starts a run of the eval set against the agent's live version and answers 202 at once; the cases run in the background. Answers 429 when that eval is already running. |
 

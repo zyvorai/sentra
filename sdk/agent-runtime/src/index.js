@@ -100,6 +100,9 @@ export class Sentra {
         if (typeof enabled !== "boolean") throw new TypeError("enabled must be a boolean");
         return this.request("PATCH", `/v1/evals/${encodeURIComponent(id)}`, { nightly: enabled });
       },
+      // `null` removes the gate. `revision` for new cases is the one they were made from.
+      setGate: (id, gate) => this.request("PATCH", `/v1/evals/${encodeURIComponent(id)}`, { gate }),
+      setCases: (id, { cases, revision }) => this.request("PATCH", `/v1/evals/${encodeURIComponent(id)}`, { cases, revision }),
       delete: (id) => this.request("DELETE", `/v1/evals/${encodeURIComponent(id)}`),
     };
     this.approvals = {
