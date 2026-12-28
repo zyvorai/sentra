@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { EvalRun } from '../api/agentGateway'
-import { CASES_TEMPLATE, checkLabel, parseCases, passRate, summarizeEval } from './evals'
+import { CASES_TEMPLATE, checkLabel, parseCases, passRate, summarizeEval, gateOf } from './evals'
 
 const run = (id: string, version: string, minute: number, passes: boolean[], over: Partial<EvalRun> = {}): EvalRun => ({
   id,
@@ -73,5 +73,13 @@ describe('checkLabel', () => {
     expect(checkLabel({ kind: 'judge', rubric: 'is polite' })).toBe('Judged against “is polite” (at least 70%)')
     expect(checkLabel({ kind: 'judge', rubric: 'r', threshold: 0.9 })).toBe('Judged against “r” (at least 90%)')
     expect(checkLabel({ kind: 'json_equals', pointer: '', value: 1 })).toBe('(whole result) equals 1')
+  })
+})
+
+describe('gateOf', () => {
+  it('builds the gate, leaving an empty cost limit and a rollback that is off out', () => {
+    expect(gateOf('10', '', false)).toEqual({ gate: { max_drop: 10 } })
+    expect(gateOf('0', '25', true)).toEqual({ gate: { max_drop: 0, max_cost_increase: 25, rollback: true } })
+    for (const [drop, cost] of [['', ''], ['101', ''], ['5', '-1'], ['5', 'x']]) expect('error' in gateOf(drop, cost, false)).toBe(true)
   })
 })

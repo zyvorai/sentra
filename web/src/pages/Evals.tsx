@@ -27,10 +27,12 @@ import CompareRuns from './evals/CompareRuns'
 import { completedRuns } from '../lib/evalComparison'
 import EvalEditor from './evals/EvalEditor'
 import SecurityTests from './evals/SecurityTests'
+import GatePanel from './evals/GatePanel'
+import Trends from './evals/Trends'
 
-function EvalCard({ set, runs, isAdmin, onChanged, onCopy }: { set: EvalSet; runs: EvalRun[]; isAdmin: boolean; onChanged: () => void; onCopy?: () => void }) {
+function EvalCard({ set, runs, isAdmin, onChanged, onCopy, onEdit }: { set: EvalSet; runs: EvalRun[]; isAdmin: boolean; onChanged: () => void; onCopy?: () => void; onEdit?: () => void }) {
   const toast = useToastContext()
-  const [panel, show] = useState<'review' | 'compare' | 'cost' | null>(null)
+  const [panel, show] = useState<'review' | 'compare' | 'cost' | 'gate' | 'trends' | null>(null)
   const reviewing = panel === 'review'
   const comparing = panel === 'compare'
   const complete = completedRuns(runs.filter(run => run.agent === set.agent))
@@ -76,7 +78,7 @@ function EvalCard({ set, runs, isAdmin, onChanged, onCopy }: { set: EvalSet; run
         <div>
           <h2 className="sn-card-title">{set.name}</h2>
           <p className="sn-card-sub">
-            {set.agent} · {set.cases.length} case{set.cases.length === 1 ? '' : 's'}
+            {set.agent} · {set.cases.length} case{set.cases.length === 1 ? '' : 's'}{set.gate ? ' · golden set' : ''}
           </p>
         </div>
         <strong className="sn-eval-rate" data-bad={(s.rate !== null && s.rate < 100) || undefined}>
@@ -109,6 +111,11 @@ function EvalCard({ set, runs, isAdmin, onChanged, onCopy }: { set: EvalSet; run
           </button>
         ) : null}
         <button type="button" className="zf-btn zf-btn-sm" disabled={!onCopy} onClick={onCopy}>Copy eval</button>
+        {isAdmin && <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" disabled={!onEdit} onClick={onEdit}>Edit cases</button>}
+        {isAdmin && <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" aria-expanded={panel === 'gate'}
+          onClick={() => show(panel === 'gate' ? null : 'gate')}>{panel === 'gate' ? 'Close gate' : 'Release gate'}</button>}
+        {runs.length > 0 && <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" aria-expanded={panel === 'trends'}
+          onClick={() => show(panel === 'trends' ? null : 'trends')}>{panel === 'trends' ? 'Close trends' : 'Trends'}</button>}
         {(runs.length > 0 || panel === 'cost') && <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm"
           aria-expanded={panel === 'cost'} onClick={() => show(panel === 'cost' ? null : 'cost')}>
           {panel === 'cost' ? 'Close costs' : 'Plan costs'}
@@ -132,6 +139,8 @@ function EvalCard({ set, runs, isAdmin, onChanged, onCopy }: { set: EvalSet; run
       </div>
 
       {panel === 'cost' && <CostReview set={set} runs={runs} />}
+      {panel === 'gate' && <GatePanel set={set} onChanged={onChanged} />}
+      {panel === 'trends' && <Trends set={set} runs={runs} />}
       {reviewing && <Readiness set={set} runs={runs} />}
       {comparing && <CompareRuns runs={complete} />}
       {open && s.latest ? (
@@ -172,6 +181,7 @@ export default function Evals() {
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [draft, setDraft] = useState<EvalSet | null | undefined>(undefined)
+  const [updating, setUpdating] = useState(false)
   const [tab, setTab] = useState<'evals' | 'security'>('evals')
 
   const load = useCallback(async () => {
@@ -199,7 +209,7 @@ export default function Evals() {
           <p className="sn-page-sub">Run an agent against known cases and see, version by version, whether it got better or worse.</p>
         </div>
         {isAdmin ? (
-          <button type="button" className="zf-btn zf-btn-primary" disabled={draft !== undefined} onClick={() => { setTab('evals'); setDraft(null) }}>
+          <button type="button" className="zf-btn zf-btn-primary" disabled={draft !== undefined} onClick={() => { setTab('evals'); setUpdating(false); setDraft(null) }}>
             <Plus className="w-4 h-4" aria-hidden /> New eval
           </button>
         ) : null}
@@ -214,7 +224,7 @@ export default function Evals() {
             <button type="button" role="tab" id="tab-security" aria-selected={tab === 'security'} aria-controls="panel-security" className="zf-btn zf-btn-ghost zf-btn-sm" onClick={() => setTab('security')}>Security tests</button>
           </div>
           {draft !== undefined && <div hidden={tab !== 'evals'}>
-            <EvalEditor agents={agents} source={draft} close={saved => {
+            <EvalEditor key={`${draft?.id ?? 'new'}-${updating}`} agents={agents} source={draft} update={updating} close={saved => {
               setDraft(undefined)
               if (saved) void load()
             }} />
@@ -231,7 +241,8 @@ export default function Evals() {
             <ul className="sn-cards eval-cards">
               {sets.map((s) => (
                 <EvalCard key={s.id} set={s} runs={runs.filter((r) => r.eval_id === s.id)} isAdmin={isAdmin}
-                  onCopy={draft === undefined ? () => { setDraft(s); window.requestAnimationFrame(() => document.querySelector('.ea-editor')?.scrollIntoView()) } : undefined}
+                  onCopy={draft === undefined ? () => { setUpdating(false); setDraft(s); window.requestAnimationFrame(() => document.querySelector('.ea-editor')?.scrollIntoView()) } : undefined}
+                  onEdit={draft === undefined ? () => { setUpdating(true); setDraft(s); window.requestAnimationFrame(() => document.querySelector('.ea-editor')?.scrollIntoView()) } : undefined}
                   onChanged={() => void load()} />
               ))}
             </ul>

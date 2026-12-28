@@ -43,6 +43,7 @@
   "POST /v1/approvals/{id}": "Decides a pending approval as `approved` or `denied`. Answers 409 when it is already decided or its changeset has expired.",
   "POST /v1/egress": "Brokers one outbound HTTP request for a session. The caller proves it owns the session with the `x-zyvor-egress-capability` header; the agent's host rules and approval mode apply.",
   "POST /v1/evals": "Creates an eval set `{name, agent, cases}`. Answers 404 for an unknown agent and 400 when validation fails.",
+  "PATCH /v1/evals/{id}": "Sets `nightly` or the `gate`, or replaces `cases` (with the current `revision`; 409 otherwise).",
   "POST /v1/evals/{id}/run": "Starts a run of the eval set against the agent's live version and answers 202 at once; the cases run in the background. Answers 429 when that eval is already running.",
   "POST /v1/export-tokens": "Mints a scoped export token. Without one nothing leaves through the export routes.",
   "POST /v1/halt": "Sets the kill switch: no new session starts (423). With a JSON body, `cancel_running` defaults to true and running sessions are cancelled; with no body they are left to finish.",

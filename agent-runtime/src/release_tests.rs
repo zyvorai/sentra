@@ -144,6 +144,7 @@ async fn live(state: &Arc<AppState>) -> String {
 const GATE: EvalGate = EvalGate {
     max_drop: 10.0,
     max_cost_increase: Some(50.0),
+    rollback: false,
 };
 
 #[tokio::test]
@@ -187,6 +188,129 @@ async fn a_version_that_costs_too_much_more_is_held() {
     // An admin who overrides chooses the version, and it stops being held.
     state.store.releases.choose("bot", &dear.version).await;
     assert!(check_promotable(&state, "bot", &dear.version).await.is_ok());
+}
+
+/// A finished run of the live version in which the one case failed, as a nightly run would record it.
+async fn bad_run(state: &Arc<AppState>, set: &EvalSet, version: &str) -> EvalRun {
+    let run: EvalRun = serde_json::from_value(json!({
+        "id": Uuid::new_v4(), "eval_id": set.id, "agent": "bot", "agent_version": version, "status": "done",
+        "started_at": Utc::now(), "total": 1,
+        "results": [{"name": "sum", "passed": false, "session_id": null, "cost": 0.01, "checks": []}],
+    }))
+    .unwrap();
+    state.store.save_eval_run(run.clone()).await.unwrap();
+    run
+}
+
+async fn actions(state: &Arc<AppState>) -> Vec<String> {
+    let audit = state.store.audit.list(None, usize::MAX).await.unwrap();
+    audit.into_iter().map(|a| a.action).collect()
+}
+
+#[tokio::test]
+async fn a_live_version_that_regresses_is_reported_and_rolled_back_only_when_asked() {
+    let state = setup().await;
+    let v1 = ship(&state, "it is 42", 0.01).await;
+    let mut set = golden(&state, GATE).await;
+    let v2 = ship(&state, "42", 0.01).await;
+    assert_eq!(
+        settled(&state, &v2.version).await.state,
+        ReleaseState::Released
+    );
+
+    let run = bad_run(&state, &set, &v2.version).await;
+    check_live(&state, &run).await;
+    assert_eq!(live(&state).await, v2.version, "an alert only");
+    assert!(actions(&state)
+        .await
+        .iter()
+        .any(|a| a == "agent.live_regressed"));
+
+    set.gate = Some(EvalGate {
+        rollback: true,
+        ..GATE
+    });
+    state.store.save_eval(set.clone()).await.unwrap();
+    // A run of other cases is no evidence.
+    let mut stale = run.clone();
+    stale.revision = 2;
+    check_live(&state, &stale).await;
+    assert_eq!(live(&state).await, v2.version);
+
+    check_live(&state, &run).await;
+    assert_eq!(live(&state).await, v1.version);
+    let r = state.store.releases.get("bot", &v2.version).await.unwrap();
+    assert_eq!(r.state, ReleaseState::Held);
+    assert!(r.reason.unwrap().starts_with("rolled back:"));
+    assert!(check_promotable(&state, "bot", &v2.version).await.is_err());
+    assert!(actions(&state)
+        .await
+        .iter()
+        .any(|a| a == "agent.release_rolled_back"));
+}
+
+#[tokio::test]
+async fn what_an_admin_made_live_is_not_rolled_back() {
+    let state = setup().await;
+    ship(&state, "it is 42", 0.01).await;
+    let set = golden(
+        &state,
+        EvalGate {
+            rollback: true,
+            ..GATE
+        },
+    )
+    .await;
+    let bad = ship(&state, "no idea", 0.01).await;
+    assert_eq!(
+        settled(&state, &bad.version).await.state,
+        ReleaseState::Held
+    );
+    state.store.releases.choose("bot", &bad.version).await;
+    state
+        .store
+        .promote_agent("bot", &bad.version)
+        .await
+        .unwrap();
+
+    let run = bad_run(&state, &set, &bad.version).await;
+    check_live(&state, &run).await;
+    assert_eq!(live(&state).await, bad.version);
+    assert!(actions(&state)
+        .await
+        .iter()
+        .any(|a| a == "agent.live_regressed"));
+}
+
+#[tokio::test]
+async fn replacing_the_cases_needs_the_current_revision() {
+    use axum::{extract::State as S, Json};
+    let state = setup().await;
+    ship(&state, "42", 0.0).await;
+    let set = golden(&state, GATE).await;
+    let patch = |body: Value| {
+        crate::evals::patch_eval(
+            S(state.clone()),
+            UrlPath(set.id),
+            Json(serde_json::from_value(body).unwrap()),
+        )
+    };
+    let cases = json!([{"name": "new", "input": {}, "checks": [{"kind": "completed"}]}]);
+    for body in [
+        json!({"cases": cases}),
+        json!({"cases": cases, "revision": 7}),
+    ] {
+        assert_eq!(
+            patch(body).await.unwrap_err().status(),
+            axum::http::StatusCode::CONFLICT
+        );
+    }
+    let Json(changed) = patch(json!({"cases": cases, "revision": 1})).await.unwrap();
+    assert_eq!((changed.revision, changed.cases.len()), (2, 1));
+    assert!(actions(&state)
+        .await
+        .iter()
+        .any(|a| a == "eval.cases_changed"));
 }
 
 #[tokio::test]
@@ -233,6 +357,7 @@ fn a_case_that_did_not_run_holds_the_version_whatever_the_limit() {
     let loose = EvalGate {
         max_drop: 100.0,
         max_cost_increase: None,
+        rollback: false,
     };
     assert!(regression(&loose, &base, &base).is_none());
     let broken = Score {
