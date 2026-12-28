@@ -654,6 +654,55 @@ pub async fn session_purge(
     .await
 }
 
+/// Applied changesets of a session, their Git publications and the remotes its agent may use. Admin only: publishing
+/// uses the host's Git credential.
+pub async fn session_changesets(
+    RequireAdmin(_claims): RequireAdmin,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Response {
+    let Ok(id) = uuid::Uuid::parse_str(&id) else {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({ "error": "session id must be a UUID" }),
+        );
+    };
+    proxy(
+        &state,
+        Method::GET,
+        &format!("/v1/sessions/{id}/changesets"),
+        None,
+        None,
+        None,
+    )
+    .await
+}
+
+/// Ask to publish an applied changeset to a configured Git remote. Admin only. Nothing is written to the remote until
+/// the `git-publish` approval this opens is approved.
+pub async fn publish_changeset(
+    RequireAdmin(_claims): RequireAdmin,
+    State(state): State<Arc<AppState>>,
+    Path((id, cs)): Path<(String, String)>,
+    Json(body): Json<Value>,
+) -> Response {
+    let (Ok(id), Ok(cs)) = (uuid::Uuid::parse_str(&id), uuid::Uuid::parse_str(&cs)) else {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({ "error": "session and changeset ids must be UUIDs" }),
+        );
+    };
+    proxy(
+        &state,
+        Method::POST,
+        &format!("/v1/sessions/{id}/changesets/{cs}/publish"),
+        None,
+        Some(body),
+        None,
+    )
+    .await
+}
+
 /// The run report: what the session did, what the host checked and did not, what remains, how to roll back.
 pub async fn session_report(
     RequireRead(claims): RequireRead,
