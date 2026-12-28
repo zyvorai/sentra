@@ -5219,6 +5219,14 @@ pub(crate) mod ask_tests {
                     .await
                 })
             };
+            // `node` has to start first, which a loaded runner can take a while over.
+            for _ in 0..3000 {
+                let all = state.store.list_approvals().await;
+                if all.iter().any(|a| a.status == ApprovalStatus::Pending) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
             let pending = wait_pending(&state, session.id).await;
             assert_eq!(pending.kind, ApprovalKind::Tool);
             assert!(pending.prompt.contains("reported by the guest"));
