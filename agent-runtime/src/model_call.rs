@@ -494,6 +494,29 @@ pub(crate) async fn check_agent_budget(
     result
 }
 
+/// Whether a cap on cost, not only on calls, applies to this agent or the session's user.
+pub(crate) async fn has_cost_budget(
+    state: &AppState,
+    agent: &str,
+    session: Option<uuid::Uuid>,
+) -> Result<bool, String> {
+    let Some(prices) =
+        crate::model_gateway::Prices::load(state.config.model_prices_file.as_deref())?
+    else {
+        return Ok(false);
+    };
+    let user = session_user(state, session).await;
+    Ok(prices.budget_for(agent).is_some_and(|b| {
+        b.max_cost_per_day.is_some()
+            || [b.run, b.goal]
+                .into_iter()
+                .flatten()
+                .any(|l| l.max_cost.is_some())
+    }) || user
+        .and_then(|u| prices.user_budget_for(&u))
+        .is_some_and(|b| b.max_cost_per_day.is_some()))
+}
+
 /// The journal rows a budget is counted from: every session of `agent` plus, when a goal cap is set, every session of
 /// the goal `session` belongs to. Shared by the check and the status view so the two always count the same rows.
 async fn budget_rows(

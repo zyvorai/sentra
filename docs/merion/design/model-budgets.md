@@ -5,7 +5,8 @@
 ## What exists
 
 `ZYVOR_AGENT_MODEL_PRICES_FILE` already held a rolling 24-hour allowance per agent (`max_calls_per_day`,
-`max_cost_per_day`), checked on both model paths (the use-case step and the `model_socket`).
+`max_cost_per_day`), checked on both model paths (the use-case step and the `model_socket`). Calls a coding CLI makes to a provider's own API
+are counted and held to the same budgets (see Metering in the [runtime reference](../../agents/operator/runtime-reference.md)).
 
 ## What this adds
 

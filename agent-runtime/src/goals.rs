@@ -976,6 +976,7 @@ pub(crate) mod tests {
             credentials_file: None,
             model_chains_file: None,
             model_prices_file: None,
+            model_hosts: Vec::new(),
             evidence_dir: None,
             evidence_every_hours: 24,
             evidence_keep_days: 90,

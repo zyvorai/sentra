@@ -28,6 +28,9 @@ use std::{
     time::Duration,
 };
 
+mod meter;
+#[cfg(test)]
+mod meter_tests;
 pub(crate) mod stream;
 #[cfg(test)]
 mod stream_tests;
@@ -151,11 +154,19 @@ async fn proxy_with_chain(
     mut live: Option<&mut Option<stream::Live>>,
 ) -> Result<Value, (StatusCode, String)> {
     let Some((agent, socket, guardrails)) = socket_call(state, headers, &request).await else {
-        return proxy_attempt(state, headers, request, peer, None, live).await;
+        return proxy_attempt(state, headers, request, peer, None, live, false).await;
     };
     // Personal data in what the agent sends to its model: before the cache key, the chain and the send, so a
     // redacted body is what is cached, retargeted and journaled, and a blocked one goes nowhere.
-    let request = apply_input_guardrail(state, headers, peer, guardrails.as_ref(), request).await?;
+    let request = apply_input_guardrail(
+        state,
+        headers,
+        peer,
+        guardrails.as_ref(),
+        request,
+        "model_socket",
+    )
+    .await?;
     // The operator's budget for this agent, over both model paths, before anything is sent.
     let session = header(headers, "x-zyvor-session-id")
         .ok()
@@ -238,6 +249,7 @@ async fn proxy_with_chain(
             peer,
             cred.as_deref(),
             live.as_deref_mut(),
+            true,
         )
         .await;
         // A streamed answer is journaled when it ends; it is only ever a success.
@@ -425,6 +437,7 @@ async fn apply_input_guardrail(
     peer: Option<std::net::SocketAddr>,
     guardrails: Option<&crate::guardrails::Guardrails>,
     mut request: EgressRequest,
+    path: &'static str,
 ) -> Result<EgressRequest, (StatusCode, String)> {
     use crate::guardrails::{self as g, InputPiiMode, InputVerdict};
     use base64::Engine;
@@ -448,7 +461,7 @@ async fn apply_input_guardrail(
         .ok()
         .and_then(|u| u.host_str().map(str::to_ascii_lowercase));
     let journal = |phase: AuditPhase, action: &'static str, counts: &g::Counts| {
-        let detail = g::input_detail(counts, "model_socket");
+        let detail = g::input_detail(counts, path);
         let (host, id) = (host.clone(), session.id);
         async move {
             if let Err(error) = state
@@ -556,7 +569,7 @@ pub(crate) async fn proxy_inner(
     request: EgressRequest,
     peer: Option<std::net::SocketAddr>,
 ) -> Result<Value, (StatusCode, String)> {
-    proxy_attempt(state, headers, request, peer, None, None).await
+    proxy_attempt(state, headers, request, peer, None, None, false).await
 }
 
 /// The session the caller proves it owns with its egress capability, or why not.
@@ -977,6 +990,8 @@ async fn proxy_attempt(
     peer: Option<std::net::SocketAddr>,
     chain_credential: Option<&str>,
     live: Option<&mut Option<stream::Live>>,
+    // The agent's `model_socket` chat call, which `proxy_with_chain` checks and journals itself.
+    socket: bool,
 ) -> Result<Value, (StatusCode, String)> {
     let session = authenticate_session(state, headers).await?;
     require_session_source(state, &session, peer).await?;
@@ -994,6 +1009,28 @@ async fn proxy_attempt(
                 "pinned agent deployment no longer exists".into(),
             )
         })?;
+
+    // A provider's own model API: budget and `input_pii` before anything else is spent on the request.
+    let model_call = if socket {
+        None
+    } else {
+        meter::classify(state, &agent.manifest, &request)
+    };
+    let request = match &model_call {
+        Some(call) => {
+            meter::check(
+                state,
+                headers,
+                peer,
+                &session,
+                &agent.manifest,
+                call,
+                request,
+            )
+            .await?
+        }
+        None => request,
+    };
 
     refuse_if_looping(&session, &agent.manifest)?;
     charge_tool_call(state, &session, &agent.manifest).await?;
@@ -1027,6 +1064,13 @@ async fn proxy_attempt(
             ),
         ));
     }
+    let sent_as = EgressRequest {
+        url: String::new(),
+        method: String::new(),
+        headers: Default::default(),
+        body_base64: model_call.as_ref().and(request.body_base64.clone()),
+        credential: None,
+    };
     let body = match request.body_base64 {
         Some(encoded) => {
             let body = base64::engine::general_purpose::STANDARD
@@ -1199,7 +1243,7 @@ async fn proxy_attempt(
             || state.credentials.is_injection_header(&name)
             || name.eq_ignore_ascii_case(IDENTITY_HEADER)
             // A compressed stream could be neither scanned nor read for usage.
-            || (may_stream && name.eq_ignore_ascii_case("accept-encoding"))
+            || ((may_stream || model_call.is_some()) && name.eq_ignore_ascii_case("accept-encoding"))
         {
             continue;
         }
@@ -1472,21 +1516,27 @@ async fn proxy_attempt(
         upstream = upstream.body(body);
     }
 
-    if may_stream {
+    if may_stream || model_call.is_some() {
         upstream = upstream.header(reqwest::header::ACCEPT_ENCODING, "identity");
     }
     let deadline = tokio::time::Instant::now() + UPSTREAM_TIMEOUT;
-    let failed = |e: String| {
-        (
-            StatusCode::BAD_GATEWAY,
-            format!("egress upstream failed: {e}"),
-        )
+    let meter = model_call
+        .as_ref()
+        .filter(|call| call.kind != crate::model_usage::Kind::Input)
+        .map(|call| meter::Meter::new(state, session.id, call, &sent_as));
+    let reply = match meter {
+        // A metered call runs on its own task: a sandbox that hangs up does not stop it being read and counted.
+        Some(meter) => tokio::spawn(exchange(upstream, deadline, may_stream, Some(meter)))
+            .await
+            .map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("egress task failed: {e}"),
+                )
+            })??,
+        None => exchange(upstream, deadline, may_stream, None).await?,
     };
-    let response = tokio::time::timeout_at(deadline, upstream.send())
-        .await
-        .map_err(|_| failed("timed out waiting for a response".into()))?
-        .map_err(|e| failed(e.to_string()))?;
-    let status = response.status().as_u16();
+    let status = reply.status;
     if is_write && agent.manifest.sequence.is_some() {
         if let Err(error) = state
             .store
@@ -1501,7 +1551,7 @@ async fn proxy_attempt(
     // `headers` collapses repeats (fine for a JSON caller); `header_list` keeps
     // every one, which the TLS-intercepting proxy needs for multiple Set-Cookie.
     let mut header_list: Vec<(String, String)> = Vec::new();
-    for (name, value) in response.headers() {
+    for (name, value) in &reply.headers {
         if let Ok(value) = value.to_str() {
             if !is_hop_or_secret_header(name.as_str()) {
                 out_headers.insert(name.to_string(), value.to_string());
@@ -1509,40 +1559,24 @@ async fn proxy_attempt(
             }
         }
     }
-    let body = match live.filter(|_| may_stream && stream::eligible(status, &out_headers)) {
-        Some(slot) => {
-            *slot = Some(stream::Live {
-                response,
-                session: session.clone(),
-                manifest: agent.manifest.clone(),
-                method: method.as_str().to_string(),
-                host: host.to_string(),
-                path: url.path().to_string(),
-                model: None,
-            });
+    let body = match reply.body {
+        Answer::Open(response, meter) => {
+            if let Some(slot) = live {
+                *slot = Some(stream::Live {
+                    response: *response,
+                    meter,
+                    session: session.clone(),
+                    manifest: agent.manifest.clone(),
+                    method: method.as_str().to_string(),
+                    host: host.to_string(),
+                    path: url.path().to_string(),
+                    model: None,
+                });
+            }
             bytes::Bytes::new()
         }
-        None => {
-            let body = tokio::time::timeout_at(deadline, response.bytes())
-                .await
-                .map_err(|_| {
-                    (
-                        StatusCode::BAD_GATEWAY,
-                        "reading upstream body: timed out".to_string(),
-                    )
-                })?
-                .map_err(|e| {
-                    (
-                        StatusCode::BAD_GATEWAY,
-                        format!("reading upstream body: {e}"),
-                    )
-                })?;
-            if body.len() > 16 * 1024 * 1024 {
-                return Err((
-                    StatusCode::BAD_GATEWAY,
-                    "upstream response exceeds 16 MiB".into(),
-                ));
-            }
+        Answer::Whole(body) => {
+            let body = body?;
             let body = apply_guardrails(
                 state,
                 &session,
@@ -1617,6 +1651,90 @@ async fn proxy_attempt(
         "body_base64": base64::engine::general_purpose::STANDARD.encode(body),
         "receipt_id": receipt_id,
     }))
+}
+
+/// What came back from the upstream: its status and headers, and either the body or the response still to be read.
+struct Reply {
+    status: u16,
+    headers: reqwest::header::HeaderMap,
+    body: Answer,
+}
+
+enum Answer {
+    Whole(Result<bytes::Bytes, (StatusCode, String)>),
+    Open(Box<reqwest::Response>, Option<meter::Meter>),
+}
+
+/// Send, and unless the answer is one to stream, read it whole. A model call is counted here, from the provider's own
+/// answer and before any guardrail can refuse it.
+async fn exchange(
+    upstream: reqwest::RequestBuilder,
+    deadline: tokio::time::Instant,
+    may_stream: bool,
+    mut meter: Option<meter::Meter>,
+) -> Result<Reply, (StatusCode, String)> {
+    let failed = |e: String| {
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("egress upstream failed: {e}"),
+        )
+    };
+    let response = tokio::time::timeout_at(deadline, upstream.send())
+        .await
+        .map_err(|_| failed("timed out waiting for a response".into()))
+        .and_then(|sent| sent.map_err(|e| failed(e.to_string())));
+    let response = match response {
+        Ok(response) => response,
+        Err(error) => {
+            if let Some(meter) = meter {
+                meter.finish(&[], false).await;
+            }
+            return Err(error);
+        }
+    };
+    let status = response.status().as_u16();
+    let headers = response.headers().clone();
+    if let Some(meter) = &mut meter {
+        meter.status = Some(status);
+    }
+    if may_stream && stream::eligible(status, &headers) {
+        return Ok(Reply {
+            status,
+            headers,
+            body: Answer::Open(Box::new(response), meter),
+        });
+    }
+    let read_failed = |e: String| {
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("reading upstream body: {e}"),
+        )
+    };
+    let body = tokio::time::timeout_at(deadline, response.bytes())
+        .await
+        .map_err(|_| read_failed("timed out".into()))
+        .and_then(|read| read.map_err(|e| read_failed(e.to_string())));
+    if let Some(meter) = meter {
+        match &body {
+            Ok(body) => meter.finish(body, false).await,
+            Err(_) => meter.finish(&[], true).await,
+        }
+    }
+    let body = body.and_then(|body| {
+        if body.len() > 16 * 1024 * 1024 {
+            Err((
+                StatusCode::BAD_GATEWAY,
+                "upstream response exceeds 16 MiB".into(),
+            ))
+        } else {
+            Ok(body)
+        }
+    });
+    Ok(Reply {
+        status,
+        headers,
+        body: Answer::Whole(body),
+    })
 }
 
 /// Resolves `host`, rejects it if any returned address is blocked (unless
@@ -2157,6 +2275,7 @@ pub(crate) mod ask_tests {
             credentials_file: None,
             model_chains_file: None,
             model_prices_file: None,
+            model_hosts: Vec::new(),
             evidence_dir: None,
             evidence_every_hours: 24,
             evidence_keep_days: 90,

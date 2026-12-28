@@ -11,7 +11,7 @@
 //!
 //! The upstream is read by its own task, so a sandbox that stops reading or goes away does not stop the accounting.
 
-use super::{apply_guardrails, journal_model_call, watch_loop, AuditTarget};
+use super::{apply_guardrails, journal_model_call, meter::Meter, watch_loop, AuditTarget};
 use crate::{
     audit::AuditPhase,
     guardrails::{Guardrails, InjectionMode, PiiMode},
@@ -47,6 +47,8 @@ const TICK: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 1000 })
 /// An upstream response whose body has not been read yet.
 pub(crate) struct Live {
     pub response: reqwest::Response,
+    /// Set for a call to a provider's own model API.
+    pub meter: Option<Meter>,
     pub session: SessionRecord,
     pub manifest: AgentManifest,
     pub method: String,
@@ -62,14 +64,15 @@ pub(crate) fn allowed_by(guardrails: Option<&Guardrails>) -> bool {
 }
 
 /// Whether this answer is one to relay: a successful, uncompressed event stream. Anything else is read whole as before.
-pub(crate) fn eligible(status: u16, headers: &BTreeMap<String, String>) -> bool {
+pub(crate) fn eligible(status: u16, headers: &reqwest::header::HeaderMap) -> bool {
+    let text = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     (200..300).contains(&status)
-        && headers
-            .get("content-type")
+        && text("content-type")
             .and_then(|c| c.split(';').next())
             .is_some_and(|c| c.trim().eq_ignore_ascii_case("text/event-stream"))
         && headers
             .get("content-encoding")
+            .map(|v| v.to_str().unwrap_or(""))
             .is_none_or(|e| e.eq_ignore_ascii_case("identity"))
 }
 
@@ -162,6 +165,10 @@ async fn drain(
         }
     };
     let body = Bytes::from(body);
+    // The count comes first: nothing below may stand between a finished call and its row.
+    if let Some(meter) = live.meter.take() {
+        meter.finish(&body, failure.is_some()).await;
+    }
     let mut headers: BTreeMap<String, String> =
         serde_json::from_value(head["headers"].clone()).unwrap_or_default();
     // Only flag modes reach here (`allowed_by`), so this journals and never changes or refuses anything.

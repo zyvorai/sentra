@@ -94,6 +94,10 @@
       "group": "Model and credentials",
       "description": "Path to the operator-written JSON file of model prices and per-agent budgets. Without it a model call has no cost figure and cost-based alert rules are skipped."
     },
+    "ZYVOR_AGENT_MODEL_HOSTS": {
+      "group": "Model and credentials",
+      "description": "Comma-separated hosts, beyond the Anthropic, OpenAI and Gemini APIs, whose model calls are metered, budgeted and checked by `input_pii` (a model gateway or a regional endpoint)."
+    },
     "ZYVOR_AGENT_MODEL_CACHE_SECS": {
       "group": "Model and credentials",
       "description": "Seconds a use-case model reply may be reused for the same user, agent, endpoint and text. Unset or 0 turns the cache off; values above 86400 are capped at 86400."
