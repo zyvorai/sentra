@@ -29,7 +29,9 @@ import androidx.fragment.app.FragmentActivity
 import dev.zyvor.merion.kit.Approval
 import dev.zyvor.merion.kit.ApprovalPayload
 import dev.zyvor.merion.kit.Decision
+import dev.zyvor.merion.kit.DecisionQueue
 import dev.zyvor.merion.kit.MerionClient
+import dev.zyvor.merion.kit.MerionHttpException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,7 +42,7 @@ import kotlinx.coroutines.withContext
  * signed is shown before the biometric prompt. Not built or run in this repository's CI; see README.
  */
 class MainActivity : FragmentActivity() {
-    private val queue by lazy { DecisionQueue(getSharedPreferences("signed-queue", MODE_PRIVATE)) }
+    private val queue by lazy { DecisionQueue(PreferencesQueueStore(getSharedPreferences("signed-queue", MODE_PRIVATE))) }
     private val key by lazy { KeystoreApprovalKey.loadOrCreate() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,8 +83,8 @@ class MainActivity : FragmentActivity() {
                 val device = deviceId
                 scope.launch {
                     message = runCatching {
-                        val sent = withContext(Dispatchers.IO) { queue.retry(endpoint, auth, device) }
-                        "Resent $sent matching decisions. Refresh to check the inbox."
+                        val r = withContext(Dispatchers.IO) { queue.retry(endpoint, auth, device) }
+                        "Resent ${r.sent}, refused and discarded ${r.refused}, unconfirmed ${r.failed}. Refresh to check the inbox."
                     }.getOrElse { "Retry unconfirmed. Check the inbox." }
                 }
             }) { Text("Retry signed decisions for this device") }
@@ -90,6 +92,7 @@ class MainActivity : FragmentActivity() {
             pending.forEach { a ->
                 Column(Modifier.padding(vertical = 8.dp)) {
                     Text("${a.kind}: ${a.subject ?: ""}")
+                    queue.queued(host, deviceId, a.id)?.let { Text("Signed ${it.wire}, delivery unconfirmed") }
                     Row {
                         Button(onClick = { decide(a, Decision.APPROVED, host, token, deviceId) { message = it } }) { Text("Allow") }
                         Button(onClick = { decide(a, Decision.DENIED, host, token, deviceId) { message = it } }) { Text("Deny") }
@@ -97,6 +100,13 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+    }
+
+    private fun failure(e: Throwable): String = when {
+        e is MerionHttpException && DecisionQueue.isRefusal(e) ->
+            "The server refused this decision (${e.status}). Refresh and review it again."
+        e is IllegalArgumentException -> e.message ?: "Not sent."
+        else -> "Delivery unconfirmed. Refresh before retrying."
     }
 
     private fun decide(a: Approval, decision: Decision, host: String, token: String, deviceId: String, report: (String) -> Unit) {
@@ -111,7 +121,8 @@ class MainActivity : FragmentActivity() {
                     val signature = key.finish(result.cryptoObject!!.signature!!, payload)
                     Thread {
                         val outcome = runCatching { queue.send(host, token, deviceId, a.id, decision, signature, payload, sign.expiresAt) }
-                        runOnUiThread { report(outcome.fold({ "Sent: ${decision.wire}" }, { "Delivery unconfirmed. Refresh before retrying." })) }
+                        val text = outcome.fold({ "Sent: ${decision.wire}" }, { failure(it) })
+                        runOnUiThread { report(text) }
                     }.start()
                 }
 
