@@ -718,21 +718,13 @@ pub async fn start_native_migration(
         transfer_network_state: req.transfer_network_state,
     };
     let mgr = runtime_mgr(&state)?;
-    if options.transfer_network_state {
-        let _ = mgr.network_migration_quiesce(&name).await.map_err(|e| {
-            (
-                StatusCode::BAD_GATEWAY,
-                Json(json!({ "error": e.to_string() })),
-            )
-        })?;
-    }
     let status = mgr
         .start_prepared_target(&name, req.target_uri.trim(), &options)
         .await
         .map_err(|e| {
             (
                 StatusCode::BAD_REQUEST,
-                Json(json!({ "error": e.to_string() })),
+                Json(json!({ "error": format!("{e:#}") })),
             )
         })?;
     tracing::info!(

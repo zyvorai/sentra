@@ -18,6 +18,9 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use uuid::Uuid;
 
+/// Consecutive status errors tolerated while a transfer is being followed.
+const MAX_FAILED_POLLS: u32 = 20;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NativeMigrationOptions {
     #[serde(default)]
@@ -281,12 +284,16 @@ impl RuntimeMigrationManager {
                 if options.mode == MigrationMode::PostCopy {
                     bail!("post-copy interrupted; retain receiver {id} for recovery");
                 }
-                self.abort_receiver(id)
-                    .await
-                    .with_context(|| format!("receiver {id} cleanup unconfirmed"))?;
+                // The source is still the only writer, so give it its network
+                // back even when the unused receiver cannot be removed.
+                let aborted = self.abort_receiver(id).await;
                 if snapshot.is_some() {
-                    self.source.network_migration_resume(vm.id).await?;
+                    self.source
+                        .network_migration_resume(vm.id)
+                        .await
+                        .context("transport ended but source resume was not confirmed")?;
                 }
+                aborted.with_context(|| format!("receiver {id} cleanup unconfirmed"))?;
             }
             _ => bail!("unexpected nonterminal transport for receiver {id}"),
         }
@@ -300,21 +307,41 @@ impl RuntimeMigrationManager {
     ) -> Result<MigrationStatus> {
         use tokio::time::{sleep, timeout, Duration};
         timeout(Duration::from_secs(900), async {
+            let mut failed_polls = 0;
             loop {
                 match status.phase {
+                    // FluxVM reports QEMU's `cancelling` as cancelled, but the
+                    // transfer has not stopped yet.
+                    MigrationPhase::Cancelled if status.status == "cancelling" => {}
                     MigrationPhase::Completed
                     | MigrationPhase::Failed
                     | MigrationPhase::Cancelled => {
                         return Ok(status);
                     }
+                    MigrationPhase::Unknown if status.status == "postcopy-paused" => {
+                        bail!("post-copy is paused for {source} and needs recovery");
+                    }
+                    // Unknown covers QEMU's in-flight states that FluxVM does
+                    // not name, such as `device` and `pre-switchover`.
                     MigrationPhase::Setup
                     | MigrationPhase::Active
-                    | MigrationPhase::PostcopyActive => {
-                        sleep(Duration::from_millis(250)).await;
-                        status = self.source.migration_status(source).await?;
-                    }
-                    MigrationPhase::Unknown | MigrationPhase::None => {
+                    | MigrationPhase::PostcopyActive
+                    | MigrationPhase::Unknown => {}
+                    MigrationPhase::None => {
                         bail!("indeterminate migration state for {source}");
+                    }
+                }
+                sleep(Duration::from_millis(250)).await;
+                match self.source.migration_status(source).await {
+                    Ok(next) => {
+                        status = next;
+                        failed_polls = 0;
+                    }
+                    Err(err) => {
+                        failed_polls += 1;
+                        if failed_polls >= MAX_FAILED_POLLS {
+                            return Err(err.context("migration status is unreachable"));
+                        }
                     }
                 }
             }
@@ -327,7 +354,9 @@ impl RuntimeMigrationManager {
     ///
     /// `target_uri` is normally `tcp:<migration-address>:<port>`. This method
     /// refuses to proceed when FluxVM says shared storage is required and the
-    /// Sentra caller has not explicitly confirmed it.
+    /// Sentra caller has not explicitly confirmed it. With
+    /// `transfer_network_state`, the source network is quiesced only after
+    /// those checks pass.
     pub async fn start_prepared_target(
         &self,
         vm_name: &str,
@@ -336,6 +365,12 @@ impl RuntimeMigrationManager {
     ) -> Result<MigrationStatus> {
         let transport = target_uri.split(':').next().unwrap_or_default();
         let vm = self.preflight(vm_name, transport, options).await?;
+        if options.transfer_network_state {
+            self.source
+                .network_migration_quiesce(vm.id)
+                .await
+                .context("quiesce unconfirmed; inspect the source network")?;
+        }
         self.begin_transport(vm.id, target_uri, options).await
     }
 
@@ -508,11 +543,44 @@ mod tests {
                 .unwrap();
             assert_eq!(result.phase, phase);
         }
-        for phase in [MigrationPhase::None, MigrationPhase::Unknown] {
-            assert!(mgr
-                .wait_for_transport(id, status(phase, 0, 5))
-                .await
-                .is_err());
+        assert!(mgr
+            .wait_for_transport(id, status(MigrationPhase::None, 0, 5))
+            .await
+            .is_err());
+        let mut paused = status(MigrationPhase::Unknown, 0, 5);
+        paused.status = "postcopy-paused".into();
+        assert!(mgr.wait_for_transport(id, paused).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn keeps_following_in_flight_states_and_brief_status_errors() {
+        let source = MockServer::start().await;
+        let id = Uuid::nil();
+        let status_path = format!("/v1/vms/{id}/migration/status");
+        Mock::given(method("GET"))
+            .and(path(status_path.clone()))
+            .respond_with(ResponseTemplate::new(503))
+            .up_to_n_times(2)
+            .mount(&source)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(status_path))
+            .respond_with(ResponseTemplate::new(200).set_body_json(status(
+                MigrationPhase::Completed,
+                5,
+                0,
+            )))
+            .mount(&source)
+            .await;
+        let mgr = RuntimeMigrationManager::new(source.uri(), None).unwrap();
+        for (phase, raw) in [
+            (MigrationPhase::Unknown, "device"),
+            (MigrationPhase::Cancelled, "cancelling"),
+        ] {
+            let mut current = status(phase, 4, 1);
+            current.status = raw.into();
+            let done = mgr.wait_for_transport(id, current).await.unwrap();
+            assert_eq!(done.phase, MigrationPhase::Completed);
         }
     }
 
@@ -636,5 +704,167 @@ mod tests {
         let mgr = RuntimeMigrationManager::with_target(source.uri(), target.uri(), None).unwrap();
         let _ = mgr.activate_receiver(recv_id).await.unwrap();
         mgr.abort_receiver(recv_id).await.unwrap();
+    }
+
+    const VM: &str = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+
+    async fn mount(
+        server: &MockServer,
+        verb: &str,
+        route: String,
+        reply: ResponseTemplate,
+        n: u64,
+    ) {
+        Mock::given(method(verb))
+            .and(path(route))
+            .respond_with(reply)
+            .expect(n)
+            .mount(server)
+            .await;
+    }
+
+    fn snapshot_body() -> serde_json::Value {
+        json!({
+            "schema_version": 1,
+            "vm_id": VM,
+            "identity": 1,
+            "dataplane_schema_version": 1,
+            "exported_at_unix_ms": 1,
+            "conntrack": []
+        })
+    }
+
+    async fn mount_source_vm(source: &MockServer) {
+        mount(
+            source,
+            "GET",
+            "/v1/runtime/capabilities".into(),
+            ResponseTemplate::new(200).set_body_json(json!({
+                "apiVersion": "runtime.fluxvm.zyvor.io/v1",
+                "scope": "node-local",
+                "orchestrationOwner": "sentra",
+                "migration": [{
+                    "backend": "qemu",
+                    "live": true,
+                    "preCopy": true,
+                    "postCopy": true,
+                    "multifd": true,
+                    "requiresSharedStorage": true,
+                    "transports": ["tcp"]
+                }],
+                "snapshot": []
+            })),
+            1,
+        )
+        .await;
+        mount(
+            source,
+            "GET",
+            "/v1/vms".into(),
+            ResponseTemplate::new(200).set_body_json(json!({"items": [sample_vm("src-vm")]})),
+            1,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn failed_preflight_leaves_the_source_network_alone() {
+        let source = MockServer::start().await;
+        mount_source_vm(&source).await;
+        let quiesce = format!("/v1/vms/{VM}/network/migration/quiesce");
+        mount(&source, "POST", quiesce, ResponseTemplate::new(200), 0).await;
+        let mgr = RuntimeMigrationManager::new(source.uri(), None).unwrap();
+        let options = NativeMigrationOptions {
+            transfer_network_state: true,
+            shared_storage_confirmed: false,
+            ..Default::default()
+        };
+        let err = mgr
+            .start_prepared_target("src-vm", "tcp:10.0.0.9:5555", &options)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("shared storage"), "{err:#}");
+    }
+
+    #[tokio::test]
+    async fn failed_precopy_resumes_the_source_even_if_receiver_cleanup_fails() {
+        let source = MockServer::start().await;
+        let target = MockServer::start().await;
+        mount_source_vm(&source).await;
+        let recv = Uuid::from_u128(1);
+        let ok = |body: serde_json::Value| ResponseTemplate::new(200).set_body_json(body);
+        let network = format!("/v1/vms/{VM}/network/migration");
+        let state = json!({
+            "vm_id": VM,
+            "identity": 1,
+            "phase": "quiescing",
+            "generation": 1,
+            "schema_compatible": true
+        });
+        mount(
+            &target,
+            "POST",
+            "/v1/migration/receivers".into(),
+            ResponseTemplate::new(201).set_body_json(json!({
+                "id": recv,
+                "status": "receiving",
+                "port": 5555,
+                "expires_at": Utc::now() + Duration::seconds(120)
+            })),
+            1,
+        )
+        .await;
+        mount(
+            &source,
+            "POST",
+            format!("{network}/quiesce"),
+            ok(state.clone()),
+            1,
+        )
+        .await;
+        mount(
+            &source,
+            "GET",
+            format!("{network}/export"),
+            ok(snapshot_body()),
+            1,
+        )
+        .await;
+        mount(
+            &source,
+            "POST",
+            format!("/v1/vms/{VM}/migration/start"),
+            ok(json!(status(MigrationPhase::Failed, 0, 5))),
+            1,
+        )
+        .await;
+        mount(
+            &target,
+            "DELETE",
+            format!("/v1/migration/receivers/{recv}"),
+            ResponseTemplate::new(500),
+            1,
+        )
+        .await;
+        mount(&source, "POST", format!("{network}/resume"), ok(state), 1).await;
+        let mgr = RuntimeMigrationManager::with_target(source.uri(), target.uri(), None).unwrap();
+        let err = mgr
+            .migrate_prepared_target(
+                "src-vm",
+                "10.0.0.9",
+                &PrepareReceiverOptions {
+                    disk_path: "/data/shared.qcow2".into(),
+                    receiver_ttl_seconds: None,
+                    spec: None,
+                },
+                &NativeMigrationOptions {
+                    transfer_network_state: true,
+                    shared_storage_confirmed: true,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("cleanup unconfirmed"), "{err:#}");
     }
 }

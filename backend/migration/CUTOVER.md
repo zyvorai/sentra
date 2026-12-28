@@ -5,6 +5,12 @@ confirmation before arming a receiver. It pins the source UUID, retains
 the exported network state in memory and polls active transfers every
 250 ms for up to 15 minutes. Activation follows a completed transfer.
 An interrupted post-copy operation requires operator reconciliation.
+QEMU states that FluxVM reports as unknown or cancelled while still in
+flight (such as `device` and `cancelling`) are followed until terminal, and
+up to 20 consecutive status errors are tolerated. A failed pre-copy resumes
+the source network even when the unused receiver cannot be removed. Do not
+cancel a transfer between its completion and activation: FluxVM resumes the
+source guest on cancel, and the helper does not detect that.
 
 Run the migration crate tests from the backend workspace. In a disposable
 two-node lab, exercise successful pre-copy and post-copy, explicit
