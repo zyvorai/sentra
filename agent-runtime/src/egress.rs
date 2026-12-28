@@ -4166,7 +4166,7 @@ pub(crate) mod ask_tests {
             credential: Some("anthropic".into()),
         };
         let mut target = AuditTarget::from_request(&headers, &request);
-        let out = proxy_with_chain(&state, &headers, request, None, &mut target)
+        let out = proxy_with_chain(&state, &headers, request, None, &mut target, None)
             .await
             .unwrap_or_else(|e| panic!("the call failed: {} {}", e.0, e.1));
         assert_eq!(out["status"], 200, "{out}");
