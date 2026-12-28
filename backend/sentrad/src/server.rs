@@ -1373,6 +1373,14 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             post(api::agent_runtime::session_ephemeral),
         )
         .route(
+            "/sessions/{id}/changesets",
+            get(api::agent_runtime::session_changesets),
+        )
+        .route(
+            "/sessions/{id}/changesets/{cs}/publish",
+            post(api::agent_runtime::publish_changeset),
+        )
+        .route(
             "/sessions/{id}/speculate",
             post(api::agent_runtime::session_speculate),
         )

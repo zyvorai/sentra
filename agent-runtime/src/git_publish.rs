@@ -186,16 +186,21 @@ fn check_remote(r: &Remote) -> Result<()> {
     Ok(())
 }
 
-async fn load_remote(state: &AppState, name: &str) -> Result<Option<Remote>> {
+async fn load_remotes(state: &AppState) -> Result<Vec<Remote>> {
     let Some(path) = &state.config.git_remotes_file else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
     let raw = tokio::fs::read(path)
         .await
         .with_context(|| format!("reading {}", path.display()))?;
     let file: RemotesFile =
         serde_json::from_slice(&raw).with_context(|| format!("decoding {}", path.display()))?;
-    let Some(remote) = file.remotes.into_iter().find(|r| r.name == name) else {
+    Ok(file.remotes)
+}
+
+async fn load_remote(state: &AppState, name: &str) -> Result<Option<Remote>> {
+    let remotes = load_remotes(state).await?;
+    let Some(remote) = remotes.into_iter().find(|r| r.name == name) else {
         return Ok(None);
     };
     check_remote(&remote)?;
@@ -606,6 +611,77 @@ fn changeset_of(record: &ApprovalRecord) -> Option<&str> {
         .as_ref()?
         .get("changeset_id")?
         .as_str()
+}
+
+/// `GET /v1/sessions/{id}/changesets` (operator): the changesets of a session that were approved and applied, their
+/// publications, and the remotes its agent may publish to. A remote is named with its base branch and repository only:
+/// its URL, guest directory and token variable stay on the host.
+pub(crate) async fn list_publishable(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, ApiError> {
+    let session = state
+        .store
+        .get_session(id)
+        .await
+        .ok_or_else(|| ApiError::not_found("session not found"))?;
+    let blocked = if session.status.is_terminal() || session.sandbox_released {
+        Some("the session has ended; its files can no longer be read")
+    } else if session.shadow {
+        Some("a shadow session cannot publish")
+    } else {
+        None
+    };
+    let remotes: Vec<Value> = load_remotes(&state)
+        .await
+        .map_err(|e| ApiError::internal(format!("{e:#}")))?
+        .into_iter()
+        .filter(|r| r.agents.contains(&session.agent) && check_remote(r).is_ok())
+        .map(|r| {
+            json!({"name": r.name, "base": r.base,
+                "repo": r.pull_request.as_ref().map(|p| &p.repo)})
+        })
+        .collect();
+    let mut approvals = state.store.approvals_of_session(id).await;
+    approvals.sort_by_key(|a| a.created_at);
+    let changesets: Vec<Value> = approvals
+        .iter()
+        .filter(|a| {
+            a.kind == ApprovalKind::Changeset
+                && a.status == ApprovalStatus::Approved
+                && a.apply_error.is_none()
+        })
+        .filter_map(|a| {
+            let cs = changeset_of(a)?;
+            let publications: Vec<Value> = approvals
+                .iter()
+                .filter(|p| p.kind == ApprovalKind::GitPublish && changeset_of(p) == Some(cs))
+                .map(|p| {
+                    let planned = p.planned_action.as_ref();
+                    json!({
+                        "approval_id": p.id,
+                        "remote": planned.map(|v| &v["remote"]),
+                        "branch": planned.map(|v| &v["branch"]),
+                        "status": p.status,
+                        "published": published(p),
+                        "apply_error": p.apply_error,
+                        "pull_request_url": planned.map(|v| &v["result"]["pull_request_url"]),
+                    })
+                })
+                .collect();
+            Some(json!({
+                "changeset_id": cs,
+                "command": a.planned_action.as_ref().map(|v| &v["command"]),
+                "decided_at": a.decided_at,
+                "publications": publications,
+            }))
+        })
+        .collect();
+    Ok(Json(json!({
+        "blocked": blocked,
+        "remotes": remotes,
+        "changesets": changesets,
+    })))
 }
 
 /// `POST /v1/sessions/{id}/changesets/{cs}/publish` (operator): prepare a publication and ask a person about it.

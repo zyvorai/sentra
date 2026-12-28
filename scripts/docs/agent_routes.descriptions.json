@@ -59,6 +59,7 @@
   "POST /v1/sessions": "Starts a session. A user token can only start a session for itself.",
   "POST /v1/sessions/verified": "Starts a session from `{expected_digest_sha256, request}`, where `request` is the normal create request and the digest is 64 lowercase hex characters. A separate route so an older runtime cannot silently ignore the digest.",
   "POST /v1/sessions/{id}/cancel": "Cancels a session that has not ended. Answers 409 when it is already terminal.",
+  "GET /v1/sessions/{id}/changesets": "Operator only. The session's approved and applied changesets, their Git publications, and the name, base branch and repository of each remote its agent may publish to.",
   "POST /v1/sessions/{id}/changesets/{cs}/publish": "Operator only. Prepares a publication of an applied changeset to a configured Git remote and opens a `git-publish` approval showing the diff. Nothing is written to the remote until that approval is approved.",
   "POST /v1/sessions/{id}/steer": "Sends a message to a running session through the guest's steer endpoint. Answers 202, or 409 when the session is not running.",
   "POST /v1/user-tokens": "Mints a user token for one user id. Scopes default to read, run and approve; `ttl_seconds` sets the lifetime.",
