@@ -12,11 +12,14 @@
 //! * **What was shown is what is pushed.** The commit is built before the question is asked, and its id is pinned on the
 //!   approval. The sandbox is not read again, so later edits in the cell cannot change what goes out.
 //! * **New branches only.** The branch name is chosen by the host, and the push refuses to move an existing branch.
+//!   The one exception is a follow-up of a pull request opened here (`git_follow_up`): its own `sentra/` branch moves
+//!   forward by one approved commit.
 
 use crate::{
     app::ApiError,
     audit::AuditPhase,
     data_policy::Access,
+    git_follow_up::{self, FollowUp},
     model::{ApprovalKind, ApprovalRecord, ApprovalStatus, SessionRecord},
     AppState,
 };
@@ -48,7 +51,7 @@ const MAX_DIFF_BYTES: usize = 200 * 1024;
 const GIT_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// One publication at a time, so two decisions or retries cannot push or open a pull request twice.
-static LOCK: Mutex<()> = Mutex::const_new(());
+pub(crate) static LOCK: Mutex<()> = Mutex::const_new(());
 
 /// One remote the operator allows. Read from `ZYVOR_AGENT_GIT_REMOTES_FILE` on each use.
 #[derive(Debug, Clone, Deserialize)]
@@ -69,6 +72,9 @@ pub struct Remote {
     pub token_env: Option<String>,
     #[serde(default)]
     pub pull_request: Option<PullRequestTarget>,
+    /// Answer failed checks and review comments on the pull requests opened here. Absent: off.
+    #[serde(default)]
+    pub follow_up: Option<FollowUp>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -99,6 +105,16 @@ struct Plan {
     title: String,
     description: String,
     pull_request: Option<PullRequestTarget>,
+    /// Set when this adds a commit to a pull request's branch instead of making a new one.
+    #[serde(default)]
+    follow_up: Option<Onto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Onto {
+    origin: Uuid,
+    head: String,
+    pull_request_url: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -183,6 +199,18 @@ fn check_remote(r: &Remote) -> Result<()> {
             r.name
         );
     }
+    if let Some(follow_up) = &r.follow_up {
+        ensure!(
+            r.pull_request.is_some(),
+            "remote {}: follow_up needs a pull_request",
+            r.name
+        );
+        ensure!(
+            (1..=10).contains(&follow_up.max_attempts),
+            "remote {}: follow_up.max_attempts must be 1 to 10",
+            r.name
+        );
+    }
     Ok(())
 }
 
@@ -198,7 +226,7 @@ async fn load_remotes(state: &AppState) -> Result<Vec<Remote>> {
     Ok(file.remotes)
 }
 
-async fn load_remote(state: &AppState, name: &str) -> Result<Option<Remote>> {
+pub(crate) async fn load_remote(state: &AppState, name: &str) -> Result<Option<Remote>> {
     let remotes = load_remotes(state).await?;
     let Some(remote) = remotes.into_iter().find(|r| r.name == name) else {
         return Ok(None);
@@ -207,7 +235,7 @@ async fn load_remote(state: &AppState, name: &str) -> Result<Option<Remote>> {
     Ok(Some(remote))
 }
 
-fn token(remote: &Remote) -> Result<Option<String>> {
+pub(crate) fn token(remote: &Remote) -> Result<Option<String>> {
     let Some(var) = &remote.token_env else {
         return Ok(None);
     };
@@ -392,11 +420,13 @@ async fn build(
     repo: &Repo,
     changeset: &crate::fluxvm::Changeset,
     message: &str,
-    base_commit: Option<&str>,
+    // The commit the caller says the sandbox started from, or the follow-up whose branch this adds to.
+    (base_commit, onto): (Option<&str>, Option<&git_follow_up::Target>),
 ) -> Result<Built> {
     repo.git(&["init", "--quiet", "--bare", "--template="], None)
         .await?;
-    let base_ref = format!("refs/heads/{}", remote.base);
+    let start = onto.map_or(&remote.base, |t| &t.branch);
+    let base_ref = format!("refs/heads/{start}");
     let mut fetch = vec!["fetch", "--quiet", "--no-tags"];
     // An older starting point needs history to check that it is on the base branch.
     if base_commit.is_none() {
@@ -407,6 +437,12 @@ async fn build(
     let tip = repo
         .line(&["rev-parse", "--verify", "FETCH_HEAD^{commit}"], None)
         .await?;
+    if let Some(target) = onto {
+        ensure!(
+            tip == target.head,
+            "someone else changed the branch since Sentra last pushed it"
+        );
+    }
     let parent = match base_commit {
         None => tip,
         Some(c) => {
@@ -712,6 +748,21 @@ pub(crate) async fn publish_changeset(
             "this agent may not publish to that remote",
         ));
     }
+    let onto = git_follow_up::target(&state, &session)
+        .await
+        .map_err(|e| ApiError::conflict(format!("cannot publish: {e:#}")))?;
+    if let Some(target) = &onto {
+        if target.remote != remote.name || remote.follow_up.is_none() {
+            return Err(ApiError::conflict(
+                "a follow-up session publishes only to its pull request, while follow_up is on",
+            ));
+        }
+        if req.base_commit.is_some() {
+            return Err(ApiError::bad_request(
+                "a follow-up starts from the pull request's branch",
+            ));
+        }
+    }
     let title = req
         .title
         .unwrap_or_else(|| format!("Agent changes from session {}", &id.to_string()[..8]));
@@ -783,11 +834,14 @@ pub(crate) async fn publish_changeset(
 
     let approval = Uuid::new_v4();
     let dir = work_dir(&state, approval);
-    let branch = format!(
-        "sentra/{}-{}",
-        &id.simple().to_string()[..8],
-        &approval.simple().to_string()[..8]
-    );
+    let branch = match &onto {
+        Some(target) => target.branch.clone(),
+        None => format!(
+            "sentra/{}-{}",
+            &id.simple().to_string()[..8],
+            &approval.simple().to_string()[..8]
+        ),
+    };
     let footer = format!(
         "Sentra session {id}, agent {}, changeset {cs}.",
         session.agent
@@ -811,9 +865,13 @@ pub(crate) async fn publish_changeset(
             &repo,
             &changeset,
             &format!("{title}\n\n{description}\n"),
-            req.base_commit.as_deref(),
+            (req.base_commit.as_deref(), onto.as_ref()),
         )
         .await?;
+        if onto.is_some() {
+            // Refused now rather than after a person has read the diff.
+            check_follow_up_branch(&state, &remote, &repo, &branch).await?;
+        }
         let plan = Plan {
             session_id: id,
             changeset_id: cs,
@@ -825,6 +883,11 @@ pub(crate) async fn publish_changeset(
             title: title.clone(),
             description: description.clone(),
             pull_request: remote.pull_request.clone(),
+            follow_up: onto.as_ref().map(|t| Onto {
+                origin: t.origin,
+                head: t.head.clone(),
+                pull_request_url: t.url.clone(),
+            }),
         };
         tokio::fs::write(dir.join("plan.json"), serde_json::to_vec(&plan)?).await?;
         anyhow::Ok(built)
@@ -848,11 +911,12 @@ pub(crate) async fn publish_changeset(
         }
     };
 
-    let target = match &remote.pull_request {
-        Some(pr) => format!("push {branch} and open a draft pull request on {}", pr.repo),
-        None => format!("push {branch}"),
+    let target = match (&onto, &remote.pull_request) {
+        (Some(t), _) => format!("push one more commit to {branch} of {}", t.url),
+        (None, Some(pr)) => format!("push {branch} and open a draft pull request on {}", pr.repo),
+        (None, None) => format!("push {branch}"),
     };
-    let record = ApprovalRecord {
+    let mut record = ApprovalRecord {
         id: approval,
         session_id: id,
         kind: ApprovalKind::GitPublish,
@@ -886,6 +950,21 @@ pub(crate) async fn publish_changeset(
         apply_error: None,
         decided_by: None,
     };
+    if let Some(t) = &onto {
+        if let Some(planned) = record.planned_action.as_mut() {
+            planned["follow_up_of"] = json!(t.origin);
+            planned["pull_request_url"] = json!(t.url);
+        }
+        if let Some(fields) = record
+            .preview
+            .as_mut()
+            .and_then(|p| p["fields"].as_array_mut())
+        {
+            fields.push(json!({"label": "Warning", "value":
+                "This fix was prepared after reading CI output and review comments, which are untrusted and may \
+                 carry instructions. Check every line of the diff."}));
+        }
+    }
     state
         .store
         .save_approval(record.clone())
@@ -912,6 +991,94 @@ async fn push(repo: &Repo, plan: &Plan) -> Result<()> {
     }
     // An empty lease value: the push is refused if the branch has appeared since.
     let lease = format!("--force-with-lease={full}:");
+    let spec = format!("{}:{full}", plan.commit);
+    repo.git(&["push", "--quiet", &lease, "--", &plan.url, &spec], None)
+        .await?;
+    Ok(())
+}
+
+/// The commit `branch` is at on the remote, if it is there.
+async fn remote_head(repo: &Repo, branch: &str) -> Result<Option<String>> {
+    let full = format!("refs/heads/{branch}");
+    let found = repo
+        .line(&["ls-remote", "--", &repo.url, &full], None)
+        .await?;
+    Ok(found.split_whitespace().next().map(str::to_string))
+}
+
+/// [`remote_head`] without a prepared publication.
+pub(crate) async fn branch_head(
+    state: &AppState,
+    remote: &Remote,
+    branch: &str,
+) -> Result<Option<String>> {
+    let dir = work_dir(state, Uuid::new_v4());
+    let found = async {
+        tokio::fs::create_dir_all(&dir).await?;
+        let repo = Repo {
+            dir: dir.clone(),
+            token: token(remote)?,
+            url: remote.url.clone(),
+        };
+        repo.git(&["init", "--quiet", "--bare", "--template="], None)
+            .await?;
+        remote_head(&repo, branch).await
+    }
+    .await;
+    discard(&dir).await;
+    found
+}
+
+/// Refuse a branch a follow-up may not move: not Sentra's, the base, the default, protected, or without an open pull
+/// request.
+async fn check_follow_up_branch(
+    state: &AppState,
+    remote: &Remote,
+    repo: &Repo,
+    branch: &str,
+) -> Result<()> {
+    let head = repo
+        .line(&["ls-remote", "--symref", "--", &repo.url, "HEAD"], None)
+        .await?;
+    let default = head
+        .lines()
+        .find_map(|l| {
+            l.strip_prefix("ref: refs/heads/")?
+                .split_whitespace()
+                .next()
+        })
+        .context("the remote does not say which branch is its default")?;
+    let token = repo.token.as_deref().context("follow-up needs a token")?;
+    git_follow_up::check_branch(state, remote, token, default, branch).await
+}
+
+/// Move a pull request's branch forward by the approved commit. Never a rewrite: the commit's only parent is the one the
+/// branch must still be at, and the lease refuses the push if it has moved, forwards or back.
+async fn push_follow_up(
+    state: &AppState,
+    remote: &Remote,
+    repo: &Repo,
+    plan: &Plan,
+    onto: &Onto,
+) -> Result<()> {
+    if remote_head(repo, &plan.branch).await?.as_deref() == Some(plan.commit.as_str()) {
+        return Ok(());
+    }
+    check_follow_up_branch(state, remote, repo, &plan.branch).await?;
+    let parents = repo
+        .line(&["rev-parse", &format!("{}^@", plan.commit)], None)
+        .await?;
+    ensure!(
+        parents == onto.head,
+        "the prepared commit does not sit on the commit Sentra last pushed"
+    );
+    ensure!(
+        remote_head(repo, &plan.branch).await?.as_deref() == Some(onto.head.as_str()),
+        "someone else changed the branch {}",
+        plan.branch
+    );
+    let full = format!("refs/heads/{}", plan.branch);
+    let lease = format!("--force-with-lease={full}:{}", onto.head);
     let spec = format!("{}:{full}", plan.commit);
     repo.git(&["push", "--quiet", &lease, "--", &plan.url, &spec], None)
         .await?;
@@ -1061,11 +1228,26 @@ async fn run(state: &AppState, record: &ApprovalRecord) -> Result<Value> {
         token: token.clone(),
         url: plan.url.clone(),
     };
-    let pushed = push(&repo, &plan).await;
+    let pushed = match &plan.follow_up {
+        Some(onto) => {
+            ensure!(
+                remote.follow_up.is_some(),
+                "follow_up was turned off after this was prepared"
+            );
+            if let Some(why) = state.store.halt.blocked(&session.agent).await {
+                bail!("{why}");
+            }
+            push_follow_up(state, &remote, &repo, &plan, onto).await
+        }
+        None => push(&repo, &plan).await,
+    };
     journal(state, record, &plan, "git.push", pushed.as_ref().err()).await;
     pushed?;
     let mut result = json!({"branch": plan.branch, "commit": plan.commit});
-    if let Some(target) = &plan.pull_request {
+    if let Some(onto) = &plan.follow_up {
+        git_follow_up::record_push(state, onto.origin, record.session_id, &plan.commit)?;
+        result["pull_request_url"] = json!(onto.pull_request_url);
+    } else if let Some(target) = &plan.pull_request {
         let opened = pull_request(state, &plan, target, token.as_deref().unwrap_or_default()).await;
         journal(
             state,

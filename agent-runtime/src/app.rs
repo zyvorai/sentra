@@ -1293,7 +1293,7 @@ async fn start_as_principal(
         req.user_id = Some(uid.to_string());
         crate::usage::check_run_quota(&state, uid, crate::usage::Limits::from_env()).await?;
     }
-    admit_session(state, req, None, false, expected_digest, Vec::new()).await
+    admit_session(state, req, None, false, expected_digest, Default::default()).await
 }
 
 pub(crate) async fn create_session(
@@ -1311,7 +1311,7 @@ pub(crate) async fn create_session_for(
     pinned: Option<crate::model::AgentRecord>,
     shadow: bool,
 ) -> ApiResult<(StatusCode, Json<SessionView>)> {
-    admit_session(state, req, pinned, shadow, None, Vec::new()).await
+    admit_session(state, req, pinned, shadow, None, Default::default()).await
 }
 
 /// Starts a session that is handed another session's work, so what that one had read stays with it (`tainted_by`).
@@ -1320,7 +1320,18 @@ pub(crate) async fn create_session_inheriting(
     req: CreateSessionRequest,
     taint: Vec<String>,
 ) -> ApiResult<(StatusCode, Json<SessionView>)> {
-    admit_session(state, req, None, false, None, taint).await
+    admit_session(state, req, None, false, None, (taint, false, Vec::new())).await
+}
+
+/// Starts a session whose input is untrusted text: tainted from the start, with its writes held whether or not its agent
+/// tracks taint. `tool_limits` are the project tool limits of the work it continues.
+pub(crate) async fn create_session_tainted(
+    state: Arc<AppState>,
+    req: CreateSessionRequest,
+    taint: Vec<String>,
+    tool_limits: Vec<Uuid>,
+) -> ApiResult<(StatusCode, Json<SessionView>)> {
+    admit_session(state, req, None, false, None, (taint, true, tool_limits)).await
 }
 
 async fn admit_session(
@@ -1329,7 +1340,7 @@ async fn admit_session(
     pinned: Option<crate::model::AgentRecord>,
     shadow: bool,
     expected_digest: Option<String>,
-    inherited_taint: Vec<String>,
+    (inherited_taint, hold, handed_limits): (Vec<String>, bool, Vec<Uuid>),
 ) -> ApiResult<(StatusCode, Json<SessionView>)> {
     let admission_started = std::time::Instant::now();
     let admitted_at = Utc::now();
@@ -1407,7 +1418,7 @@ async fn admit_session(
     }
     // A child is handed work by its parent, so what the parent had read stays with it, along with the hold on writes.
     let mut inherited_taint = inherited_taint;
-    let mut taint_held = false;
+    let mut taint_held = hold;
     // The child also starts with the parent's tool history, for history conditions in tool rules.
     let mut mcp_calls = std::collections::BTreeMap::new();
     // A project's tool limit follows the work it is handed to, inside the project or out of it.
@@ -1419,6 +1430,11 @@ async fn admit_session(
         .map(|p| p.id)
         .into_iter()
         .collect();
+    for id in handed_limits {
+        if !tool_limits.contains(&id) {
+            tool_limits.push(id);
+        }
+    }
     if let Some(parent_id) = req.parent_session_id {
         let parent = state
             .store
@@ -1443,7 +1459,8 @@ async fn admit_session(
         }
         if !parent.tainted_by.is_empty() {
             // An agent version that cannot be read counts as holding writes.
-            taint_held = parent.taint_held
+            taint_held = hold
+                || parent.taint_held
                 || state
                     .store
                     .get_agent_version(&parent.agent, &parent.agent_version)
@@ -5446,6 +5463,10 @@ async fn auto_decide_changeset(
     use crate::changeset_policy::{
         eligible, Subject, MAX_AUTO_PER_HOUR, MAX_AUTO_PER_USER_PER_HOUR,
     };
+    // A fix prepared from untrusted pull request feedback is always read by a person.
+    if crate::git_follow_up::is_follow_up(session) {
+        return (record, None);
+    }
     let Some(user) = session.user_id.as_deref() else {
         return (record, None);
     };
@@ -6254,6 +6275,13 @@ pub(crate) async fn decide_approval(
     // FluxVM and leave the agent alone.
     if record.kind == ApprovalKind::Changeset {
         settle_changeset(&state, &session, &record).await?;
+        if record.status == ApprovalStatus::Approved && crate::git_follow_up::is_follow_up(&session)
+        {
+            let changeset = record.subject.as_deref().and_then(|s| s.parse().ok());
+            if let Some(changeset) = changeset {
+                crate::git_follow_up::after_apply(&state, &session, changeset).await;
+            }
+        }
         return Ok(Json(record));
     }
     // Publishing is the host's own work too: push if approved, drop the prepared commit if not.
@@ -8768,6 +8796,15 @@ pub(crate) mod tests {
         assert!(apply_error.is_none(), "{apply_error:?}");
         assert_eq!(decided.status, ApprovalStatus::Approved);
         assert_eq!(decided.decided_by.as_deref(), Some("policy:notes:v1"));
+    }
+
+    #[tokio::test]
+    async fn a_pull_request_follow_up_is_never_auto_approved() {
+        let (state, mut session, record, cs) = auto_approve_setup().await;
+        // Inside the policy in every way; only where the session came from differs.
+        session.request_id = Some("pr-follow-up:0:1".into());
+        let (decided, _) = auto_decide_changeset(&state, &session, record, &cs).await;
+        assert_eq!(decided.status, ApprovalStatus::Pending);
     }
 
     #[tokio::test]
