@@ -323,6 +323,38 @@ async fn nothing_reaches_the_remote_until_approved_and_what_was_shown_is_pushed(
 }
 
 #[tokio::test]
+async fn the_publishable_list_names_remotes_without_their_url_or_token() {
+    let w = World::new().await;
+    let list = |w: &World| list_publishable(State(w.state.clone()), Path(w.session.id));
+
+    let Json(before) = list(&w).await.unwrap();
+    assert_eq!(before["blocked"], Value::Null);
+    assert_eq!(before["changesets"][0]["changeset_id"], CS);
+    assert_eq!(before["changesets"][0]["publications"], json!([]));
+    let remote = before["remotes"][0].as_object().unwrap();
+    assert_eq!(remote["name"], "app");
+    let mut keys: Vec<&str> = remote.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["base", "name", "repo"]);
+
+    let record = w.publish().await.unwrap();
+    w.decide(record.id, ApprovalStatus::Approved).await.unwrap();
+    let Json(after) = list(&w).await.unwrap();
+    let publication = &after["changesets"][0]["publications"][0];
+    assert_eq!(publication["approval_id"], json!(record.id));
+    assert_eq!(publication["status"], "approved");
+    assert_eq!(publication["published"], true);
+    assert!(publication["pull_request_url"].is_string());
+
+    // A remote that does not list this agent is not offered.
+    let mut config = w.config.clone();
+    config["remotes"][0]["agents"] = json!(["someone-else"]);
+    std::fs::write(&w.config_file, config.to_string()).unwrap();
+    let Json(other) = list(&w).await.unwrap();
+    assert_eq!(other["remotes"], json!([]));
+}
+
+#[tokio::test]
 async fn a_denied_publication_writes_nothing() {
     let w = World::new().await;
     let asked = w.publish().await.unwrap();
