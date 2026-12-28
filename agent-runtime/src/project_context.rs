@@ -647,6 +647,9 @@ pub async fn context_for_session(
         "name": project.name,
         "revision": context.revision,
         "rules": context.rules,
+        "preferred_models": project.preferred_models,
+        "branch_strategy": project.branch_strategy,
+        "allowed_tools": project.allowed_tools,
         "omitted_notes": context.notes.len() - notes.len(),
         "notes": notes,
     })))

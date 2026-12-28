@@ -287,6 +287,10 @@ export interface ProjectBudget {
   max_tool_calls: number
   resets?: 'never' | 'daily'
 }
+export interface ProjectMember {
+  user_id: string
+  role: 'member' | 'approver'
+}
 export interface ProjectSpec {
   name: string
   description?: string
@@ -295,6 +299,12 @@ export interface ProjectSpec {
   /** One of `agents`: the one that looks after the project. A label, with no extra power. */
   steward?: string | null
   budget?: ProjectBudget | null
+  /** These four stay as they are when left out. */
+  members?: ProjectMember[]
+  preferred_models?: string[]
+  branch_strategy?: string
+  /** Tools sessions may call through the tool gateway, as `server` or `server/tool`; null is no limit. */
+  allowed_tools?: string[] | null
 }
 export interface Project extends ProjectSpec {
   id: string

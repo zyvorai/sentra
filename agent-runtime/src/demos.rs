@@ -938,6 +938,7 @@ async fn run_demo_inner(
         project_proposals: 0,
         tainted_by: vec![],
         taint_held: false,
+        tool_limits: Vec::new(),
         writes: 0,
         tool_calls: 0,
         mcp_calls: Default::default(),

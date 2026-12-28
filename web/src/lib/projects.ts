@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-import type { Project, ProjectSpec } from '../api/agentGateway'
+import type { Project, ProjectMember, ProjectSpec } from '../api/agentGateway'
 
 export const MAX_BUDGET = 10_000_000
 export const MAX_AGENTS = 64
@@ -50,18 +50,29 @@ export interface ProjectForm {
   hasBudget: boolean
   max: string
   resets: 'never' | 'daily'
+  members: ProjectMember[]
+  /** Comma or line separated. */
+  models: string
+  branchStrategy: string
+  limitTools: boolean
+  tools: string
 }
 
 export function emptyForm(owner: string): ProjectForm {
-  return { name: '', description: '', owner, agents: [], steward: '', hasBudget: false, max: '1000', resets: 'daily' }
+  return { name: '', description: '', owner, agents: [], steward: '', hasBudget: false, max: '1000', resets: 'daily',
+    members: [], models: '', branchStrategy: '', limitTools: false, tools: '' }
 }
 
 export function formOf(p: Project): ProjectForm {
   return {
     name: p.name, description: p.description, owner: p.owner, agents: [...p.agents], steward: p.steward ?? '',
     hasBudget: !!p.budget, max: String(p.budget?.max_tool_calls ?? 1000), resets: p.budget?.resets ?? 'daily',
+    members: (p.members ?? []).map((m) => ({ ...m })), models: (p.preferred_models ?? []).join(', '),
+    branchStrategy: p.branch_strategy ?? '', limitTools: p.allowed_tools != null, tools: (p.allowed_tools ?? []).join('\n'),
   }
 }
+
+const words = (text: string) => text.split(/[\s,]+/).filter(Boolean)
 
 /** The request body, or the first thing wrong with the form. The server checks again; this only saves a round trip. */
 export function specOf(f: ProjectForm): { spec: ProjectSpec } | { error: string } {
@@ -81,5 +92,13 @@ export function specOf(f: ProjectForm): { spec: ProjectSpec } | { error: string 
     }
     budget = { max_tool_calls: n, resets: f.resets }
   }
-  return { spec: { name, description: f.description.trim(), owner: f.owner.trim(), agents: f.agents, steward: f.steward || null, budget } }
+  const ids = f.members.map((m) => m.user_id)
+  if (ids.some((id, i) => ids.indexOf(id) !== i)) return { error: 'A member is listed twice.' }
+  return {
+    spec: {
+      name, description: f.description.trim(), owner: f.owner.trim(), agents: f.agents, steward: f.steward || null, budget,
+      members: f.members, preferred_models: words(f.models), branch_strategy: f.branchStrategy.trim(),
+      allowed_tools: f.limitTools ? words(f.tools) : null,
+    },
+  }
 }

@@ -48,6 +48,13 @@ function Editor({ initial, projects, editing, agents, onSaved, onCancel }: {
   const [form, setForm] = useState(initial)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [newMember, setNewMember] = useState('')
+  const addMember = () => {
+    const id = newMember.trim()
+    if (!id || id === form.owner.trim() || form.members.some(m => m.user_id === id)) return
+    set({ members: [...form.members, { user_id: id, role: 'member' }] })
+    setNewMember('')
+  }
   const taken = useMemo(() => takenAgents(projects, editing), [projects, editing])
   const set = (part: Partial<ProjectForm>) => setForm(f => ({ ...f, ...part }))
   const toggle = (a: string) => set({
@@ -92,6 +99,28 @@ function Editor({ initial, projects, editing, agents, onSaved, onCancel }: {
         {form.agents.map(a => <option key={a}>{a}</option>)}
       </select>
     </label>
+    <fieldset>
+      <legend>Members (the owner is always one; an approver may decide what enters the memory)</legend>
+      {form.members.map(m => <div key={m.user_id} className="prj-actions">
+        <span>{m.user_id}</span>
+        <select className="sn-input" aria-label={'Role of ' + m.user_id} value={m.role}
+          onChange={e => set({ members: form.members.map(x => x.user_id === m.user_id ? { ...x, role: e.target.value as 'member' | 'approver' } : x) })}>
+          <option value="member">Member</option><option value="approver">Approver</option>
+        </select>
+        <button type="button" className="zf-btn zf-btn-sm zf-btn-ghost" onClick={() => set({ members: form.members.filter(x => x.user_id !== m.user_id) })}>Remove {m.user_id}</button>
+      </div>)}
+      <div className="prj-actions">
+        <input className="sn-input" aria-label="User to add" value={newMember} onChange={e => setNewMember(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addMember() } }} />
+        <button type="button" className="zf-btn zf-btn-sm" onClick={addMember}>Add member</button>
+      </div>
+    </fieldset>
+    <label>Preferred models (told to sessions, not enforced)<input className="sn-input" value={form.models} onChange={e => set({ models: e.target.value })} /></label>
+    <label>Branch strategy<input className="sn-input" value={form.branchStrategy} onChange={e => set({ branchStrategy: e.target.value })} maxLength={500} /></label>
+    <label className="prj-check"><input type="checkbox" checked={form.limitTools} onChange={e => set({ limitTools: e.target.checked })} />
+      Limit the tools sessions may call through the tool gateway</label>
+    {form.limitTools && <label>Allowed tools, one <code>server</code> or <code>server/tool</code> per line (empty allows none)
+      <textarea className="sn-input" rows={4} value={form.tools} onChange={e => set({ tools: e.target.value })} /></label>}
     <label className="prj-check"><input type="checkbox" checked={form.hasBudget} onChange={e => set({ hasBudget: e.target.checked })} />
       Shared request budget for every agent in the project</label>
     {form.hasBudget && <div className="prj-budget">

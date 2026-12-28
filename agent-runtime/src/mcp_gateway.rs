@@ -396,6 +396,20 @@ pub async fn relay(
         }
     };
     if let (Some(t), "tools/call") = (tool.as_deref(), method.as_str()) {
+        // A project's tool limit is not part of the server's rules, so their dry run does not lift it.
+        let refused = state
+            .store
+            .projects
+            .tool_refusal(&session.tool_limits, &session.agent, &server.name, t)
+            .await;
+        if let Some(reason) = refused {
+            journal(
+                AuditPhase::Denied,
+                json!({ "tool": t, "policy": "project_allowed_tools", "reason": reason }),
+            )
+            .await;
+            return deny(StatusCode::FORBIDDEN, reason);
+        }
         let refusal = match judge(&server, t, &body, &facts(&session)) {
             Verdict::Allow => None,
             // Held further down, after the checks that could refuse the call without bothering anyone.
