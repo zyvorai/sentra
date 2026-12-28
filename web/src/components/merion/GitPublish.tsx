@@ -102,7 +102,7 @@ export function GitPublishCard({
                   {p.remote} · <code className="font-mono">{p.branch}</code> · {state(p)}
                   {p.pull_request_url && /^https?:\/\//.test(p.pull_request_url) && (
                     <>
-                      {' '}· <a className="underline" href={p.pull_request_url} target="_blank" rel="noreferrer">Draft pull request</a>
+                      {' '}· <a className="underline!" href={p.pull_request_url} target="_blank" rel="noreferrer">Draft pull request</a>
                     </>
                   )}
                   {p.apply_error && !p.published && (
