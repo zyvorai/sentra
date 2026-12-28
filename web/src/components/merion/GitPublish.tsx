@@ -69,88 +69,91 @@ export function GitPublishCard({
     }
   }
 
+  // Card passes no attributes through, so the test id sits on a wrapper.
   return (
-    <Card className="p-4 space-y-3 text-sm" data-testid="git-publish">
-      <h2 className="text-base font-semibold text-[var(--zf-ink)]">Publish to Git</h2>
-      <p className="text-xs text-[var(--zf-muted)]">
-        Commits an applied changeset on the host and asks for approval of the diff. Nothing is pushed until that is approved.
-      </p>
-      {data.blocked && <p className="text-xs text-[var(--zf-muted)]">Nothing new can be published: {data.blocked}.</p>}
-      {!data.blocked && data.remotes.length > 0 && (
-        <label className="block text-xs">
-          Remote
-          <select className="zf-input mt-1 w-full" value={target} onChange={(e) => setRemote(e.target.value)}>
-            {data.remotes.map((r) => (
-              <option key={r.name} value={r.name}>
-                {r.name} ({r.repo ? `${r.repo}, draft pull request into ${r.base}` : `push only, from ${r.base}`})
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {data.changesets.map((c) => {
-        const open = c.publications.some(
-          (p) => p.remote === target && (p.status === 'pending' || p.status === 'approved'),
-        )
-        return (
-          <div key={c.changeset_id} className="border-t border-[var(--zf-hairline)] pt-3 space-y-2">
-            <code className="block break-all font-mono text-xs">{c.command || c.changeset_id}</code>
-            {c.publications.map((p) => (
-              <div key={p.approval_id} className="text-xs">
-                {p.remote} · <code className="font-mono">{p.branch}</code> · {state(p)}
-                {p.pull_request_url && /^https?:\/\//.test(p.pull_request_url) && (
-                  <>
-                    {' '}· <a className="underline" href={p.pull_request_url} target="_blank" rel="noreferrer">Draft pull request</a>
-                  </>
-                )}
-                {p.apply_error && !p.published && (
-                  <div className="text-[var(--zf-danger-text)]">
-                    {p.apply_error}{' '}
-                    <button
-                      type="button"
-                      className="zf-btn zf-btn-ghost zf-btn-sm"
-                      disabled={busy}
-                      onClick={() => void act(() => retryApply(p.approval_id), 'Published', 'Retry failed')}
-                    >
-                      Retry publish
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
-            {!data.blocked && data.remotes.length > 0 && !open && (
-              <div className="flex gap-2">
-                <input
-                  className="zf-input min-w-0 flex-1 text-xs"
-                  placeholder="title (optional)"
-                  aria-label={`Title for changeset ${c.changeset_id}`}
-                  maxLength={200}
-                  value={titles[c.changeset_id] ?? ''}
-                  onChange={(e) => setTitles({ ...titles, [c.changeset_id]: e.target.value })}
-                />
-                <button
-                  type="button"
-                  className="zf-btn zf-btn-primary zf-btn-sm"
-                  disabled={busy}
-                  onClick={() =>
-                    void act(
-                      () =>
-                        publishChangeset(sessionId, c.changeset_id, {
-                          remote: target,
-                          title: titles[c.changeset_id]?.trim() || undefined,
-                        }),
-                      'Review the diff under Approval',
-                      'Publish failed',
-                    )
-                  }
-                >
-                  Publish…
-                </button>
-              </div>
-            )}
-          </div>
-        )
-      })}
-    </Card>
+    <div data-testid="git-publish">
+      <Card className="p-4 space-y-3 text-sm">
+        <h2 className="text-base font-semibold text-[var(--zf-ink)]">Publish to Git</h2>
+        <p className="text-xs text-[var(--zf-muted)]">
+          Commits an applied changeset on the host and asks for approval of the diff. Nothing is pushed until that is approved.
+        </p>
+        {data.blocked && <p className="text-xs text-[var(--zf-muted)]">Nothing new can be published: {data.blocked}.</p>}
+        {!data.blocked && data.remotes.length > 0 && (
+          <label className="block text-xs">
+            Remote
+            <select className="zf-input mt-1 w-full" value={target} onChange={(e) => setRemote(e.target.value)}>
+              {data.remotes.map((r) => (
+                <option key={r.name} value={r.name}>
+                  {r.name} ({r.repo ? `${r.repo}, draft pull request into ${r.base}` : `push only, from ${r.base}`})
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {data.changesets.map((c) => {
+          const open = c.publications.some(
+            (p) => p.remote === target && (p.status === 'pending' || p.status === 'approved'),
+          )
+          return (
+            <div key={c.changeset_id} className="border-t border-[var(--zf-hairline)] pt-3 space-y-2">
+              <code className="block break-all font-mono text-xs">{c.command || c.changeset_id}</code>
+              {c.publications.map((p) => (
+                <div key={p.approval_id} className="text-xs">
+                  {p.remote} · <code className="font-mono">{p.branch}</code> · {state(p)}
+                  {p.pull_request_url && /^https?:\/\//.test(p.pull_request_url) && (
+                    <>
+                      {' '}· <a className="underline" href={p.pull_request_url} target="_blank" rel="noreferrer">Draft pull request</a>
+                    </>
+                  )}
+                  {p.apply_error && !p.published && (
+                    <div className="text-[var(--zf-danger-text)]">
+                      {p.apply_error}{' '}
+                      <button
+                        type="button"
+                        className="zf-btn zf-btn-ghost zf-btn-sm"
+                        disabled={busy}
+                        onClick={() => void act(() => retryApply(p.approval_id), 'Published', 'Retry failed')}
+                      >
+                        Retry publish
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {!data.blocked && data.remotes.length > 0 && !open && (
+                <div className="flex gap-2">
+                  <input
+                    className="zf-input min-w-0 flex-1 text-xs"
+                    placeholder="title (optional)"
+                    aria-label={`Title for changeset ${c.changeset_id}`}
+                    maxLength={200}
+                    value={titles[c.changeset_id] ?? ''}
+                    onChange={(e) => setTitles({ ...titles, [c.changeset_id]: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="zf-btn zf-btn-primary zf-btn-sm"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(
+                        () =>
+                          publishChangeset(sessionId, c.changeset_id, {
+                            remote: target,
+                            title: titles[c.changeset_id]?.trim() || undefined,
+                          }),
+                        'Review the diff under Approval',
+                        'Publish failed',
+                      )
+                    }
+                  >
+                    Publish…
+                  </button>
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </Card>
+    </div>
   )
 }
