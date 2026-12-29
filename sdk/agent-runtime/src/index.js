@@ -64,6 +64,11 @@ export class Sentra {
     const project = (id, rest) => `/v1/projects/${encodeURIComponent(id)}${rest}`;
     this.projects = {
       list: async () => (await this.request("GET", "/v1/projects")).items,
+      get: async (id) => this.request("GET", project(id, "")),
+      // Operator only. A setting left out stays as it is; allowed_tools: null lifts the limit.
+      update: async (id, settings) => this.request("PATCH", project(id, ""), settings),
+      setMember: async (id, user, role = "member") => this.request("PUT", project(id, `/members/${encodeURIComponent(user)}`), { role }),
+      removeMember: async (id, user) => this.request("DELETE", project(id, `/members/${encodeURIComponent(user)}`)),
       context: async (id) => this.request("GET", project(id, "/context")),
       setRules: async (id, { revision, rules }) => this.request("PUT", project(id, "/context"), { revision, rules }),
       addNote: async (id, { text, key, kind }) => this.request("POST", project(id, "/notes"),
@@ -95,6 +100,9 @@ export class Sentra {
         if (typeof enabled !== "boolean") throw new TypeError("enabled must be a boolean");
         return this.request("PATCH", `/v1/evals/${encodeURIComponent(id)}`, { nightly: enabled });
       },
+      // `null` removes the gate. `revision` for new cases is the one they were made from.
+      setGate: (id, gate) => this.request("PATCH", `/v1/evals/${encodeURIComponent(id)}`, { gate }),
+      setCases: (id, { cases, revision }) => this.request("PATCH", `/v1/evals/${encodeURIComponent(id)}`, { cases, revision }),
       delete: (id) => this.request("DELETE", `/v1/evals/${encodeURIComponent(id)}`),
     };
     this.approvals = {

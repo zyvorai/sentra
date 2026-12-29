@@ -113,6 +113,25 @@ curl -X POST "$URL/v1/sessions/$SESSION/changesets/$CHANGESET/publish" \
 
 This writes nothing to the remote. It commits the changed files in a temporary repository on the host and opens a `git-publish` approval whose preview is the diff. Approving it (`POST /v1/approvals/{id}`) pushes that exact commit to a new `sentra/...` branch and opens the draft pull request; the record's `planned_action.result` then holds the branch, commit and pull request address. Changeset auto-approval policies do not decide it. If the push or the pull request fails, the record carries `apply_error` and `POST /v1/approvals/{id}/retry-apply` tries again. The journal records `approval.git-publish`, `git.prepare` (when preparing fails), `git.push` and `git.pull_request`.
 
+### Following up on a pull request
+
+A remote can also answer failed checks and review comments on the pull requests Sentra opened there. It is off unless the remote has a `follow_up` block, and needs `pull_request` and `token_env`:
+
+```json
+"follow_up": {"max_attempts": 3}
+```
+
+Every two minutes the runtime looks at each such pull request:
+
+1. **What it reacts to.** Failed check runs and commit statuses (once none is still running), and review comments, reviews and conversation comments whose author is the repository's owner, a member or a collaborator. Other people's comments are ignored.
+2. **A new session.** The same agent, as the same user, gets the feedback as its input, along with the pull request's address, repository, branch and head commit. Job logs of GitHub Actions are cut to their last 8,000 bytes. Text that looks like it holds a secret is withheld. The host does not put the repository into the sandbox: the agent needs its own way to read the branch.
+3. **Treated as untrusted.** Logs, check output and comments may carry instructions written for the agent. The session starts tainted by the Git host (and by whatever the first session had read), its writes are held whether or not the agent tracks taint, and no changeset policy approves its changes.
+4. **The same two approvals.** When a person approves the session's changeset and it is applied, a `git-publish` approval appears with the diff. Approving it adds one commit to the pull request's branch. Nothing is pushed without that, and every push has its own.
+
+The push is refused if the branch is not a `sentra/` branch, is the base or default branch, is protected (or the host will not say), has been changed by anyone else, or if the pull request is no longer open. It is never a rewrite. A closed pull request, someone else's push, or `max_attempts` (1 to 10, default 3) sessions end the follow-up for that pull request. One attempt runs at a time: the next starts after the fix is pushed, or the session ends without one.
+
+The token needs to read pull requests, checks, commit statuses, actions (for job logs) and branches, and to write contents. Refusals and errors are journalled as `git.follow_up` and `git.follow_up.stopped`, and each new session as `git.follow_up.started`.
+
 Send `base_commit` when the sandbox's copy was taken from a commit older than the tip of `base`; otherwise the files are committed on top of the tip, and the diff you approve shows any newer work they would overwrite.
 
 In the console, an admin can do the same from the session's Merion view (`/app/merion/{session}`): **Publish to Git** lists the applied changesets and the remotes the agent may use, and the diff is shown on the pending approval. `GET /v1/sessions/{id}/changesets` (operator) returns that list; a remote appears with its name, base branch and repository only.

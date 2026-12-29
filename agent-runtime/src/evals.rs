@@ -81,6 +81,13 @@ pub struct EvalSet {
     /// Makes this a golden set: a new version of the agent goes live only if it does no worse on it (see `release`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate: Option<EvalGate>,
+    /// Goes up when the cases are replaced. A run only counts against the cases it ran.
+    #[serde(default = "first_revision")]
+    pub revision: u32,
+}
+
+fn first_revision() -> u32 {
+    1
 }
 
 /// How much worse than the live version a new one may score on a golden set and still go live.
@@ -93,6 +100,10 @@ pub struct EvalGate {
     /// Cost: percent the mean cost of a case may rise. Unset: cost is reported but does not hold a version back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_cost_increase: Option<f64>,
+    /// When a scheduled or manual run shows the live version has regressed, make the version it replaced live again.
+    /// Off: it only raises an alert. See [`crate::release::check_live`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rollback: bool,
 }
 
 fn default_gate_drop() -> f64 {
@@ -157,6 +168,9 @@ pub struct EvalRun {
     #[serde(default)]
     pub finished_at: Option<DateTime<Utc>>,
     pub total: usize,
+    /// The set's `revision` when the run started.
+    #[serde(default = "first_revision")]
+    pub revision: u32,
     pub results: Vec<CaseResult>,
 }
 
@@ -536,6 +550,7 @@ fn new_run(set: &EvalSet, version: &str) -> EvalRun {
         started_at: Utc::now(),
         finished_at: None,
         total: set.cases.len(),
+        revision: set.revision,
         results: vec![],
     }
 }
@@ -601,6 +616,7 @@ pub(crate) async fn create_eval(
         created_at: Utc::now(),
         nightly: false,
         gate: req.gate,
+        revision: first_revision(),
     };
     state
         .store
@@ -659,7 +675,11 @@ async fn begin_run(state: &Arc<AppState>, id: Uuid) -> Result<EvalRun, ApiError>
         .save_eval_run(run.clone())
         .await
         .map_err(ApiError::internal)?;
-    tokio::spawn(run_eval(state.clone(), set, run.clone(), agent));
+    let (task_state, task_run) = (state.clone(), run.clone());
+    tokio::spawn(async move {
+        let done = run_eval(task_state.clone(), set, task_run, agent).await;
+        crate::release::check_live(&task_state, &done).await;
+    });
     Ok(run)
 }
 
@@ -708,7 +728,16 @@ pub(crate) struct PatchEvalRequest {
     /// Absent leaves the gate as it is; `null` removes it.
     #[serde(default, deserialize_with = "present")]
     gate: Option<Option<EvalGate>>,
+    /// Replaces the cases. Needs `revision`.
+    #[serde(default)]
+    cases: Option<Vec<EvalCase>>,
+    /// The revision the new cases were made from, so two people cannot overwrite each other unseen.
+    #[serde(default)]
+    revision: Option<u32>,
 }
+
+/// One change to an eval set at a time, so the revision check holds.
+static PATCH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<EvalGate>>, D::Error> {
     Option::<EvalGate>::deserialize(d).map(Some)
@@ -719,11 +748,41 @@ pub(crate) async fn patch_eval(
     Path(id): Path<Uuid>,
     Json(req): Json<PatchEvalRequest>,
 ) -> Result<Json<EvalSet>, ApiError> {
+    let _guard = PATCH_LOCK.lock().await;
     let Some(mut set) = state.store.get_eval(id).await else {
         return Err(ApiError::not_found("eval not found"));
     };
+    let new_cases = match req.cases {
+        Some(cases) => {
+            if req.revision != Some(set.revision) {
+                return Err(ApiError::conflict(format!(
+                    "send revision {}, the one these cases were made from",
+                    set.revision
+                )));
+            }
+            validate(&set.name, &cases).map_err(ApiError::bad_request)?;
+            Some(cases)
+        }
+        None => None,
+    };
     if let Some(nightly) = req.nightly {
         set.nightly = nightly;
+    }
+    if let Some(cases) = new_cases {
+        set.cases = cases;
+        set.revision += 1;
+        // What a golden set demands changed, so it is on the record.
+        let _ = state
+            .store
+            .audit
+            .append(
+                None,
+                AuditPhase::Performed,
+                "eval.cases_changed",
+                Some(set.agent.clone()),
+                json!({"eval_id": set.id, "agent": set.agent, "revision": set.revision, "cases": set.cases.len()}),
+            )
+            .await;
     }
     if let Some(gate) = req.gate {
         if let Some(gate) = &gate {
@@ -790,6 +849,7 @@ mod tests {
 
     fn set(nightly: bool) -> EvalSet {
         EvalSet {
+            revision: 1,
             id: Uuid::new_v4(),
             name: "s".into(),
             agent: "a".into(),
@@ -802,6 +862,7 @@ mod tests {
 
     fn run_of(set: &EvalSet, started_at: DateTime<Utc>) -> EvalRun {
         EvalRun {
+            revision: 1,
             id: Uuid::new_v4(),
             eval_id: set.id,
             agent: set.agent.clone(),
@@ -1005,6 +1066,7 @@ mod gate_tests {
 
     fn run(version: &str, passed: usize, total: usize) -> EvalRun {
         EvalRun {
+            revision: 1,
             id: Uuid::new_v4(),
             eval_id: Uuid::new_v4(),
             agent: "a".into(),

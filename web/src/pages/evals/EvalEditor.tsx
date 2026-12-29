@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { useMemo, useRef, useState } from 'react'
 import type { AgentRecord } from '../../api/agents'
-import { createEval, type EvalSet } from '../../api/agentGateway'
+import { createEval, updateEval, type EvalSet } from '../../api/agentGateway'
 import { useToastContext } from '../../contexts/ToastContext'
 import { CASES_TEMPLATE, parseCases } from '../../lib/evals'
 import { compileDraft, draftCase, maxCases, maxImport, size, type DraftCase } from '../../lib/evalAuthoring'
@@ -13,11 +13,13 @@ interface Props {
   agents: AgentRecord[]
   source: EvalSet | null
   close: (saved: boolean) => void
+  /** Replace the source's cases instead of saving a copy. */
+  update?: boolean
 }
 
-export default function EvalEditor({ agents, source, close }: Props) {
+export default function EvalEditor({ agents, source, close, update = false }: Props) {
   const toast = useToastContext()
-  const [name, setName] = useState(source ? source.name + ' copy' : '')
+  const [name, setName] = useState(source ? source.name + (update ? '' : ' copy') : '')
   const [agent, setAgent] = useState(source?.agent ?? '')
   const [raw, setRaw] = useState<string | null>(source ? JSON.stringify(source.cases, null, 2) : null)
   const [drafts, edit] = useState<DraftCase[]>(() => JSON.parse(CASES_TEMPLATE).map(draftCase))
@@ -94,7 +96,8 @@ export default function EvalEditor({ agents, source, close }: Props) {
     if (busy || issue || !cases) return
     setBusy(true)
     try {
-      await createEval({ name: name.trim(), agent, cases })
+      if (update && source) await updateEval(source.id, { cases, revision: source.revision ?? 1 })
+      else await createEval({ name: name.trim(), agent, cases })
       toast.success('Eval saved')
       close(true)
     } catch (e) { toastFailure(toast, 'Could not save the eval', e) }
@@ -102,12 +105,12 @@ export default function EvalEditor({ agents, source, close }: Props) {
   }
 
   return <fieldset className="glass-panel ea-editor" disabled={busy}>
-    <h2 className="sn-section">{source ? 'Copy eval' : 'New eval'}</h2>
-    <p>Save creates a separate eval with nightly runs off. Each run starts one session per case.
+    <h2 className="sn-section">{update ? 'Edit cases' : source ? 'Copy eval' : 'New eval'}</h2>
+    <p>{update ? 'Save replaces the cases of this eval. Earlier runs no longer count as a baseline or in trends.' : 'Save creates a separate eval with nightly runs off.'} Each run starts one session per case.
       Judge checks can use additional model calls.</p>
     <div className="ea-pair">
-      <label>Eval name<input className="sn-input" value={name} onChange={e => setName(e.target.value)} /></label>
-      <label>Agent to test<select className="sn-input" value={agent} onChange={e => setAgent(e.target.value)}>
+      <label>Eval name<input className="sn-input" value={name} disabled={update} onChange={e => setName(e.target.value)} /></label>
+      <label>Agent to test<select className="sn-input" value={agent} disabled={update} onChange={e => setAgent(e.target.value)}>
         <option value="">Choose an agent</option>
         {agents.map(a => <option key={a.name} value={a.name}>{a.name}</option>)}
       </select></label>

@@ -141,10 +141,27 @@ pub enum Verdict {
 /// Pure: judge a `tools/call` of `tool` against the server's rules. Deny beats everything; a rule whose conditions
 /// cannot be evaluated refuses the call; then a required reason, then a required approval.
 pub fn judge(server: &McpServer, tool: &str, body: &Value, facts: &Facts) -> Verdict {
-    let arguments = body.pointer("/params/arguments");
+    judge_rules(
+        &server.rules,
+        tool,
+        body.pointer("/params/arguments"),
+        body.pointer("/params/_meta/justification")
+            .and_then(Value::as_str),
+        facts,
+    )
+}
+
+/// The same judgement over any list of rules (the CLI tool hooks use it too).
+pub(crate) fn judge_rules(
+    rules: &[ToolRule],
+    tool: &str,
+    arguments: Option<&Value>,
+    justification: Option<&str>,
+    facts: &Facts,
+) -> Verdict {
     let mut actions = Vec::new();
     let mut unevaluable = None;
-    for (index, rule) in server.rules.iter().enumerate() {
+    for (index, rule) in rules.iter().enumerate() {
         if !rule.matches(tool) {
             continue;
         }
@@ -162,9 +179,7 @@ pub fn judge(server: &McpServer, tool: &str, body: &Value, facts: &Facts) -> Ver
             "tool {tool} is refused: rule {number} could not be evaluated ({why})"
         ));
     }
-    let reason = body
-        .pointer("/params/_meta/justification")
-        .and_then(Value::as_str)
+    let reason = justification
         .map(str::trim)
         .filter(|r| (JUSTIFICATION_MIN..=JUSTIFICATION_MAX).contains(&r.chars().count()))
         .map(str::to_string);
@@ -381,6 +396,20 @@ pub async fn relay(
         }
     };
     if let (Some(t), "tools/call") = (tool.as_deref(), method.as_str()) {
+        // A project's tool limit is not part of the server's rules, so their dry run does not lift it.
+        let refused = state
+            .store
+            .projects
+            .tool_refusal(&session.tool_limits, &session.agent, &server.name, t)
+            .await;
+        if let Some(reason) = refused {
+            journal(
+                AuditPhase::Denied,
+                json!({ "tool": t, "policy": "project_allowed_tools", "reason": reason }),
+            )
+            .await;
+            return deny(StatusCode::FORBIDDEN, reason);
+        }
         let refusal = match judge(&server, t, &body, &facts(&session)) {
             Verdict::Allow => None,
             // Held further down, after the checks that could refuse the call without bothering anyone.

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { checkProblem, kinds, maxCases, maxChecks, parseJson } from './evalAuthoring'
-import type { EvalCase, EvalCheck, EvalRun } from '../api/agentGateway'
+import type { EvalCase, EvalCheck, EvalGate, EvalRun } from '../api/agentGateway'
 
 /** Percentage points a run may trail the previous version's run by before it is called a regression. */
 export const EVAL_REGRESSION_POINTS = 10
@@ -102,4 +102,18 @@ export function parseCases(text: string): { cases: EvalCase[] } | { error: strin
     }
   }
   return { cases: raw as EvalCase[] }
+}
+
+/** The gate in the form, or what is wrong with it. An empty cost limit means none. */
+export function gateOf(drop: string, cost: string, rollback: boolean): { gate: EvalGate } | { error: string } {
+  const points = drop.trim() === '' ? NaN : Number(drop)
+  if (!Number.isFinite(points) || points < 0 || points > 100) return { error: 'The pass rate drop is 0 to 100 points.' }
+  const gate: EvalGate = { max_drop: points }
+  if (cost.trim() !== '') {
+    const percent = Number(cost)
+    if (!Number.isFinite(percent) || percent < 0) return { error: 'The cost rise is a percentage, zero or more.' }
+    gate.max_cost_increase = percent
+  }
+  if (rollback) gate.rollback = true
+  return { gate }
 }

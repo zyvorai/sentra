@@ -6,11 +6,28 @@
 import { readFile } from "node:fs/promises";
 import { Sentra } from "./index.js";
 
+const list = (text) => text.split(",").map((s) => s.trim()).filter(Boolean);
+
+function describeMembers(p) {
+  return [`${visible(p.owner)}  owner`, ...(p.members ?? []).filter((m) => m.user_id !== p.owner).map((m) => `${visible(m.user_id)}  ${m.role}`)].join("\n");
+}
+
+function describeSettings(p) {
+  const tools = p.allowed_tools == null ? "any" : p.allowed_tools.map(visible).join(", ") || "none";
+  return [`preferred models: ${(p.preferred_models ?? []).map(visible).join(", ") || "(none)"}`,
+    `branch strategy: ${p.branch_strategy ? visible(p.branch_strategy) : "(none)"}`, `allowed tools: ${tools}`].join("\n");
+}
+
 const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
 export const PROJECT_USAGE = `sentra-agent project <command>
 
   list                                      projects (operator)
+  member list <project>                     the owner and members (operator)
+  member set <project> <user> [--role member|approver]   add or change a member (operator)
+  member remove <project> <user>            (operator)
+  settings <project>                        preferred models, branch strategy and tool limit (operator)
+    [--models a,b] [--branch-strategy <text>] [--tools server,server/tool | --no-tools | --any-tool]
   context <project>                         rules, approved notes and waiting proposals, with their ids
   rules <project> <file> [--revision <n>]   replace the rules with the file's text (operator)
   note add <project> <text> [--key <k>] [--kind decision|fact|note]
@@ -26,9 +43,11 @@ Options:
   --url <url>           Sentra Agent Runtime URL (or SENTRA_AGENT_URL)
   --token <token>       bearer token (or SENTRA_AGENT_TOKEN)`;
 
-const FLAGS = { "--url": "url", "--token": "token", "--revision": "revision", "--key": "key", "--kind": "kind" };
+const FLAGS = { "--url": "url", "--token": "token", "--revision": "revision", "--key": "key", "--kind": "kind", "--role": "role", "--models": "models", "--branch-strategy": "branchStrategy", "--tools": "tools" };
+const SWITCHES = { "--json": "json", "--no-tools": "noTools", "--any-tool": "anyTool" };
 /** Positional arguments each command takes. */
-const SHAPES = { list: 0, context: 1, rules: 2, "note add": 2, "note delete": 2, approve: 2, reject: 2 };
+const SHAPES = { list: 0, context: 1, rules: 2, "note add": 2, "note delete": 2, approve: 2, reject: 2,
+  "member list": 1, "member set": 2, "member remove": 2, settings: 1 };
 
 /** Parses the arguments after `project`. A `--` ends the options, for text that starts with a dash. */
 export function parseProjectArgs(args) {
@@ -36,7 +55,7 @@ export function parseProjectArgs(args) {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === "--") { out.rest.push(...args.slice(i + 1)); break; }
-    if (arg === "--json") { out.json = true; continue; }
+    if (Object.hasOwn(SWITCHES, arg)) { out[SWITCHES[arg]] = true; continue; }
     if (!arg.startsWith("--")) { out.rest.push(arg); continue; }
     if (!Object.hasOwn(FLAGS, arg)) throw new Error(`unknown option: ${arg}`);
     const value = args[++i];
@@ -44,12 +63,16 @@ export function parseProjectArgs(args) {
     out[FLAGS[arg]] = value;
   }
   let command = out.rest.shift();
-  if (command === "note") command = `note ${out.rest.shift()}`;
+  if (command === "note" || command === "member") command = `${command} ${out.rest.shift()}`;
   if (!Object.hasOwn(SHAPES, command)) throw new Error("expected a command");
   if (out.rest.length !== SHAPES[command]) throw new Error(`wrong number of arguments for: project ${command}`);
   if (out.revision !== undefined && (command !== "rules" || !/^\d+$/.test(out.revision))) throw new Error("--revision is a whole number, for rules");
   if ((out.key !== undefined || out.kind !== undefined) && command !== "note add") throw new Error("--key and --kind are for note add");
   if (out.kind !== undefined && !["decision", "fact", "note"].includes(out.kind)) throw new Error("--kind is decision, fact or note");
+  if (out.role !== undefined && (command !== "member set" || !["member", "approver"].includes(out.role))) throw new Error("--role is member or approver, for member set");
+  const tools = [out.tools !== undefined, out.noTools, out.anyTool].filter(Boolean).length;
+  if (command !== "settings" && (tools || out.models !== undefined || out.branchStrategy !== undefined)) throw new Error("--models, --branch-strategy and the tool options are for settings");
+  if (tools > 1) throw new Error("give one of --tools, --no-tools and --any-tool");
   return { ...out, command };
 }
 
@@ -113,7 +136,24 @@ export async function projectCommand(args, io = {}) {
     return 0;
   }
   const id = await projectId(client, target);
-  if (opts.command === "context") {
+  if (opts.command === "member list") {
+    const found = await client.projects.get(id);
+    print({ owner: found.owner, members: found.members }, describeMembers(found));
+  } else if (opts.command === "member set") {
+    const changed = await client.projects.setMember(id, second, opts.role);
+    print(changed, describeMembers(changed));
+  } else if (opts.command === "member remove") {
+    const changed = await client.projects.removeMember(id, second);
+    print(changed, describeMembers(changed));
+  } else if (opts.command === "settings") {
+    const patch = {
+      ...(opts.models === undefined ? {} : { preferred_models: list(opts.models) }),
+      ...(opts.branchStrategy === undefined ? {} : { branch_strategy: opts.branchStrategy }),
+      ...(opts.tools !== undefined ? { allowed_tools: list(opts.tools) } : opts.noTools ? { allowed_tools: [] } : opts.anyTool ? { allowed_tools: null } : {}),
+    };
+    const shown = Object.keys(patch).length ? await client.projects.update(id, patch) : await client.projects.get(id);
+    print(shown, describeSettings(shown));
+  } else if (opts.command === "context") {
     const context = await client.projects.context(id);
     print(context, describeContext(context));
   } else if (opts.command === "rules") {

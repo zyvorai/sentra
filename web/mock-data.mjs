@@ -884,6 +884,17 @@ export function mockBody(path) {
   if (m) return RECORDING(SESSIONS.find((s) => s.id === m[1]) ?? SESSIONS[0])
   m = p.match(/^\/sessions\/([^/]+)\/report$/)
   if (m) return REPORT(SESSIONS.find((s) => s.id === m[1]) ?? SESSIONS[0])
+  // Publish to Git on the session page: one publication that failed to push and one changeset not yet published.
+  if (/^\/sessions\/[^/]+\/changesets$/.test(p)) {
+    return {
+      blocked: null,
+      remotes: [{ name: 'app', base: 'main', repo: 'acme/app' }],
+      changesets: [
+        { changeset_id: '789ee210-f345-4b6e-986f-09c4223676ac', command: 'python3 check.py --in /work/in', publications: [{ approval_id: 'a1b2c3d4-0000-4000-8000-000000000002', remote: 'app', branch: 'sentra/a1b2c3d4-789ee210', status: 'approved', published: false, apply_error: 'the remote refused the push', pull_request_url: 'https://github.com/acme/app/pull/12' }] },
+        { changeset_id: '4c1d0a52-9b1e-4f0a-8a57-2f4b9d3c6e10', command: 'echo two > /tmp/rt/b.txt', publications: [] },
+      ],
+    }
+  }
   m = p.match(/^\/sessions\/([^/]+)\/cockpit$/)
   if (m) return COCKPIT(SESSIONS.find((s) => s.id === m[1]) ?? SESSIONS[0])
   return undefined

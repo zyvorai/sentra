@@ -14,6 +14,7 @@ sentra-agent github prepare <config.json> <new-directory>
 sentra-agent github resume|review <directory>
 sentra-agent github publish <directory> --approve <digest>
 sentra-agent eval run <eval id|name> [--min-pass-rate 0.9] [--max-cost usd] [--baseline latest]   gate a release on a saved evaluation
+sentra-agent eval gate|trends|export|import|cases ...                golden sets: gate settings, cost and quality per version, files
 sentra-agent release <agent> [--json]                        did the golden sets let the last deploy go live, and its scores
 sentra-agent project list|context|rules|note|approve|reject ...   project rules and memory (sentra-agent project for help)
 sentra-agent route explain <policy.json> <request.json>

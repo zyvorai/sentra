@@ -28,12 +28,28 @@ async function exec(args, { status } = {}) {
     if (status) return Response.json({ error: "no" }, { status });
     if (path === "/v1/projects") return Response.json({ items: [{ id: ID, name: "Web", owner: "ana", agents: ["coder"] }] });
     if (path.endsWith("/context")) return Response.json(init.method === "PUT" ? { revision: 5 } : CONTEXT);
+    if (path.includes("/members/")) return Response.json({ id: ID, name: "Web", owner: "ana", members: [] });
     if (init.method === "DELETE") return new Response(null, { status: 204 });
     return Response.json(note());
   };
   const code = await projectCommand(args, { fetch, log: (l) => out.push(l), error: (l) => errors.push(l), env: { SENTRA_AGENT_TOKEN: "t" } });
   return { code, calls, out: out.join("\n"), errors: errors.join("\n") };
 }
+
+test("members and settings send the route and body the runtime expects", async () => {
+  const sent = async (args) => (await exec(args)).calls.map((c) => [c.method, c.path.replace(ID, "P"), c.body]);
+  assert.deepEqual(await sent(["member", "set", ID, "kim", "--role", "approver"]), [["PUT", "/v1/projects/P/members/kim", { role: "approver" }]]);
+  assert.deepEqual(await sent(["member", "set", ID, "bob"]), [["PUT", "/v1/projects/P/members/bob", { role: "member" }]]);
+  assert.deepEqual(await sent(["member", "remove", ID, "bob"]), [["DELETE", "/v1/projects/P/members/bob", undefined]]);
+  assert.deepEqual(await sent(["settings", ID]), [["GET", "/v1/projects/P", undefined]]);
+  assert.deepEqual(await sent(["settings", ID, "--models", "a, b", "--tools", "files/read_file"]),
+    [["PATCH", "/v1/projects/P", { preferred_models: ["a", "b"], allowed_tools: ["files/read_file"] }]]);
+  assert.deepEqual(await sent(["settings", ID, "--no-tools"]), [["PATCH", "/v1/projects/P", { allowed_tools: [] }]]);
+  assert.deepEqual(await sent(["settings", ID, "--any-tool"]), [["PATCH", "/v1/projects/P", { allowed_tools: null }]]);
+  for (const bad of [["member", "set", ID, "kim", "--role", "admin"], ["settings", ID, "--no-tools", "--any-tool"], ["context", ID, "--no-tools"]]) {
+    assert.equal((await exec(bad)).calls.length, 0, bad.join(" "));
+  }
+});
 
 test("context shows ids and escapes what a session wrote", async () => {
   const r = await exec(["context", "web"]);

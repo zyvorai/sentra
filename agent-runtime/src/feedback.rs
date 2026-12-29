@@ -283,6 +283,7 @@ pub(crate) async fn save_as_eval(
             ));
         }
         set.cases.push(case);
+        set.revision += 1;
         evals::validate(&set.name, &set.cases).map_err(ApiError::bad_request)?;
         state
             .store
@@ -305,6 +306,7 @@ pub(crate) async fn save_as_eval(
         created_at: Utc::now(),
         nightly: false,
         gate: None,
+        revision: 1,
     };
     evals::validate(&set.name, &set.cases).map_err(ApiError::bad_request)?;
     state

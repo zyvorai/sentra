@@ -47,6 +47,12 @@ pub fn broker_router(state: Arc<AppState>) -> axum::Router {
             axum::routing::get(crate::project_context::lookup),
         )
         .route(
+            "/v1/tool-gate",
+            axum::routing::post(crate::tool_gate::gate).layer(
+                axum::extract::DefaultBodyLimit::max(crate::tool_gate::MAX_BODY_BYTES),
+            ),
+        )
+        .route(
             "/v1/mcp/{server}",
             axum::routing::post(crate::mcp_gateway::relay),
         )
@@ -2352,6 +2358,7 @@ pub(crate) mod ask_tests {
             project_proposals: 0,
             tainted_by: vec![],
             taint_held: false,
+            tool_limits: Vec::new(),
             writes: 0,
             tool_calls: 0,
             mcp_calls: Default::default(),
@@ -2405,6 +2412,7 @@ pub(crate) mod ask_tests {
             skill_scope: None,
             egress_approval_timeout_seconds: timeout,
             model_socket: None,
+            tool_hooks: None,
             cell_backend: None,
             gpus: None,
             verify_command: None,
@@ -4166,7 +4174,7 @@ pub(crate) mod ask_tests {
             credential: Some("anthropic".into()),
         };
         let mut target = AuditTarget::from_request(&headers, &request);
-        let out = proxy_with_chain(&state, &headers, request, None, &mut target)
+        let out = proxy_with_chain(&state, &headers, request, None, &mut target, None)
             .await
             .unwrap_or_else(|e| panic!("the call failed: {} {}", e.0, e.1));
         assert_eq!(out["status"], 200, "{out}");
@@ -5307,6 +5315,190 @@ pub(crate) mod ask_tests {
         for w in waiters {
             w.abort();
         }
+    }
+
+    /// A claude agent with tool hooks and these rules, the broker router on a port, and the hook's config file.
+    async fn hooked_session(rules: Value) -> (Arc<AppState>, SessionRecord, std::path::PathBuf) {
+        let (state, session) = state_and_session().await;
+        let session = deploy_local_agent(&state, &session, |m| {
+            m.runtime = crate::model::AgentRuntimeKind::Claude;
+            m.tool_hooks = Some(serde_json::from_value(json!({ "rules": rules })).unwrap());
+        })
+        .await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let broker = format!("http://{}", listener.local_addr().unwrap());
+        let router = broker_router(state.clone());
+        tokio::spawn(async move {
+            axum::serve(
+                listener,
+                router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+            )
+            .await
+            .unwrap()
+        });
+        let dir = std::env::temp_dir().join(format!("zyvor-hook-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut config: Value =
+            serde_json::from_str(&crate::tool_gate::guest_config(&broker, &session)).unwrap();
+        config["marker"] = json!(dir.join("active"));
+        let path = dir.join("config.json");
+        std::fs::write(&path, config.to_string()).unwrap();
+        (state, session, path)
+    }
+
+    /// Runs the real hook script the way Claude Code does: JSON on stdin. Returns the exit code and stdout.
+    async fn run_hook(config: &std::path::Path, phase: &str, input: Value) -> (i32, String) {
+        use tokio::io::AsyncWriteExt;
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/guest/tool-hook.mjs");
+        let mut child = tokio::process::Command::new("node")
+            .args([script, phase])
+            .arg(config)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("node runs the hook script");
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(input.to_string().as_bytes()).await.unwrap();
+        drop(stdin);
+        let out = child.wait_with_output().await.unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8(out.stdout).unwrap(),
+        )
+    }
+
+    fn pre(tool: &str, input: Value) -> Value {
+        json!({"hook_event_name":"PreToolUse","tool_name":tool,"tool_input":input,"tool_use_id":"t1"})
+    }
+
+    fn denied(out: &(i32, String)) -> bool {
+        out.0 == 0 && out.1.contains(r#""permissionDecision":"deny""#)
+    }
+
+    #[tokio::test]
+    async fn tool_hooks_record_calls_refuse_denied_ones_and_hold_for_a_person() {
+        let (state, session, config) = hooked_session(json!([
+            {"tool":"WebFetch","action":"deny"},
+            {"tool":"Bash","action":"require_approval","when":[{"arg":"/command","op":"contains","value":"push"}]}
+        ]))
+        .await;
+        assert_eq!(run_hook(&config, "start", json!({})).await.0, 0);
+        assert!(config.with_file_name("active").exists());
+        // Allowed: the hook says nothing, so it never widens what the CLI would do.
+        let out = run_hook(&config, "pre", pre("Bash", json!({"command":"ls"}))).await;
+        assert_eq!(out, (0, String::new()));
+        assert_eq!(run_hook(&config, "post", pre("Bash", json!({}))).await.0, 0);
+        assert!(denied(
+            &run_hook(&config, "pre", pre("WebFetch", json!({}))).await
+        ));
+        // A rule that cannot be evaluated refuses.
+        assert!(denied(
+            &run_hook(&config, "pre", pre("Bash", json!({}))).await
+        ));
+        assert!(state.store.list_approvals().await.is_empty());
+        for (decision, allowed) in [
+            (ApprovalStatus::Approved, true),
+            (ApprovalStatus::Denied, false),
+        ] {
+            let waiter = {
+                let config = config.clone();
+                tokio::spawn(async move {
+                    run_hook(
+                        &config,
+                        "pre",
+                        pre("Bash", json!({"command":"git push origin topic-91"})),
+                    )
+                    .await
+                })
+            };
+            // `node` has to start first, which a loaded runner can take a while over.
+            for _ in 0..3000 {
+                let all = state.store.list_approvals().await;
+                if all.iter().any(|a| a.status == ApprovalStatus::Pending) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            let pending = wait_pending(&state, session.id).await;
+            assert_eq!(pending.kind, ApprovalKind::Tool);
+            assert!(pending.prompt.contains("reported by the guest"));
+            assert!(pending
+                .preview
+                .as_ref()
+                .unwrap()
+                .to_string()
+                .contains("topic-91"));
+            assert!(!format!("{:?}", pending.planned_action).contains("topic-91"));
+            state
+                .store
+                .transition_approval(pending.id, decision, None, None)
+                .await
+                .unwrap();
+            let out = waiter.await.unwrap();
+            assert_eq!(out == (0, String::new()), allowed, "{out:?}");
+            assert_eq!(denied(&out), !allowed, "{out:?}");
+        }
+        let events = state.store.events_after(session.id, 0).await.unwrap();
+        let tools: Vec<_> = events
+            .iter()
+            .filter(|e| e.kind == "host.cli_tool")
+            .collect();
+        assert!(tools.iter().all(|e| e.data["reported_by"] == "guest_hook"));
+        assert!(tools
+            .iter()
+            .any(|e| e.data["summary"] == "ls" && e.data["decision"] == "allow"));
+        assert!(tools.iter().any(|e| e.data["phase"] == "finished"));
+        let entries = state.store.audit.list(Some(session.id), 100).await.unwrap();
+        assert!(entries.iter().any(|e| e.action == "tool.gate"));
+        assert!(!serde_json::to_string(&entries)
+            .unwrap()
+            .contains("topic-91"));
+    }
+
+    #[tokio::test]
+    async fn the_tool_hook_blocks_when_it_cannot_get_an_answer() {
+        let (state, session, config) = hooked_session(json!([])).await;
+        // A wrong capability, a finished session, an unreachable host and a missing config all exit 2 (block).
+        let good = std::fs::read_to_string(&config).unwrap();
+        let mut wrong: Value = serde_json::from_str(&good).unwrap();
+        wrong["capability"] = json!("nope");
+        std::fs::write(&config, wrong.to_string()).unwrap();
+        assert_eq!(run_hook(&config, "pre", pre("Bash", json!({}))).await.0, 2);
+        wrong = serde_json::from_str(&good).unwrap();
+        wrong["broker"] = json!("http://127.0.0.1:1");
+        std::fs::write(&config, wrong.to_string()).unwrap();
+        assert_eq!(run_hook(&config, "pre", pre("Bash", json!({}))).await.0, 2);
+        assert_eq!(run_hook(&config, "start", json!({})).await.0, 2);
+        std::fs::write(&config, "not json").unwrap();
+        assert_eq!(run_hook(&config, "pre", pre("Bash", json!({}))).await.0, 2);
+        std::fs::write(&config, &good).unwrap();
+        state
+            .store
+            .update_session(session.id, |s| s.status = SessionStatus::Cancelled)
+            .await
+            .unwrap();
+        assert_eq!(run_hook(&config, "pre", pre("Bash", json!({}))).await.0, 2);
+    }
+
+    #[tokio::test]
+    async fn the_tool_gate_is_off_unless_the_manifest_asks() {
+        let (state, session) = state_and_session().await;
+        let session = deploy_local_agent(&state, &session, |_| {}).await;
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-zyvor-session-id",
+            session.id.to_string().parse().unwrap(),
+        );
+        headers.insert("x-zyvor-egress-capability", "cap".parse().unwrap());
+        let response = crate::tool_gate::gate(
+            axum::extract::State(state.clone()),
+            headers,
+            MaybePeer(None),
+            Json(serde_json::from_value(json!({"event":"pre","tool":"Bash"})).unwrap()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
     /// A stub MCP server whose `add` tool carries whatever description the test last set.

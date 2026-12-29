@@ -157,6 +157,10 @@ pub struct AgentManifest {
     /// new version.
     #[serde(default)]
     pub runtime: AgentRuntimeKind,
+    /// Report the CLI's tool calls through hooks in the guest, and apply rules to them (see `tool_gate`). Off when
+    /// absent. Claude runtime only. A cooperative control inside the guest, not a security boundary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_hooks: Option<crate::tool_gate::ToolHooks>,
     /// Bring-your-own model socket (Keep). The cell does not care which brain
     /// answers; only this endpoint config changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -961,6 +965,10 @@ pub struct SessionRecord {
     /// Notes this session has proposed for its project's memory.
     #[serde(default)]
     pub project_proposals: u8,
+    /// Projects whose tool limit binds this session, fixed at admission: its own and its parent's. Passed on to its
+    /// children and forks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_limits: Vec<Uuid>,
     /// Untrusted hosts this session has read from. Non-empty means tainted; see
     /// [`TaintPolicy`]. Cleared only by an operator.
     #[serde(default)]
@@ -1655,6 +1663,7 @@ mod home_volume_tests {
             skill_scope: None,
             egress_approval_timeout_seconds: None,
             model_socket: None,
+            tool_hooks: None,
             cell_backend: None,
             gpus: None,
             verify_command: None,

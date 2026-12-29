@@ -14,7 +14,7 @@ python3 scripts/docs/agent_routes.py          # write this page
 python3 scripts/docs/agent_routes.py --check  # exit 1 if this page is out of date
 ```
 
-250 routes in all: 246 on the runtime API, 4 on the broker port, and 113 in the console gateway table. Not yet described: 180 of 250 runtime and broker routes.
+254 routes in all: 249 on the runtime API, 5 on the broker port, and 113 in the console gateway table. Not yet described: 179 of 254 runtime and broker routes.
 
 ## How callers are told apart
 
@@ -153,7 +153,7 @@ Served on `ZYVOR_AGENT_LISTEN` (default `127.0.0.1:9096`).
 |---|---|---|---|---|
 | GET | `/v1/evals` | `evals::list_evals` | operator only |  |
 | POST | `/v1/evals` | `evals::create_eval` | operator only | Creates an eval set `{name, agent, cases}`. Answers 404 for an unknown agent and 400 when validation fails. |
-| PATCH | `/v1/evals/{id}` | `evals::patch_eval` | operator only |  |
+| PATCH | `/v1/evals/{id}` | `evals::patch_eval` | operator only | Sets `nightly` or the `gate`, or replaces `cases` (with the current `revision`; 409 otherwise). |
 | DELETE | `/v1/evals/{id}` | `evals::delete_eval` | operator only |  |
 | POST | `/v1/evals/{id}/run` | `evals::start_eval_run` | operator only | Starts a run of the eval set against the agent's live version and answers 202 at once; the cases run in the background. Answers 429 when that eval is already running. |
 
@@ -309,9 +309,12 @@ Served on `ZYVOR_AGENT_LISTEN` (default `127.0.0.1:9096`).
 | POST | `/v1/projects` | `projects::create_project` | operator only |  |
 | GET | `/v1/projects/{id}` | `projects::get_project` | operator only |  |
 | PUT | `/v1/projects/{id}` | `projects::replace_project` | operator only |  |
+| PATCH | `/v1/projects/{id}` | `projects::patch_project` | operator only | Operator only. Sets preferred models, branch strategy and the tool limit; a field left out stays as it is. |
 | DELETE | `/v1/projects/{id}` | `projects::delete_project` | operator only |  |
 | GET | `/v1/projects/{id}/context` | `project_context::get_context` | also user token, scope `read` | A project's rules, approved notes, waiting proposals and revisions. For a user token, only its own projects. |
 | PUT | `/v1/projects/{id}/context` | `project_context::put_rules` | operator only | Replaces the project's rules. `revision` must be the current one. |
+| PUT | `/v1/projects/{id}/members/{user}` | `projects::put_member` | operator only | Operator only. Adds a member or changes their role. |
+| DELETE | `/v1/projects/{id}/members/{user}` | `projects::delete_member` | operator only | Operator only. Removes a member. |
 | POST | `/v1/projects/{id}/notes` | `project_context::add_note` | also user token, scope `approve` | A person writes a note into the project's memory. Owner, approver or operator. |
 | DELETE | `/v1/projects/{id}/notes/{note}` | `project_context::delete_note` | also user token, scope `approve` | Deletes an approved note. Owner, approver or operator. |
 | POST | `/v1/projects/{id}/proposals/{proposal}/approve` | `project_context::approve_proposal` | also user token, scope `approve` | Approves what a session proposed. Owner, approver or operator; 409 if the proposer has since lost access. |
@@ -562,6 +565,7 @@ These routes are on the egress broker port (`ZYVOR_AGENT_EGRESS_LISTEN`, default
 | POST | `/v1/egress` | `proxy` | Brokers one outbound HTTP request for a session. The caller proves it owns the session with the `x-zyvor-egress-capability` header; the agent's host rules and approval mode apply. |
 | POST | `/v1/mcp/{server}` | `mcp_gateway::relay` | Relays a call to a registered tool server (see `/v1/mcp/servers`). The session authenticates with its egress capability. |
 | GET | `/v1/project/notes/{key}` | `project_context::lookup` | A running session reads one approved note of its own project by key, with its session id and capability. |
+| POST | `/v1/tool-gate` | `tool_gate::gate` | Used by the tool hooks of a Claude Code session (`tool_hooks`): records a tool call and answers allow or deny, holding it for a person when a rule asks. The content is the guest's own report. |
 
 ## Console gateway
 
