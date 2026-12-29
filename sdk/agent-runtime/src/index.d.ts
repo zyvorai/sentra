@@ -234,14 +234,25 @@ export type EvalCheck =
   | { kind: "max_cost"; usd: number }
   | { kind: "judge"; rubric: string; threshold?: number };
 
+export interface EvalGate {
+  /** Percentage points the pass rate may drop (default 10). */
+  max_drop?: number;
+  /** Percent the mean cost of a case may rise. */
+  max_cost_increase?: number;
+  /** Make the replaced version live again when a later run shows a regression. Default: alert only. */
+  rollback?: boolean;
+}
+
 export interface EvalDefinition {
   name: string;
   agent: string;
   cases: Array<{ name: string; input?: unknown; checks: EvalCheck[] }>;
+  gate?: EvalGate;
 }
 
 export interface EvalSet extends EvalDefinition {
   nightly: boolean;
+  revision: number;
   id: string;
   created_at: string;
 }
@@ -299,6 +310,10 @@ export interface ProjectRecord {
   owner: string;
   agents: string[];
   members: { user_id: string; role: "member" | "approver" }[];
+  preferred_models: string[];
+  branch_strategy: string;
+  /** `null`: no project limit on tools. */
+  allowed_tools: string[] | null;
 }
 
 export interface ProjectNoteRecord extends AgentProjectNote {
@@ -371,6 +386,11 @@ export declare class Sentra {
   /** A project's rules and memory. Rules and `list` need the operator token; notes need the owner, an approver or the operator. */
   projects: {
     list(): Promise<ProjectRecord[]>;
+    get(id: string): Promise<ProjectRecord>;
+    /** Operator only. A setting left out stays as it is; `allowed_tools: null` lifts the limit. */
+    update(id: string, settings: { preferred_models?: string[]; branch_strategy?: string; allowed_tools?: string[] | null }): Promise<ProjectRecord>;
+    setMember(id: string, userId: string, role?: "member" | "approver"): Promise<ProjectRecord>;
+    removeMember(id: string, userId: string): Promise<ProjectRecord>;
     context(id: string): Promise<ProjectContextRecord>;
     /** `revision` must be the current one. */
     setRules(id: string, rules: { revision: number; rules: string }): Promise<{ revision: number }>;
@@ -394,6 +414,8 @@ export declare class Sentra {
     runs(options?: { evalId?: string; signal?: AbortSignal }): Promise<EvalRun[]>;
     wait(run: EvalRun, options?: { maxPolls?: number; intervalMs?: number; signal?: AbortSignal }): Promise<EvalRun>;
     setNightly(id: string, enabled: boolean): Promise<EvalSet>;
+    setGate(id: string, gate: EvalGate | null): Promise<EvalSet>;
+    setCases(id: string, change: { cases: EvalDefinition["cases"]; revision: number }): Promise<EvalSet>;
     delete(id: string): Promise<void>;
   };
   /** Decisions require an operator token or a user token with the approve scope. */

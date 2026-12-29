@@ -54,6 +54,7 @@ pub mod evidence;
 pub mod export_tokens;
 pub mod feedback;
 pub mod fluxvm;
+pub mod git_follow_up;
 pub mod git_publish;
 pub mod goal_plan;
 pub mod goal_worker;
@@ -116,6 +117,7 @@ mod tenancy_tests;
 pub mod threads;
 pub mod tool_approval;
 pub mod tool_conditions;
+pub mod tool_gate;
 
 /// Test values that are keys, secrets or salts. CodeQL's `rust/hard-coded-cryptographic-value` flags a source literal that reaches a
 /// key parameter, so the tests pass their fixtures through here: the bytes are identical, but they are no longer a literal at the sink.

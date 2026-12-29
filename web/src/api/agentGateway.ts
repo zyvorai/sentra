@@ -287,6 +287,10 @@ export interface ProjectBudget {
   max_tool_calls: number
   resets?: 'never' | 'daily'
 }
+export interface ProjectMember {
+  user_id: string
+  role: 'member' | 'approver'
+}
 export interface ProjectSpec {
   name: string
   description?: string
@@ -295,6 +299,12 @@ export interface ProjectSpec {
   /** One of `agents`: the one that looks after the project. A label, with no extra power. */
   steward?: string | null
   budget?: ProjectBudget | null
+  /** These four stay as they are when left out. */
+  members?: ProjectMember[]
+  preferred_models?: string[]
+  branch_strategy?: string
+  /** Tools sessions may call through the tool gateway, as `server` or `server/tool`; null is no limit. */
+  allowed_tools?: string[] | null
 }
 export interface Project extends ProjectSpec {
   id: string
@@ -407,6 +417,14 @@ export interface EvalCase {
   checks: EvalCheck[]
 }
 
+export interface EvalGate {
+  /** Percentage points the pass rate may drop. */
+  max_drop: number
+  /** Percent the mean cost of a case may rise. */
+  max_cost_increase?: number
+  rollback?: boolean
+}
+
 export interface EvalSet {
   id: string
   name: string
@@ -415,6 +433,9 @@ export interface EvalSet {
   created_at: string
   /** Runs again about every 24 hours against the live version. */
   nightly?: boolean
+  /** Present on a golden set. */
+  gate?: EvalGate
+  revision?: number
 }
 
 export interface EvalCaseResult {
@@ -435,6 +456,8 @@ export interface EvalRun {
   started_at: string
   finished_at?: string | null
   total: number
+  /** The set's revision when the run started. */
+  revision?: number
   results: EvalCaseResult[]
 }
 
@@ -563,6 +586,20 @@ export const rateRun = (sessionId: string, body: { rating: Rating; note?: string
 /** Admin: copy a finished run into an eval set (`eval_id`) or start a new set (`name`). */
 export const saveRunAsEval = (sessionId: string, body: { eval_id?: string; name?: string; case_name?: string }) =>
   apiPost<EvalSet>(`/api/sessions/${encodeURIComponent(sessionId)}/save-as-eval`, body)
+/** Admin: change a set's gate (`null` removes it), or replace its cases; `revision` is the one they were made from. */
+export async function updateEval(id: string, change: { gate?: EvalGate | null; cases?: EvalCase[]; revision?: number }): Promise<EvalSet> {
+  const res = await apiFetch(agentPath('evals', id), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change),
+  })
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: string } | null
+    throw new Error(body?.error ?? `eval update failed (${res.status})`)
+  }
+  return parseJsonResponse<EvalSet>(res)
+}
+
 export async function setEvalNightly(id: string, nightly: boolean): Promise<EvalSet> {
   const res = await apiFetch(agentPath('evals', id), {
     method: 'PATCH',

@@ -51,7 +51,8 @@ describe('specOf', () => {
 
   it('builds the request from a valid form', () => {
     expect(specOf({ ...ok, hasBudget: true, max: '500', resets: 'never' })).toEqual({
-      spec: { name: 'Support', description: '', owner: 'ana', agents: ['triage'], steward: 'triage', budget: { max_tool_calls: 500, resets: 'never' } },
+      spec: { name: 'Support', description: '', owner: 'ana', agents: ['triage'], steward: 'triage', budget: { max_tool_calls: 500, resets: 'never' },
+        members: [], preferred_models: [], branch_strategy: '', allowed_tools: null },
     })
     expect(specOf({ ...ok, steward: '' })).toMatchObject({ spec: { steward: null, budget: null } })
   })
@@ -74,10 +75,19 @@ describe('specOf', () => {
     }
   })
 
+  it('keeps members and the Goal settings, and tells no limit from no tools', () => {
+    const p = project({ members: [{ user_id: 'kim', role: 'approver' }], preferred_models: ['a', 'b'], branch_strategy: 'from main', allowed_tools: [] })
+    expect(specOf(formOf(p))).toMatchObject({ spec: { members: p.members, preferred_models: ['a', 'b'], branch_strategy: 'from main', allowed_tools: [] } })
+    expect(specOf({ ...formOf(p), limitTools: false })).toMatchObject({ spec: { allowed_tools: null } })
+    const twice = specOf({ ...formOf(p), members: [...formOf(p).members, { user_id: 'kim', role: 'member' }] })
+    expect('error' in twice && twice.error).toContain('twice')
+  })
+
   it('round-trips a project through the form', () => {
     const p = project()
     const r = specOf(formOf(p))
-    expect(r).toEqual({ spec: { name: 'Support', description: '', owner: 'ana', agents: ['triage', 'writer'], steward: 'triage', budget: { max_tool_calls: 100, resets: 'daily' } } })
+    expect(r).toEqual({ spec: { name: 'Support', description: '', owner: 'ana', agents: ['triage', 'writer'], steward: 'triage', budget: { max_tool_calls: 100, resets: 'daily' },
+      members: [], preferred_models: [], branch_strategy: '', allowed_tools: null } })
     expect(formOf(project({ budget: null })).hasBudget).toBe(false)
   })
 })

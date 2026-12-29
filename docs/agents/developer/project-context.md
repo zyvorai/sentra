@@ -21,6 +21,25 @@ them to every session of its agents, and take proposals back from those sessions
 Members are set on the project: `"members": [{"user_id": "bob"}, {"user_id": "kim", "role": "approver"}]`. Leaving `members` out of a
 `PUT /v1/projects/{id}` keeps them; `[]` removes them all. A project has at most 200.
 
+Members can be changed one at a time, without replacing the project: `PUT /v1/projects/{id}/members/{user}` with
+`{"role": "member" | "approver"}` and `DELETE` on the same path (operator). In the console, **Edit** on a project lists them.
+
+## Models, branches and tools
+
+| Field | What it does |
+|---|---|
+| `preferred_models` | Names in order of preference, told to the project's sessions. It does not restrict which model they may call. |
+| `branch_strategy` | Up to 500 characters of plain text, told to the project's sessions. |
+| `allowed_tools` | `server` or `server/tool` entries. The [tool gateway](../operator/runtime-reference.md) refuses any other `tools/call`, journaled as `mcp.call` with policy `project_allowed_tools`. `null` (the default) is no limit; `[]` allows none. |
+
+Set them with `PATCH /v1/projects/{id}` (operator), the project form in the console, or `sentra-agent project settings`. A `PUT`
+that leaves one out keeps it.
+
+The tool limit is read at each call, so a change applies to running sessions. It binds every session of the project's agents,
+and it follows their work: a delegated or ephemeral child and a fork keep the limit of the project they came from. It covers
+calls through the tool gateway only. It does not limit what an agent reaches through its own egress allowlist, which the agent's
+policy governs.
+
 ## Which sessions get it
 
 The session's agent must be in the project (an agent is in at most one), and:
@@ -61,6 +80,8 @@ sentra-agent project rules "Web" rules.md --revision 4    # operator; without --
 sentra-agent project note add <project> "Store money as integer cents." --key money
 sentra-agent project approve <project> <proposal id>      # or reject
 sentra-agent project note delete <project> <note id>
+sentra-agent project member set <project> kim --role approver    # operator; also: member list, member remove
+sentra-agent project settings <project> --tools files/read_file  # operator; also --models, --branch-strategy, --no-tools, --any-tool
 ```
 
 The same calls are `client.projects` in the JavaScript SDK.

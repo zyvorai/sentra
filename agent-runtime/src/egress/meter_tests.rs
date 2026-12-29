@@ -302,3 +302,43 @@ async fn a_streamed_native_call_is_counted_from_its_events() {
     assert_eq!(calls[0].detail["prompt_tokens"], 8);
     assert_eq!(calls[0].detail["completion_tokens"], 5);
 }
+
+/// Asking for a stream changes how the answer is relayed, not what is checked before the request is sent.
+#[tokio::test]
+async fn a_request_for_a_stream_is_still_held_to_budgets_and_input_pii() {
+    const EVENTS: &str = "data: {\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}\n\n";
+    async fn streamed(state: &Arc<AppState>, session: &SessionRecord, port: u16) -> StatusCode {
+        let mut h = headers(session);
+        h.insert("x-sentra-stream", "1".parse().unwrap());
+        let reply = proxy(
+            State(state.clone()),
+            MaybePeer(None),
+            h,
+            Json(request(port, "/v1/messages", ASK)),
+        )
+        .await;
+        let status = reply.status();
+        axum::body::to_bytes(reply.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        status
+    }
+
+    let (port, seen) = stub(200, "text/event-stream", EVENTS, Duration::ZERO).await;
+    let prices = json!({"prices": {}, "budgets": {"a": {"max_calls_per_day": 1}}});
+    let (state, session) = agent(Some(prices), None).await;
+    assert_eq!(streamed(&state, &session, port).await, StatusCode::OK);
+    assert_eq!(
+        streamed(&state, &session, port).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(seen.lock().unwrap().len(), 1);
+
+    let (port, seen) = stub(200, "text/event-stream", EVENTS, Duration::ZERO).await;
+    let (state, session) = agent(None, pii(InputPiiMode::Block)).await;
+    assert_eq!(
+        streamed(&state, &session, port).await,
+        StatusCode::FORBIDDEN
+    );
+    assert!(seen.lock().unwrap().is_empty());
+}

@@ -22,7 +22,9 @@ Options:
   --timeout <seconds>      how long to wait for the run (default 600)
   --json                   print the full report as JSON
   --url <url>              Sentra Agent Runtime URL (or FABRIC_AGENT_URL)
-  --token <token>          bearer token (or FABRIC_AGENT_TOKEN)`;
+  --token <token>          bearer token (or FABRIC_AGENT_TOKEN)
+
+Golden sets: eval gate|trends|export|import|cases (run "sentra-agent eval gate" for help).`;
 
 const VALUE_FLAGS = new Set([
   "--min-pass-rate", "--max-cost", "--baseline", "--max-regressions", "--timeout", "--url", "--token",
@@ -111,6 +113,11 @@ export function pickBaseline(runs, run) {
 export async function evalCommand(args, io = {}) {
   const log = io.log ?? console.log;
   const env = io.env ?? process.env;
+  // Golden sets as data; `run` is below.
+  if (args[0] !== "run") {
+    const data = await import("./eval-data-cli.js");
+    if (data.EVAL_DATA_COMMANDS.includes(args[0])) return data.evalDataCommand(args, io);
+  }
   let opts;
   try {
     opts = parseEvalArgs(args);
