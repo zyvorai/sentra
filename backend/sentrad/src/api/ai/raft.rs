@@ -94,20 +94,31 @@ fn peer_spec() -> Option<PeerSpec> {
     let id = std::env::var("FLUXVM_AI_RAFT_ID").ok()?.parse().ok()?;
     let raw = std::env::var("FLUXVM_AI_RAFT_PEERS").ok()?;
     let token = std::env::var("FLUXVM_AI_RAFT_TOKEN").ok()?;
-    if token.is_empty() {
+    parse_peers(id, &raw, &token)
+}
+
+fn parse_peers(id: NodeId, raw: &str, token: &str) -> Option<PeerSpec> {
+    if token.trim().is_empty() {
         return None;
     }
     let mut peers = BTreeMap::new();
+    let mut addresses = std::collections::BTreeSet::new();
     for item in raw.split(',') {
         let item = item.trim();
-        if item.is_empty() {
-            continue;
-        }
+
         let (id_text, addr) = item.split_once('@')?;
         let Ok(peer_id) = id_text.parse::<NodeId>() else {
             return None;
         };
-        if addr.is_empty() {
+        let (host, port) = addr.rsplit_once(':')?;
+        let port = port.parse::<u16>().ok()?;
+        if host.is_empty()
+            || host.contains(['/', '@', '?', '#'])
+            || host.chars().any(char::is_whitespace)
+            || port == 0
+            || peers.contains_key(&peer_id)
+            || !addresses.insert((host.to_ascii_lowercase(), port))
+        {
             return None;
         }
         peers.insert(
@@ -129,7 +140,7 @@ static RECORDED_LEADER: AtomicU64 = AtomicU64::new(u64::MAX);
 static AUDIT_TIP: OnceLock<std::sync::Mutex<String>> = OnceLock::new();
 
 pub fn may_place() -> bool {
-    if peer_spec().is_none() {
+    if !peers_configured() {
         return true;
     }
     is_leader()
@@ -144,7 +155,8 @@ pub fn is_leader() -> bool {
 }
 
 pub fn peers_configured() -> bool {
-    peer_spec().is_some()
+    // An explicit cluster declaration must never silently become single-node.
+    std::env::var_os("FLUXVM_AI_RAFT_PEERS").is_some()
 }
 
 /// Where a rate counter is stored. Unset peers stay on the local file.
@@ -157,8 +169,11 @@ pub enum CounterHome {
 }
 
 pub fn counter_home() -> CounterHome {
-    let Some(spec) = peer_spec() else {
+    if !peers_configured() {
         return CounterHome::Local;
+    }
+    let Some(spec) = peer_spec() else {
+        return CounterHome::Unavailable;
     };
     if is_leader() {
         return CounterHome::Local;
@@ -249,7 +264,7 @@ pub async fn record_leader() -> Result<(), String> {
 }
 
 pub async fn start(state_dir: &Path) -> Result<(), String> {
-    if peer_spec().is_none() {
+    if !peers_configured() {
         return Ok(());
     }
     let gate = START_GATE.get_or_init(|| Mutex::new(()));
@@ -257,9 +272,9 @@ pub async fn start(state_dir: &Path) -> Result<(), String> {
     if MEMBER.get().is_some() {
         return Ok(());
     }
-    let Some(spec) = peer_spec() else {
-        return Ok(());
-    };
+    let spec = peer_spec().ok_or_else(|| {
+        "invalid AI Raft membership, local voter ID or authentication token".to_string()
+    })?;
     let dir = state_dir.join("ai-raft");
     std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
     let log_store = LogStore::open(dir.join("log.json"))?;
@@ -971,6 +986,17 @@ impl RaftNetwork<TypeConfig> for MemConn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reject_ambiguous_membership() {
+        let voters = "1@a:9000,2@b:9000,3@c:9000";
+        assert!(parse_peers(1, voters, "test").is_some());
+        assert!(parse_peers(4, voters, "test").is_none());
+        assert!(parse_peers(1, voters, " ").is_none());
+        for extra in ["1@d:9000", "4@A:9000", "4@d:0", "4@d", "4@d:65536", ""] {
+            assert!(parse_peers(1, &format!("{voters},{extra}"), "test").is_none());
+        }
+    }
 
     #[tokio::test]
     async fn three_memory_voters_elect_one_leader() {
