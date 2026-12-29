@@ -4,6 +4,7 @@
 package dev.zyvor.merion.kit
 
 import org.json.JSONObject
+import java.io.IOException
 import java.security.MessageDigest
 
 /** Durable rows keyed by approval id. Writes return false when they were not saved. */
@@ -85,6 +86,8 @@ class DecisionQueue(
             } catch (e: MerionHttpException) {
                 // One row the server will not take must not hold back the others.
                 if (isRefusal(e)) refused++ else failed++
+            } catch (e: IOException) {
+                failed++
             }
         }
         return RetryResult(sent, refused, failed)
