@@ -846,6 +846,7 @@ pub(crate) async fn get_context(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let (project, context) = state.store.projects.context(id, principal.user()).await?;
+    let may_decide = may_decide(&project, principal.user());
     // Each proposal says which note approving it would replace.
     let proposals: Vec<Value> = context
         .proposals
@@ -863,6 +864,7 @@ pub(crate) async fn get_context(
         "notes": context.notes,
         "proposals": proposals,
         "history": context.history,
+        "may_decide": may_decide,
     })))
 }
 

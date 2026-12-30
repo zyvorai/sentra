@@ -461,6 +461,18 @@ pub fn public_router(state: Arc<AppState>) -> Router {
             get(crate::team_runs::timeline),
         )
         .route(
+            "/v1/project-memberships",
+            get(crate::project_runs::memberships),
+        )
+        .route(
+            "/v1/projects/{id}/runs",
+            get(crate::project_runs::list_runs),
+        )
+        .route(
+            "/v1/projects/{id}/runs/import",
+            post(crate::project_runs::import_runs),
+        )
+        .route(
             "/v1/projects/{id}/context",
             get(crate::project_context::get_context).put(crate::project_context::put_rules),
         )

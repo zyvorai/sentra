@@ -7,6 +7,7 @@ import {
   type NoteKind, type Project, type ProjectContext, type ProjectNote,
 } from '../api/agentGateway'
 import { formatUserError } from '../utils/apiError'
+import ProjectRuns from './ProjectRuns'
 import { Notice, Pill } from './ui'
 
 const KINDS: NoteKind[] = ['decision', 'fact', 'note']
@@ -20,8 +21,13 @@ function Body({ note }: { note: ProjectNote }) {
   </>
 }
 
-/** A project's rules, approved notes and the proposals waiting for a person. */
-export default function ProjectMemory({ project, onClose }: { project: Project; onClose: () => void }) {
+/**
+ * A project's rules, approved notes, the proposals waiting for a person, and its runs. `mine` is the view of a member who is
+ * not an admin: the rules are read-only and only an owner or approver with write access gets the buttons.
+ */
+export default function ProjectMemory({ project, onClose, mine = false, canWrite = true }: {
+  project: Pick<Project, 'id' | 'name'>; onClose: () => void; mine?: boolean; canWrite?: boolean
+}) {
   const [context, setContext] = useState<ProjectContext | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -35,9 +41,9 @@ export default function ProjectMemory({ project, onClose }: { project: Project; 
   useEffect(() => { panel.current?.focus() }, [])
 
   const load = useCallback(async () => {
-    try { setContext(await getProjectContext(project.id)); return true }
+    try { setContext(await getProjectContext(project.id, mine)); return true }
     catch (err) { setError(formatUserError(err)); return false }
-  }, [project.id])
+  }, [project.id, mine])
   useEffect(() => { void load() }, [load])
 
   /** Do one change, then show what the server now has, whether or not the change went through. */
@@ -50,6 +56,7 @@ export default function ProjectMemory({ project, onClose }: { project: Project; 
     setBusy(false)
   }
 
+  const decides = !mine || (canWrite && !!context?.may_decide)
   const title = 'Rules and memory of ' + project.name
   return <section ref={panel} tabIndex={-1} className="glass-panel prj-memory" aria-label={title}>
     <div className="prj-head">
@@ -64,14 +71,17 @@ export default function ProjectMemory({ project, onClose }: { project: Project; 
         {context.proposals.length === 0 ? <p>Nothing is waiting.</p> : <ul className="prj-notes">{context.proposals.map(p => <li key={p.id}>
           <Body note={p} />
           {p.replaces && <p>Approving replaces: <span className="prj-note-text">{p.replaces.text}</span></p>}
-          <div className="prj-actions">
-            <button className="zf-btn zf-btn-sm" disabled={busy} aria-label={'Approve ' + p.key} onClick={() => void act(() => decideProjectProposal(project.id, p.id, 'approve'))}>Approve</button>
-            <button className="zf-btn zf-btn-sm zf-btn-ghost" disabled={busy} aria-label={'Reject ' + p.key} onClick={() => void act(() => decideProjectProposal(project.id, p.id, 'reject'))}>Reject</button>
-          </div>
+          {decides && <div className="prj-actions">
+            <button className="zf-btn zf-btn-sm" disabled={busy} aria-label={'Approve ' + p.key} onClick={() => void act(() => decideProjectProposal(project.id, p.id, 'approve', mine))}>Approve</button>
+            <button className="zf-btn zf-btn-sm zf-btn-ghost" disabled={busy} aria-label={'Reject ' + p.key} onClick={() => void act(() => decideProjectProposal(project.id, p.id, 'reject', mine))}>Reject</button>
+          </div>}
         </li>)}</ul>}
       </section>
 
-      <form aria-label="Project rules" onSubmit={e => {
+      {mine ? <section>
+        <h3>Rules</h3>
+        <p className="prj-note-text">{context.rules || 'No rules.'}</p>
+      </section> : <form aria-label="Project rules" onSubmit={e => {
         e.preventDefault()
         if (!draft) return
         // A refused save keeps the draft; the person decides what to do with the newer rules.
@@ -90,25 +100,25 @@ export default function ProjectMemory({ project, onClose }: { project: Project; 
           {draft.base !== context.revision && <button className="zf-btn zf-btn-sm" type="button" onClick={() => setDraft({ ...draft, base: context.revision })}>Keep my text and replace theirs</button>}
           <button className="zf-btn zf-btn-sm zf-btn-ghost" type="button" onClick={() => setDraft(null)}>Discard changes</button>
         </div>}
-      </form>
+      </form>}
 
       <section>
         <h3>Approved notes ({context.notes.length})</h3>
         {context.notes.length === 0 ? <p>No notes yet.</p> : <ul className="prj-notes">{context.notes.map(n => <li key={n.id}>
           <Body note={n} />
-          <div className="prj-actions">
+          {decides && <div className="prj-actions">
             {removing === n.id ? <>
-              <button className="zf-btn zf-btn-sm" disabled={busy} onClick={() => { setRemoving(null); void act(() => deleteProjectNote(project.id, n.id)) }}>Delete {n.key} for good</button>
+              <button className="zf-btn zf-btn-sm" disabled={busy} onClick={() => { setRemoving(null); void act(() => deleteProjectNote(project.id, n.id, mine)) }}>Delete {n.key} for good</button>
               <button className="zf-btn zf-btn-sm zf-btn-ghost" onClick={() => setRemoving(null)}>Keep it</button>
             </> : <button className="zf-btn zf-btn-sm zf-btn-ghost" disabled={busy} aria-label={'Delete note ' + n.key} onClick={() => setRemoving(n.id)}>Delete</button>}
-          </div>
+          </div>}
         </li>)}</ul>}
       </section>
 
-      <form aria-label="Add a note" onSubmit={e => {
+      {decides && <form aria-label="Add a note" onSubmit={e => {
         e.preventDefault()
         void act(async () => {
-          await addProjectNote(project.id, { text: note.text, kind: note.kind, ...(note.key.trim() ? { key: note.key.trim() } : {}) })
+          await addProjectNote(project.id, { text: note.text, kind: note.kind, ...(note.key.trim() ? { key: note.key.trim() } : {}) }, mine)
           setNote({ text: '', key: '', kind: note.kind })
         })
       }}>
@@ -119,7 +129,8 @@ export default function ProjectMemory({ project, onClose }: { project: Project; 
           {KINDS.map(k => <option key={k}>{k}</option>)}
         </select></label>
         <div className="prj-actions"><button className="zf-btn zf-btn-sm" type="submit" disabled={busy}>Add note</button></div>
-      </form>
+      </form>}
+      <ProjectRuns projectId={project.id} mine={mine} />
     </>}
   </section>
 }

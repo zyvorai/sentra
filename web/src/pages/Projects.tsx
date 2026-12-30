@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { RefreshCw } from 'lucide-react'
-import { createProject, deleteProject, listProjects, replaceProject, type Project } from '../api/agentGateway'
+import { createProject, deleteProject, listMyProjects, listProjects, replaceProject, type Project } from '../api/agentGateway'
 import { listAgents } from '../api/agents'
 import { useAuth } from '../contexts/AuthContext'
 import ProjectMemory from '../components/ProjectMemory'
@@ -34,10 +34,10 @@ export function ProjectCard({ project, admin, onEdit, onDelete, onMemory }: {
     {project.agents.length ? <ul className="prj-agents">{project.agents.map(a => <li key={a}>
       <Link className="auth-link" to="/app/agents">{a}</Link>{a === project.steward && ' (steward)'}
     </li>)}</ul> : <p>No agents yet.</p>}
-    {admin && <div className="prj-actions">
+    {(admin || onMemory) && <div className="prj-actions">
       {onMemory && <button className="zf-btn zf-btn-sm" onClick={onMemory}>Rules and memory of {project.name}</button>}
-      <button className="zf-btn zf-btn-sm" onClick={onEdit}>Edit {project.name}</button>
-      <button className="zf-btn zf-btn-sm zf-btn-ghost" onClick={onDelete}>Delete {project.name}</button>
+      {admin && <button className="zf-btn zf-btn-sm" onClick={onEdit}>Edit {project.name}</button>}
+      {admin && <button className="zf-btn zf-btn-sm zf-btn-ghost" onClick={onDelete}>Delete {project.name}</button>}
     </div>}
   </li>
 }
@@ -147,6 +147,8 @@ export default function Projects() {
   const [confirm, setConfirm] = useState<Project | null>(null)
   const [busy, setBusy] = useState(false)
   const [memory, setMemory] = useState<Project | null>(null)
+  // The projects a non-admin belongs to, as the runtime sees it.
+  const [mine, setMine] = useState<Set<string>>(new Set())
   const load = useCallback(async () => {
     const [p, a] = await Promise.allSettled([listProjects(), listAgents()])
     if (p.status === 'fulfilled') { setProjects(p.value.items ?? []); setError('') }
@@ -154,6 +156,11 @@ export default function Projects() {
     if (a.status === 'fulfilled') setAgents((a.value.items ?? []).map(x => x.name).sort())
   }, [])
   useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    if (!user || admin) return
+    // An account that cannot be matched to a member simply gets no buttons.
+    listMyProjects().then(r => setMine(new Set((r.items ?? []).map(p => p.id)))).catch(() => setMine(new Set()))
+  }, [user, admin])
 
   async function remove(p: Project) {
     setBusy(true)
@@ -181,10 +188,12 @@ export default function Projects() {
         <button className="zf-btn zf-btn-ghost" onClick={() => setConfirm(null)}>Keep it</button>
       </div>
     </div>}
-    {admin && memory && <ProjectMemory key={memory.id} project={memory} onClose={() => setMemory(null)} />}
+    {memory && (admin || mine.has(memory.id)) && <ProjectMemory key={memory.id} project={memory} onClose={() => setMemory(null)}
+      mine={!admin} canWrite={user?.role !== 'viewer'} />}
     {!projects ? (error ? null : <p role="status">Loading projects…</p>) : projects.length === 0 ?
       <p className="sn-empty">No projects yet.{admin ? ' Create one to give a group of agents a shared budget.' : ''}</p> :
       <ul className="prj-list">{projects.map(p => <ProjectCard key={p.id} project={p} admin={admin}
-        onEdit={() => setEditor({ initial: formOf(p), editing: p.id })} onDelete={() => setConfirm(p)} onMemory={() => setMemory(p)} />)}</ul>}
+        onEdit={() => setEditor({ initial: formOf(p), editing: p.id })} onDelete={() => setConfirm(p)}
+        onMemory={admin || mine.has(p.id) ? () => setMemory(p) : undefined} />)}</ul>}
   </div>
 }

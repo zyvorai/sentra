@@ -630,6 +630,20 @@ impl Store {
             .count()
     }
 
+    /// Pin an ended session to a project (see [`crate::project_runs`]). `updated_at` is left alone, so importing old runs
+    /// does not restart their retention period.
+    pub async fn set_session_project(&self, id: Uuid, project: Uuid) -> Result<()> {
+        let updated = {
+            let mut sessions = self.sessions.write().await;
+            let record = sessions
+                .get_mut(&id)
+                .with_context(|| format!("session {id} not found"))?;
+            record.project_id = Some(project);
+            record.clone()
+        };
+        self.persist_session(&updated).await
+    }
+
     pub async fn update_session<F>(&self, id: Uuid, f: F) -> Result<SessionRecord>
     where
         F: FnOnce(&mut SessionRecord),

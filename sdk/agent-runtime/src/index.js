@@ -76,6 +76,15 @@ export class Sentra {
       deleteNote: async (id, noteId) => this.request("DELETE", project(id, `/notes/${encodeURIComponent(noteId)}`)),
       approve: async (id, proposalId) => this.request("POST", project(id, `/proposals/${encodeURIComponent(proposalId)}/approve`), {}),
       reject: async (id, proposalId) => this.request("POST", project(id, `/proposals/${encodeURIComponent(proposalId)}/reject`), {}),
+      // A user token sees its own sessions; the operator sees all of the project's.
+      runs: async (id, { offset, limit } = {}) => {
+        const query = new URLSearchParams(Object.entries({ offset, limit }).filter(([, v]) => v !== undefined)).toString();
+        return this.request("GET", project(id, `/runs${query ? `?${query}` : ""}`));
+      },
+      // Operator only: pin ended runs that belong to no project to this one.
+      importRuns: async (id, { dryRun = false } = {}) => this.request("POST", project(id, "/runs/import"), { dry_run: dryRun }),
+      // With a user token: the projects that user belongs to.
+      mine: async () => (await this.request("GET", "/v1/project-memberships")).items,
     };
     this.goals = goalClient(this);
     this.feedback = feedbackClient(this);

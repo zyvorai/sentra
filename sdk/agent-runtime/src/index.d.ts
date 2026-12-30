@@ -375,6 +375,22 @@ export interface ProjectContextRecord {
   notes: ProjectNoteRecord[];
   proposals: (ProjectNoteRecord & { replaces: ProjectNoteRecord | null })[];
   history: { revision: number; at: string; by: string; action: string; note_id: string | null; digest_sha256: string; rules?: string }[];
+  /** Whether the caller may write notes and decide proposals. */
+  may_decide: boolean;
+}
+
+export interface ProjectRunRecord {
+  session_id: string;
+  agent: string;
+  user_id: string | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  parent_session_id: string | null;
+  tainted: boolean;
+  turns: { role: "user" | "agent" | "error"; text: string; truncated: boolean }[];
+  omitted_turns: number;
+  unreadable: boolean;
 }
 
 export interface AgentReleaseScore {
@@ -440,6 +456,12 @@ export declare class Sentra {
     deleteNote(id: string, noteId: string): Promise<void>;
     approve(id: string, proposalId: string): Promise<ProjectNoteRecord>;
     reject(id: string, proposalId: string): Promise<ProjectNoteRecord>;
+    /** The project's sessions, newest first. A user token sees its own. */
+    runs(id: string, page?: { offset?: number; limit?: number }): Promise<{ project_id: string; total: number; offset: number; items: ProjectRunRecord[] }>;
+    /** Operator only. */
+    importRuns(id: string, options?: { dryRun?: boolean }): Promise<{ dry_run: boolean; imported: string[]; skipped: Record<string, number> }>;
+    /** With a user token: that user's projects. */
+    mine(): Promise<{ id: string; name: string; description: string; owner: string; role: "owner" | "approver" | "member" }[]>;
   };
   goals: GoalClient;
   feedback: FeedbackClient;

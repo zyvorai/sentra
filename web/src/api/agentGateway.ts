@@ -322,7 +322,8 @@ export const createProject = (spec: ProjectSpec) => apiPost<Project>(agentPath('
 export const replaceProject = (id: string, spec: ProjectSpec) => apiPut<Project>(agentPath('projects', id), spec)
 export const deleteProject = (id: string) => apiDelete(agentPath('projects', id))
 
-// A project's rules and memory (#796): admin only here. Notes reach the project's sessions as information, never as rules.
+// A project's rules, memory and runs (#796). Admins use `projects/...`; `mine` uses `my/projects/...`, where the runtime
+// checks the caller's own membership and role. Notes reach the project's sessions as information, never as rules.
 export type NoteKind = 'decision' | 'fact' | 'note'
 export interface ProjectNote {
   id: string
@@ -344,15 +345,39 @@ export interface ProjectContext {
   notes: ProjectNote[]
   /** Waiting for a person; `replaces` is the note that approving would overwrite. */
   proposals: (ProjectNote & { replaces?: ProjectNote | null })[]
+  /** Whether the caller may write notes and decide proposals. */
+  may_decide?: boolean
 }
-export const getProjectContext = (id: string) => apiGet<ProjectContext>(agentPath('projects', id, 'context'))
+export interface MyProject {
+  id: string
+  name: string
+  description: string
+  owner: string
+  role: 'owner' | 'approver' | 'member'
+}
+export interface ProjectRun {
+  session_id: string
+  agent: string
+  user_id?: string | null
+  status: string
+  created_at: string
+  tainted: boolean
+  turns: { role: 'user' | 'agent' | 'error'; text: string; truncated: boolean }[]
+  omitted_turns: number
+  unreadable: boolean
+}
+const projectPath = (mine: boolean, id: string, ...rest: string[]) => agentPath(mine ? 'my' : undefined, 'projects', id, ...rest)
+export const listMyProjects = () => apiGet<{ items: MyProject[] }>(agentPath('my', 'projects'))
+export const listProjectRuns = (id: string, offset = 0, mine = false) =>
+  apiGet<{ total: number; items: ProjectRun[] }>(projectPath(mine, id, 'runs') + '?offset=' + offset)
+export const getProjectContext = (id: string, mine = false) => apiGet<ProjectContext>(projectPath(mine, id, 'context'))
 export const setProjectRules = (id: string, revision: number, rules: string) =>
   apiPut<{ revision: number }>(agentPath('projects', id, 'context'), { revision, rules })
-export const addProjectNote = (id: string, note: { text: string; key?: string; kind: NoteKind }) =>
-  apiPost<ProjectNote>(agentPath('projects', id, 'notes'), note)
-export const deleteProjectNote = (id: string, note: string) => apiDelete(agentPath('projects', id, 'notes', note))
-export const decideProjectProposal = (id: string, proposal: string, verb: 'approve' | 'reject') =>
-  apiPost<ProjectNote>(agentPath('projects', id, 'proposals', proposal, verb), {})
+export const addProjectNote = (id: string, note: { text: string; key?: string; kind: NoteKind }, mine = false) =>
+  apiPost<ProjectNote>(projectPath(mine, id, 'notes'), note)
+export const deleteProjectNote = (id: string, note: string, mine = false) => apiDelete(projectPath(mine, id, 'notes', note))
+export const decideProjectProposal = (id: string, proposal: string, verb: 'approve' | 'reject', mine = false) =>
+  apiPost<ProjectNote>(projectPath(mine, id, 'proposals', proposal, verb), {})
 
 // Schedules (changing them needs an admin)
 export const listSchedules = () => apiGet<{ items: Schedule[] }>(agentPath('schedules'))

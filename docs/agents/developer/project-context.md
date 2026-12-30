@@ -14,7 +14,7 @@ them to every session of its agents, and take proposals back from those sessions
 | Operator | Everything: create the project, set agents, members and rules, write, delete, approve and reject notes. |
 | Owner (the project's `owner`) | Read the context; write, delete, approve and reject notes. |
 | Member with `"role": "approver"` | The same as the owner for notes. |
-| Member (`"role": "member"`, the default) | Read the context; run sessions that receive it. |
+| Member (`"role": "member"`, the default) | Read the context; run sessions that receive it; read the conversations of their own sessions. |
 | Anyone else | Nothing. The project answers 404. |
 | A session | Receive the context, read one approved note of its own project by key, and propose a note. |
 
@@ -60,15 +60,51 @@ admitted and checked again when the context is sent, and on every proposal and l
 | `POST /v1/projects/{id}/notes` | operator, owner, approver | `{"text", "key"?, "kind"?}`; `kind` is `decision`, `fact` or `note`. |
 | `DELETE /v1/projects/{id}/notes/{note}` | operator, owner, approver | |
 | `POST /v1/projects/{id}/proposals/{proposal}/approve`, `/reject` | operator, owner, approver | Rejecting removes the text. |
+| `GET /v1/projects/{id}/runs` | operator, owner, member | The project's sessions and what was said; see [Runs](#runs-and-conversation-history). |
+| `POST /v1/projects/{id}/runs/import` | operator | `{"dry_run"}`; see [Existing runs](#existing-runs). |
+| `GET /v1/project-memberships` | user token | The caller's projects and role in each. |
 
 A user token needs the `read` scope to read and `approve` to change anything.
 
 ## In the console
 
 **Projects** → **Rules and memory** on a project's card: the waiting proposals (with the note each would replace, and a mark on
-those from a session that had read untrusted content), the rules, the approved notes and a form to add one. **Admins only.** The
-console reaches the runtime with the operator token, so a decision made there is recorded as `operator`, not as the person, and
-an owner or approver who is not an admin uses the command line with their own token.
+those from a session that had read untrusted content), the rules, the approved notes, a form to add one, and **Show runs**.
+
+- **An admin** sees every project. The console reaches the runtime with the operator token for them, so a decision made there is
+  recorded as `operator`, and the runs listed are all of the project's.
+- **Anyone else** sees the button on the projects they belong to. The gateway calls the runtime for them with a user token made
+  for that one request (`/api/agent/my/projects/...`), so the runtime checks their membership and role and records decisions under
+  their name. Rules are read-only; an owner or approver with write access can add, approve, reject and delete notes; the runs
+  listed are their own.
+
+A member is matched by the id their console sessions carry: the account name for system and single sign-on accounts, and the
+first 32 characters of the account id for accounts in Sentra's user database. Add them to the project under exactly that id. An
+account name that is not already a valid runtime user id (lower case `a-z0-9._-`, at most 32 characters) has no member view.
+
+## Runs and conversation history
+
+A session admitted to a project is listed under it, newest first, with its conversation: the input, the steering messages sent to
+it, and the result or error it reported. It is read from the session's own record and event log, so purging or pruning a session
+removes it from the list. **A user token sees only that user's sessions**, the owner's and approvers' included; the operator sees
+all. None of it is given to a session: what should carry over to later sessions goes in the notes.
+
+Pages hold 20 runs (`limit` up to 50, `offset`). A turn is cut at 4000 characters, and a session shows its input and its newest
+19 later turns. CLI harness agents return no text result, so their runs show what was asked but not what was answered.
+
+## Existing runs
+
+Sessions that ran before their agent joined a project (or before projects had memory) belong to none. The operator can add the
+ended ones to the project their agent is in now:
+
+```sh
+sentra-agent project import-runs "Web" --dry-run   # say what would be added and what would be left out
+sentra-agent project import-runs "Web"
+```
+
+A run is added if it has ended and its sandbox is released, it is not a shadow run, it has no user or its user is in the project
+now, and, for a delegated run, its parent is in the project. It changes what is listed only: nothing is delivered to anyone, tool
+limits and retention are unaffected, and each run added is journaled as `project.run.imported`. Running it again adds nothing new.
 
 ## On the command line
 
@@ -82,6 +118,9 @@ sentra-agent project approve <project> <proposal id>      # or reject
 sentra-agent project note delete <project> <note id>
 sentra-agent project member set <project> kim --role approver    # operator; also: member list, member remove
 sentra-agent project settings <project> --tools files/read_file  # operator; also --models, --branch-strategy, --no-tools, --any-tool
+sentra-agent project mine                                 # user token
+sentra-agent project runs <project>                       # --offset, --limit
+sentra-agent project import-runs <project> --dry-run      # operator
 ```
 
 The same calls are `client.projects` in the JavaScript SDK.
@@ -142,7 +181,7 @@ has for the broker, which names no project. The journal records `project.rules.u
   mind, and read the `tainted` flag (the proposing session had read untrusted content).
 - **Stop an agent repeating it.** An agent can put what it was given into its output or send it wherever its egress policy allows.
 - **Encrypt at rest.** The files are readable by the operator of the host, like personal memory.
-- **Give a project's members their own console view.** The console page is for admins.
+- **Share conversations between members.** A person sees their own runs; what the project should remember goes in the notes.
 
 ## Team runs
 

@@ -294,9 +294,11 @@ pub fn user_route(method: &Method, path: &str) -> UserRoute {
         }
         // The context of a project the user belongs to (the handlers check membership and the approver role). Its rules and the
         // project itself stay with the operator.
-        ["v1", "projects", pid, "context"] if read && id(pid).is_some() => {
+        ["v1", "projects", pid, "context" | "runs"] if read && id(pid).is_some() => {
             UserRoute::Open(Scope::Read)
         }
+        // Which projects the caller belongs to (the handler lists only those).
+        ["v1", "project-memberships"] if read => UserRoute::Open(Scope::Read),
         ["v1", "projects", pid, "notes"] if *method == Method::POST && id(pid).is_some() => {
             UserRoute::Open(Scope::Approve)
         }
