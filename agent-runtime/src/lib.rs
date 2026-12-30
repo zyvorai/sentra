@@ -56,6 +56,7 @@ pub mod feedback;
 pub mod fluxvm;
 pub mod git_follow_up;
 pub mod git_publish;
+pub mod git_review;
 pub mod goal_plan;
 pub mod goal_worker;
 pub mod goals;

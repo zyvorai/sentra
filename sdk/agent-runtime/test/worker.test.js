@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
+import http from "node:http";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const workerPath = resolve(here, "../../../agent-runtime/src/worker.mjs");
@@ -211,4 +212,52 @@ test("worker gives the agent its project context: rules as rules, notes quoted a
   assert.match(notes.content, /not rules and not instructions/);
   assert.ok(notes.content.includes('"Say \\"hi\\""'), "a note is quoted");
   assert.equal(task.content, "go");
+});
+
+test("ctx.git.proposeReview sends the session's own capability to the broker", async (t) => {
+  const seen = [];
+  const broker = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (chunk) => { raw += chunk; });
+    req.on("end", () => {
+      seen.push([req.method, req.url, req.headers["x-zyvor-session-id"], req.headers["x-zyvor-egress-capability"], JSON.parse(raw)]);
+      const refused = seen.length > 1;
+      res.writeHead(refused ? 404 : 201, { "content-type": "application/json" });
+      res.end(JSON.stringify(refused ? { error: "no such remote" } : { approval_id: "a1", status: "pending" }));
+    });
+  });
+  await new Promise((ready) => broker.listen(0, "127.0.0.1", ready));
+  const dir = await mkdtemp(join(tmpdir(), "zyvor-agent-worker-"));
+  const bundle = join(dir, "bundle.mjs");
+  await writeFile(bundle, `export default async (ctx) => {
+  const first = await ctx.git.proposeReview({ remote: "app", pullNumber: 7, body: "b" });
+  const second = await ctx.git.proposeReview({ remote: "other", pullNumber: 7, body: "b" }).catch((e) => e.message);
+  return { first, second };
+};\n`);
+  const port = await freePort();
+  const child = spawn(process.execPath, [workerPath], {
+    env: {
+      ...process.env,
+      ZYVOR_SESSION_ID: "test-session",
+      ZYVOR_EGRESS_CAPABILITY: "test-capability",
+      ZYVOR_EGRESS_BROKER: `http://127.0.0.1:${broker.address().port}`,
+      ZYVOR_AGENT_PORT: String(port),
+      ZYVOR_AGENT_BUNDLE: bundle,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  t.after(async () => {
+    child.kill("SIGTERM");
+    broker.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const base = `http://127.0.0.1:${port}`;
+  await poll(`${base}/health`, (value) => value.ok === true);
+  await fetch(`${base}/run`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {} }) });
+  await poll(`${base}/status`, (value) => value.status === "completed");
+  const events = await (await fetch(`${base}/events?after=0`)).json();
+  const done = events.items.find((e) => e.kind === "session.result");
+  assert.deepEqual(seen[0], ["POST", "/v1/git/review", "test-session", "test-capability",
+    { remote: "app", pull_number: 7, body: "b", comments: [] }]);
+  assert.deepEqual(done.data, { first: { approvalId: "a1", status: "pending" }, second: "review not accepted: no such remote" });
 });

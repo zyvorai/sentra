@@ -18,6 +18,8 @@ use tower::ServiceExt;
 
 #[path = "git_follow_up_tests.rs"]
 mod follow_up;
+#[path = "git_review_tests.rs"]
+mod review;
 
 const CS: &str = "00000000-0000-0000-0000-00000000c0de";
 
@@ -57,6 +59,10 @@ struct Fake {
     hub: Arc<StdMutex<std::collections::HashMap<String, Value>>>,
     /// Whether each request for a job log's storage carried a credential.
     log_auth: Arc<StdMutex<Vec<bool>>>,
+    reviews: Arc<StdMutex<Vec<Value>>>,
+    statuses: Arc<StdMutex<Vec<Value>>>,
+    lose_answer: Arc<std::sync::atomic::AtomicBool>,
+    fail_status: Arc<std::sync::atomic::AtomicBool>,
 }
 
 async fn serve(app: Router) -> String {
@@ -107,6 +113,7 @@ async fn fake_server(fake: Fake) -> String {
     };
     serve(
         follow_up::routes(fake.clone())
+            .merge(review::routes(fake.clone()))
             .route("/v1/sandboxes/{id}/changesets/{cs}", get(changeset.clone()))
             .route(
                 "/v1/sandboxes/{id}/changesets/{cs}/{verb}",

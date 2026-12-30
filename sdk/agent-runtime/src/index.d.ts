@@ -27,8 +27,41 @@ export interface AgentContext<TInput = unknown> {
   memory: AgentMemory;
   /** The project this session runs in, or `null`: its agent is in no project, or its user is not one of that project's people. */
   project: AgentProject | null;
+  git: AgentGit;
   nextSteer(options?: { timeoutMs?: number }): Promise<unknown | null>;
   isCancelled(): boolean;
+}
+
+export interface AgentGit {
+  /**
+   * Ask to leave review comments on an open pull request of a remote that has `review_comments`. The operator reads every
+   * word before anything is posted, and the review can only comment, never approve or request changes.
+   */
+  proposeReview(review: {
+    remote: string;
+    pullNumber: number;
+    body: string;
+    comments?: Array<{ path: string; line: number; side?: "LEFT" | "RIGHT"; body: string }>;
+  }): Promise<{ approvalId: string; status: "pending" }>;
+}
+
+export interface PublishableChangesets {
+  blocked: string | null;
+  remotes: Array<{ name: string; base: string; repo: string | null }>;
+  changesets: Array<{
+    changeset_id: string;
+    command: string | null;
+    decided_at: string | null;
+    publications: Array<{
+      approval_id: string;
+      remote: string;
+      branch: string;
+      status: MerionApproval["status"];
+      published: boolean;
+      apply_error: string | null;
+      pull_request_url: string | null;
+    }>;
+  }>;
 }
 
 export interface AgentProjectNote {
@@ -414,6 +447,16 @@ export declare class Sentra {
     list(): Promise<ScheduleRecord[]>;
     create(definition: ScheduleDefinition): Promise<ScheduleRecord>;
     delete(id: string): Promise<void>;
+  };
+  /** Operator only. */
+  git: {
+    changesets(sessionId: string): Promise<PublishableChangesets>;
+    /** Opens a `git-publish` approval; nothing is pushed until it is approved. */
+    publish(sessionId: string, changesetId: string, options: {
+      remote: string; title?: string; description?: string; baseCommit?: string;
+    }): Promise<MerionApproval>;
+    /** For an approved publication or review that failed. */
+    retry(approvalId: string): Promise<MerionApproval>;
   };
   evals: {
     list(): Promise<EvalSet[]>;

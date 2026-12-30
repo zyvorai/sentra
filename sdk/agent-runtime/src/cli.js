@@ -15,6 +15,7 @@ sentra-agent github resume|review <directory>
 sentra-agent github publish <directory> --approve <digest>
 sentra-agent eval run <eval id|name> [--min-pass-rate 0.9] [--max-cost usd] [--baseline latest]   gate a release on a saved evaluation
 sentra-agent eval gate|trends|export|import|cases|history|restore ...  golden sets: gate, cost and quality per version, files, earlier cases
+sentra-agent git changesets|publish|retry ...                        publish an applied changeset to Git (sentra-agent git for help)
 sentra-agent release <agent> [--version v] [--wait] [--json]  did the golden sets let the last deploy go live, and its scores
 sentra-agent project list|context|rules|note|approve|reject ...   project rules and memory (sentra-agent project for help)
 sentra-agent route explain <policy.json> <request.json>
@@ -97,6 +98,7 @@ const commands = {
   eval: async () => (await import("./eval-cli.js")).evalCommand,
   project: async () => (await import("./project-cli.js")).projectCommand,
   release: async () => (await import("./release-cli.js")).releaseCommand,
+  git: async () => (await import("./git-cli.js")).gitCommand,
 };
 if (Object.hasOwn(commands, command)) {
   const run = await commands[command]();

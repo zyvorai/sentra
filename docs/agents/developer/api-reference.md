@@ -14,7 +14,7 @@ python3 scripts/docs/agent_routes.py          # write this page
 python3 scripts/docs/agent_routes.py --check  # exit 1 if this page is out of date
 ```
 
-255 routes in all: 250 on the runtime API, 5 on the broker port, and 114 in the console gateway table. Not yet described: 179 of 255 runtime and broker routes.
+256 routes in all: 250 on the runtime API, 6 on the broker port, and 114 in the console gateway table. Not yet described: 179 of 256 runtime and broker routes.
 
 ## How callers are told apart
 
@@ -564,6 +564,7 @@ These routes are on the egress broker port (`ZYVOR_AGENT_EGRESS_LISTEN`, default
 |---|---|---|---|
 | POST | `/v1/a2a-remote/{remote}` | `a2a_client::call` | Calls a registered remote A2A agent: `{"message": "<text>"}` sends a task, `{"task_id": "<id>"}` reads one back. The call goes through the egress broker, so its controls apply. |
 | POST | `/v1/egress` | `proxy` | Brokers one outbound HTTP request for a session. The caller proves it owns the session with the `x-zyvor-egress-capability` header; the agent's host rules and approval mode apply. |
+| POST | `/v1/git/review` | `git_review::propose` | Proposes review comments on a pull request of a remote with `review_comments`. Opens a `git-review` approval; nothing is posted until the operator approves it. |
 | POST | `/v1/mcp/{server}` | `mcp_gateway::relay` | Relays a call to a registered tool server (see `/v1/mcp/servers`). The session authenticates with its egress capability. |
 | GET | `/v1/project/notes/{key}` | `project_context::lookup` | A running session reads one approved note of its own project by key, with its session id and capability. |
 | POST | `/v1/tool-gate` | `tool_gate::gate` | Used by the tool hooks of a Claude Code session (`tool_hooks`): records a tool call and answers allow or deny, holding it for a person when a rule asks. The content is the guest's own report. |

@@ -111,7 +111,44 @@ curl -X POST "$URL/v1/sessions/$SESSION/changesets/$CHANGESET/publish" \
   -d '{"remote": "app", "title": "Fix the date parser", "description": "Why the change is needed."}'
 ```
 
+Or with the command line, which prints the diff to review:
+
+```bash
+sentra-agent git changesets "$SESSION"     # applied changesets, remotes and earlier publications
+sentra-agent git publish "$SESSION" "$CHANGESET" --remote app --title "Fix the date parser"
+sentra-agent git retry "$APPROVAL"         # after a failed push, pull request or review
+```
+
+The command reads `SENTRA_AGENT_URL` and `SENTRA_AGENT_TOKEN` (the operator token) and talks to the runtime. It never approves anything. The same calls are `client.git` in the TypeScript SDK.
+
 This writes nothing to the remote. It commits the changed files in a temporary repository on the host and opens a `git-publish` approval whose preview is the diff. Approving it (`POST /v1/approvals/{id}`) pushes that exact commit to a new `sentra/...` branch and opens the draft pull request; the record's `planned_action.result` then holds the branch, commit and pull request address. Changeset auto-approval policies do not decide it. If the push or the pull request fails, the record carries `apply_error` and `POST /v1/approvals/{id}/retry-apply` tries again. The journal records `approval.git-publish`, `git.prepare` (when preparing fails), `git.push` and `git.pull_request`.
+
+### Asking as soon as a changeset is applied
+
+With `"publish_on_apply": true` on a remote, the runtime prepares the publication itself when a person approves a changeset of a listed agent and it is applied, so the `git-publish` approval with the diff appears without anyone asking for it. It pushes nothing by itself, and **only the operator can approve** one raised this way. It uses the default title, and runs while the decision request is being answered. It does not run for a changeset approved by an auto-approval policy or applied through `retry-apply`: publish those by hand. A preparation that fails is journalled as `git.prepare`.
+
+### Commit statuses
+
+With `"status_context": "sentra/approved"` on a remote that has `pull_request`, each commit pushed there (first publication and follow-up) gets a successful [commit status](https://docs.github.com/en/rest/commits/statuses) with that context, saying the changeset and the push were approved in Sentra. It is not a test result. The approval says the status will be set. The token needs to write commit statuses. A status that cannot be set does not fail the publication: the record's `result.status_error` says why, the journal has `git.status`, and it is not retried.
+
+### Review comments
+
+With `"review_comments": true` on a remote that has `pull_request` and `token_env`, its listed agents can leave a review on any open pull request of that repository. It is off by default. In a Node agent:
+
+```js
+await ctx.git.proposeReview({
+  remote: "app",
+  pullNumber: 42,
+  body: "Two things to check before merging.",
+  comments: [{ path: "src/date.js", line: 12, body: "This drops the time zone." }],
+});
+```
+
+Other runtimes send `POST $ZYVOR_EGRESS_BROKER/v1/git/review` with the headers `x-zyvor-session-id` and `x-zyvor-egress-capability` and the fields `remote`, `pull_number`, `body` and `comments` (`path`, `line`, `body`, optional `side`: `RIGHT` or `LEFT`). The host does not give the agent the pull request's diff: it needs its own way to read it.
+
+This posts nothing. It opens a `git-review` approval that shows the summary, every comment and the commit the pull request is at. **Only the operator can approve it**, because it is posted under the host's credential; the session's user can deny it, and a chat or phone approval made as a user is refused. Approving posts one review against that commit, as a comment: it can neither approve the pull request nor request changes. The record's `planned_action.result.review_url` holds its address. A failure sets `apply_error`, and `retry-apply` looks for the review before posting it again. The journal records `approval.git-review` and `git.review`, without the text. Each posted text carries a hidden `<!-- sentra-review:... -->` line, and follow-up ignores comments that have it.
+
+Limits: a summary of up to 8,000 bytes and 20 comments of up to 4,000 bytes each; text that looks like it holds a secret is refused; 3 reviews of a session waiting at once and 30 requests per session. The line must be part of the pull request's diff, or GitHub refuses the review when it is posted. The token needs to write pull requests.
 
 ### Following up on a pull request
 

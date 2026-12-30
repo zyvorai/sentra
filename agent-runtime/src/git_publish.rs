@@ -75,6 +75,15 @@ pub struct Remote {
     /// Answer failed checks and review comments on the pull requests opened here. Absent: off.
     #[serde(default)]
     pub follow_up: Option<FollowUp>,
+    /// Take review comments from these agents, posted after the operator approves them (see `git_review`).
+    #[serde(default)]
+    pub review_comments: bool,
+    /// Set a successful commit status with this context on each commit pushed here. Absent: none.
+    #[serde(default)]
+    pub status_context: Option<String>,
+    /// Ask about publishing as soon as a person's approval of a changeset has been applied.
+    #[serde(default)]
+    pub publish_on_apply: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -129,6 +138,9 @@ pub struct PublishRequest {
     /// The commit the sandbox's copy was taken from, when it is older than the tip of `base`.
     #[serde(default)]
     base_commit: Option<String>,
+    /// Set by `after_apply`, never by a caller: nobody asked for this one, so only the operator may approve it.
+    #[serde(skip)]
+    on_apply: bool,
 }
 
 fn branch_name_ok(name: &str) -> bool {
@@ -196,6 +208,25 @@ fn check_remote(r: &Remote) -> Result<()> {
         ensure!(
             r.token_env.is_some(),
             "remote {}: a pull request needs token_env",
+            r.name
+        );
+    }
+    ensure!(
+        !r.review_comments || r.pull_request.is_some(),
+        "remote {}: review_comments needs a pull_request",
+        r.name
+    );
+    if let Some(context) = &r.status_context {
+        ensure!(
+            r.pull_request.is_some(),
+            "remote {}: status_context needs a pull_request",
+            r.name
+        );
+        ensure!(
+            !context.trim().is_empty()
+                && context.len() <= 100
+                && !context.chars().any(char::is_control),
+            "remote {}: status_context must be one line of at most 100 bytes",
             r.name
         );
     }
@@ -593,7 +624,7 @@ async fn build(
     })
 }
 
-fn work_dir(state: &AppState, approval: Uuid) -> PathBuf {
+pub(crate) fn work_dir(state: &AppState, approval: Uuid) -> PathBuf {
     state
         .config
         .state_dir
@@ -601,7 +632,7 @@ fn work_dir(state: &AppState, approval: Uuid) -> PathBuf {
         .join(approval.to_string())
 }
 
-async fn discard(dir: &FsPath) {
+pub(crate) async fn discard(dir: &FsPath) {
     if let Err(error) = tokio::fs::remove_dir_all(dir).await {
         if error.kind() != std::io::ErrorKind::NotFound {
             tracing::warn!(%error, "failed to remove a git publication directory");
@@ -609,7 +640,7 @@ async fn discard(dir: &FsPath) {
     }
 }
 
-async fn audit(
+pub(crate) async fn audit(
     state: &AppState,
     session: Uuid,
     phase: AuditPhase,
@@ -632,6 +663,15 @@ fn published(record: &ApprovalRecord) -> bool {
         .planned_action
         .as_ref()
         .is_some_and(|p| p.get("result").is_some())
+}
+
+/// Whether only the operator may approve this publication: `publish_on_apply` asked, not the operator.
+pub(crate) fn operator_only(record: &ApprovalRecord) -> bool {
+    record.kind == ApprovalKind::GitPublish
+        && record
+            .planned_action
+            .as_ref()
+            .is_some_and(|p| p["on_apply"] == true)
 }
 
 /// Whether `POST /approvals/{id}/retry-apply` may try this publication again.
@@ -911,11 +951,14 @@ pub(crate) async fn publish_changeset(
         }
     };
 
-    let target = match (&onto, &remote.pull_request) {
+    let mut target = match (&onto, &remote.pull_request) {
         (Some(t), _) => format!("push one more commit to {branch} of {}", t.url),
         (None, Some(pr)) => format!("push {branch} and open a draft pull request on {}", pr.repo),
         (None, None) => format!("push {branch}"),
     };
+    if let Some(context) = &remote.status_context {
+        target.push_str(&format!(", and set the commit status {context} to success"));
+    }
     let mut record = ApprovalRecord {
         id: approval,
         session_id: id,
@@ -950,6 +993,11 @@ pub(crate) async fn publish_changeset(
         apply_error: None,
         decided_by: None,
     };
+    if req.on_apply {
+        if let Some(planned) = record.planned_action.as_mut() {
+            planned["on_apply"] = json!(true);
+        }
+    }
     if let Some(t) = &onto {
         if let Some(planned) = record.planned_action.as_mut() {
             planned["follow_up_of"] = json!(t.origin);
@@ -1141,6 +1189,40 @@ async fn pull_request(
         .context("the Git host did not return the pull request's address")
 }
 
+/// Mark `commit` as one a person approved.
+async fn commit_status(
+    state: &AppState,
+    target: &PullRequestTarget,
+    token: &str,
+    commit: &str,
+    context: &str,
+) -> Result<()> {
+    let url = format!(
+        "{}/repos/{}/statuses/{commit}",
+        target.api_url.trim_end_matches('/'),
+        target.repo
+    );
+    let made = state
+        .egress_http
+        .post(&url)
+        .bearer_auth(token)
+        .header("accept", "application/vnd.github+json")
+        .header("user-agent", "sentra-agent-runtime")
+        .json(&json!({
+            "state": "success",
+            "context": context,
+            "description": "Changeset and push approved in Sentra",
+        }))
+        .send()
+        .await?;
+    ensure!(
+        made.status().is_success(),
+        "the Git host answered {} when asked to set the commit status",
+        made.status()
+    );
+    Ok(())
+}
+
 /// One line of the audit record per write to the remote.
 async fn journal(
     state: &AppState,
@@ -1259,6 +1341,22 @@ async fn run(state: &AppState, record: &ApprovalRecord) -> Result<Value> {
         .await;
         result["pull_request_url"] = json!(opened?);
     }
+    // After the pull request, and never failing the publication: the commit is already out.
+    if let (Some(context), Some(target)) = (&remote.status_context, &plan.pull_request) {
+        let set = commit_status(
+            state,
+            target,
+            token.as_deref().unwrap_or_default(),
+            &plan.commit,
+            context,
+        )
+        .await;
+        journal(state, record, &plan, "git.status", set.as_ref().err()).await;
+        match set {
+            Ok(()) => result["status_context"] = json!(context),
+            Err(error) => result["status_error"] = json!(format!("{error:#}")),
+        }
+    }
     Ok(result)
 }
 
@@ -1303,10 +1401,63 @@ pub(crate) async fn settle(
     }
 }
 
+/// A person approved and the host applied a changeset: ask about publishing it to each remote with `publish_on_apply`.
+pub(crate) async fn after_apply(
+    state: &Arc<AppState>,
+    session: &SessionRecord,
+    approval: &ApprovalRecord,
+) {
+    let Some(changeset) = changeset_of(approval).and_then(|c| Uuid::parse_str(c).ok()) else {
+        return;
+    };
+    if session.shadow {
+        return;
+    }
+    let remotes = match load_remotes(state).await {
+        Ok(remotes) => remotes,
+        Err(error) => {
+            tracing::warn!(%error, "the git remotes could not be read");
+            return;
+        }
+    };
+    for remote in remotes {
+        if !remote.publish_on_apply || !remote.agents.contains(&session.agent) {
+            continue;
+        }
+        let request = PublishRequest {
+            remote: remote.name.clone(),
+            title: None,
+            description: None,
+            base_commit: None,
+            on_apply: true,
+        };
+        let asked = publish_changeset(
+            State(state.clone()),
+            Path((session.id, changeset)),
+            Json(request),
+        )
+        .await;
+        if let Err(error) = asked {
+            audit(
+                state,
+                session.id,
+                AuditPhase::Failed,
+                "git.prepare",
+                Some(remote.name.clone()),
+                json!({"changeset_id": changeset, "error": error.message()}),
+            )
+            .await;
+        }
+    }
+}
+
 /// Remove what a session's undecided or failed publications left on the host.
 pub(crate) async fn forget_session(state: &AppState, session: Uuid) {
     for record in state.store.approvals_of_session(session).await {
-        if record.kind == ApprovalKind::GitPublish {
+        if matches!(
+            record.kind,
+            ApprovalKind::GitPublish | ApprovalKind::GitReview
+        ) {
             discard(&work_dir(state, record.id)).await;
         }
     }

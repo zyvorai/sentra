@@ -6105,6 +6105,9 @@ async fn retry_apply(
     if crate::git_publish::retryable(&record) {
         return crate::git_publish::settle(&state, &record).await.map(Json);
     }
+    if crate::git_review::retryable(&record) {
+        return crate::git_review::settle(&state, &record).await.map(Json);
+    }
     if record.kind != ApprovalKind::Changeset
         || record.status != ApprovalStatus::Approved
         || record.apply_error.is_none()
@@ -6228,6 +6231,15 @@ pub(crate) async fn decide_approval(
     if record.status != ApprovalStatus::Pending {
         return Err(ApiError::conflict("approval is already decided"));
     }
+    // A review, or a publication nobody asked for, would use the host's Git credential: approving it is the operator's call.
+    if (record.kind == ApprovalKind::GitReview || crate::git_publish::operator_only(&record))
+        && req.decision == ApprovalStatus::Approved
+        && principal.user().is_some()
+    {
+        return Err(ApiError::forbidden(
+            "only the operator can approve this Git approval",
+        ));
+    }
     let session = require_session(&state, record.session_id).await?;
     if changeset_expired(&record, Utc::now().timestamp()) {
         // FluxVM drops the changeset at expires_at, so approving now could only fail. Close it instead.
@@ -6298,11 +6310,14 @@ pub(crate) async fn decide_approval(
     // FluxVM and leave the agent alone.
     if record.kind == ApprovalKind::Changeset {
         settle_changeset(&state, &session, &record).await?;
-        if record.status == ApprovalStatus::Approved && crate::git_follow_up::is_follow_up(&session)
-        {
-            let changeset = record.subject.as_deref().and_then(|s| s.parse().ok());
-            if let Some(changeset) = changeset {
-                crate::git_follow_up::after_apply(&state, &session, changeset).await;
+        if record.status == ApprovalStatus::Approved {
+            if crate::git_follow_up::is_follow_up(&session) {
+                let changeset = record.subject.as_deref().and_then(|s| s.parse().ok());
+                if let Some(changeset) = changeset {
+                    crate::git_follow_up::after_apply(&state, &session, changeset).await;
+                }
+            } else {
+                crate::git_publish::after_apply(&state, &session, &record).await;
             }
         }
         return Ok(Json(record));
@@ -6310,6 +6325,9 @@ pub(crate) async fn decide_approval(
     // Publishing is the host's own work too: push if approved, drop the prepared commit if not.
     if record.kind == ApprovalKind::GitPublish {
         return crate::git_publish::settle(&state, &record).await.map(Json);
+    }
+    if record.kind == ApprovalKind::GitReview {
+        return crate::git_review::settle(&state, &record).await.map(Json);
     }
     // An approval the broker is holding (egress, or a send/purchase/DLP/taint hold)
     // unblocks a request already in flight; the agent is not waiting for steering,

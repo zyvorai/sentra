@@ -50,4 +50,11 @@ describe('GitPublishPreview', () => {
     expect(renderToStaticMarkup(<GitPublishPreview preview={{ fields: [{ label: 'Diff', value: '+two' }] }} />)).toContain('+two')
     expect(renderToStaticMarkup(<GitPublishPreview preview={null} />)).toContain('nothing to review')
   })
+
+  it('wraps the text of a review, and keeps a diff unwrapped', () => {
+    const preview = { fields: [{ label: 'Summary', value: 'Looks close.' }] }
+    expect(renderToStaticMarkup(<GitPublishPreview preview={preview} wrap />)).toContain('whitespace-pre-wrap')
+    expect(renderToStaticMarkup(<GitPublishPreview preview={preview} />)).not.toContain('whitespace-pre-wrap')
+    expect(renderToStaticMarkup(<GitPublishPreview preview={null} wrap />)).toContain('The review text is not available')
+  })
 })
