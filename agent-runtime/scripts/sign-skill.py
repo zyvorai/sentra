@@ -54,7 +54,7 @@ def read_folder(folder, key):
     for path in sorted(folder.rglob("*")):
         if path.is_symlink():
             sys.exit(f"{path}: symlinks are not allowed in a skill")
-        if not path.is_file():
+        if not path.is_file() or path == folder / "SKILL.sig":
             continue
         if path.samefile(key):
             sys.exit("the private key is inside the skill folder; move it out")

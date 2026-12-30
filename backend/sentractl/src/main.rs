@@ -4,6 +4,7 @@
 mod cli;
 mod help;
 mod packetflow;
+mod skill_sign;
 mod style;
 
 use anyhow::Result;

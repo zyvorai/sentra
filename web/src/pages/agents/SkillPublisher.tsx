@@ -10,6 +10,7 @@ import {
   prepare,
   requestBytes,
   verified,
+  readSignature,
   type Draft,
   type Attachment,
 } from '../../lib/skillPublication'
@@ -62,7 +63,8 @@ function Review({ record, current }: { record: SkillRecord; current?: SkillRecor
         </>
       )}
       <p>
-        Publishing makes this version current. Existing agent pins stay unchanged. Republishing an
+        Publishing makes this version current, unless agents that use the skill have golden sets: then it
+        becomes current only if they pass with it. Existing agent pins stay unchanged. Republishing an
         earlier version restores its original description.
       </p>
     </>
@@ -82,7 +84,8 @@ export default function SkillPublisher({
   const [preview, review] = useState<Preview | null>(null)
   const [busy, working] = useState(false)
   const [error, fail] = useState('')
-  const [published, done] = useState<SkillRecord | null>(null)
+  const [published, done] = useState<(SkillRecord & { gate?: unknown }) | null>(null)
+  const [signature, sign] = useState('')
   const files: Attachment[] = markdown
     ? [{ path: 'SKILL.md', executable: false, source: new Blob([markdown]) }, ...draft.files]
     : draft.files
@@ -92,6 +95,7 @@ export default function SkillPublisher({
   function reset() {
     set(empty)
     write('')
+    sign('')
     review(null)
     fail('')
     done(null)
@@ -123,7 +127,12 @@ export default function SkillPublisher({
         fail('The current skill changed. Review the bundle again before publishing.')
         return
       }
-      const result = await publishSkill(preview.body)
+      const signed = readSignature(signature)
+      if (signed === null) {
+        fail('The signature is not the content of a SKILL.sig file.')
+        return
+      }
+      const result = await publishSkill({ ...preview.body, ...(signed && { signature: signed }) })
       if (!verified(preview.record, result)) {
         review(null)
         fail('The server returned a different version. Inspect the catalog before retrying.')
@@ -149,7 +158,10 @@ export default function SkillPublisher({
       <h2 className="sn-section">Publish a skill</h2>
       {published ? (
         <>
-          <p role="status">Published {pin(published)} · Digest verified</p>
+          <p role="status">{published.gate ? 'Stored' : 'Published'} {pin(published)} · Digest verified</p>
+          {!!published.gate && (
+            <p>It is not current yet: golden sets are scoring it. Follow it under Versions in the skill list.</p>
+          )}
           <Link className="auth-link" to="/app/agents">
             Deploy from Registry
           </Link>
@@ -160,6 +172,10 @@ export default function SkillPublisher({
       ) : preview ? (
         <>
           <Review record={preview.record} current={preview.current} />
+          <label>
+            Signature (content of SKILL.sig; needed only if this runtime requires signed skills)
+            <textarea className="input-field" rows={2} value={signature} onChange={(e) => sign(e.target.value)} />
+          </label>
           <button
             className="zf-btn"
             disabled={busy}

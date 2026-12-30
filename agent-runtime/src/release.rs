@@ -261,6 +261,19 @@ pub(crate) async fn check_promotable(
     agent: &str,
     version: &str,
 ) -> ApiResult<()> {
+    // A version that pins a skill its golden sets have not passed is not to be made live either.
+    if !state.store.skill_gates.is_empty().await {
+        if let Ok(record) = state.store.get_agent_version(agent, version).await {
+            if let Some(why) = state
+                .store
+                .skill_gates
+                .blocking(&record.manifest.skills)
+                .await
+            {
+                return Err(ApiError::conflict(why));
+            }
+        }
+    }
     let Some(r) = state.store.releases.get(agent, version).await else {
         return Ok(());
     };
@@ -343,7 +356,7 @@ fn usable_baseline(runs: &[EvalRun], set: &EvalSet, version: &str) -> Option<Eva
         .cloned()
 }
 
-async fn judge_set(
+pub(crate) async fn judge_set(
     state: &Arc<AppState>,
     set: &EvalSet,
     gate: &EvalGate,
@@ -670,4 +683,4 @@ pub(crate) async fn get_release(
 
 #[cfg(test)]
 #[path = "release_tests.rs"]
-mod tests;
+pub(crate) mod tests;

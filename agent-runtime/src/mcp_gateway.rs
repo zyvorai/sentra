@@ -13,7 +13,7 @@
 use crate::{
     app::{ApiError, ApiResult},
     audit::AuditPhase,
-    model::{EgressRequest, SessionRecord},
+    model::{EgressRequest, Reach, SessionRecord},
     tool_conditions::{call_key, name_matches, Condition, Facts, MAX_CONDITIONS},
     AppState,
 };
@@ -63,6 +63,13 @@ pub struct McpServer {
     /// Calls per session per minute (any relayed method). No limit when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_calls_per_minute: Option<u32>,
+    /// Calls per agent per minute, over all of its sessions (any relayed method). No limit when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_calls_per_minute_per_agent: Option<u32>,
+    /// Which agents may use this server, by the reach of the manifest their session runs (see [`Reach`]). Empty
+    /// means any. Enforced even with `dry_run`, which only covers `rules`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_reach: Vec<Reach>,
     /// Per-tool rules on top of `tools`. A listed tool with no matching rule is allowed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<ToolRule>,
@@ -262,10 +269,16 @@ impl McpServer {
                     .map_err(|e| format!("rule {}: {e}", index + 1))?;
             }
         }
-        if s.max_calls_per_minute
-            .is_some_and(|n| n == 0 || n > MAX_RATE)
-        {
-            return Err(format!("max_calls_per_minute must be 1 to {MAX_RATE}"));
+        for (field, limit) in [
+            ("max_calls_per_minute", s.max_calls_per_minute),
+            (
+                "max_calls_per_minute_per_agent",
+                s.max_calls_per_minute_per_agent,
+            ),
+        ] {
+            if limit.is_some_and(|n| n == 0 || n > MAX_RATE) {
+                return Err(format!("{field} must be 1 to {MAX_RATE}"));
+            }
         }
         Ok(s)
     }
@@ -317,34 +330,86 @@ pub fn check(server: &McpServer, body: &Value) -> Call {
 }
 
 type Window = VecDeque<Instant>;
-fn windows() -> &'static Mutex<HashMap<(Uuid, String), Window>> {
-    static W: OnceLock<Mutex<HashMap<(Uuid, String), Window>>> = OnceLock::new();
+/// Whose calls a window counts, and on which server.
+#[derive(PartialEq, Eq, Hash)]
+enum Caller {
+    Session(Uuid),
+    Agent(String),
+}
+
+fn windows() -> &'static Mutex<HashMap<(Caller, String), Window>> {
+    static W: OnceLock<Mutex<HashMap<(Caller, String), Window>>> = OnceLock::new();
     W.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Records a call and says whether the session is still under `limit` per minute.
-pub fn within_rate(session: Uuid, server: &str, limit: Option<u32>, now: Instant) -> bool {
-    let Some(limit) = limit else { return true };
+/// Records a call and returns `None` while the session and its agent are both under the server's per-minute limits;
+/// otherwise says which is spent and records nothing.
+pub fn over_rate(
+    session: Uuid,
+    agent: &str,
+    server: &McpServer,
+    now: Instant,
+) -> Option<&'static str> {
+    let limits: Vec<_> = [
+        (
+            server.max_calls_per_minute,
+            Caller::Session(session),
+            "session",
+        ),
+        (
+            server.max_calls_per_minute_per_agent,
+            Caller::Agent(agent.to_string()),
+            "agent",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(limit, caller, who)| Some((limit?, (caller, server.name.clone()), who)))
+    .collect();
+    if limits.is_empty() {
+        return None;
+    }
+    let fresh = |t: &Instant| now.duration_since(*t) < Duration::from_secs(60);
     let mut all = windows().lock().unwrap_or_else(|e| e.into_inner());
     // A session that is gone leaves a window behind; keep the map small.
     if all.len() > 4096 {
-        all.retain(|_, w| {
-            w.back()
-                .is_some_and(|t| now.duration_since(*t) < Duration::from_secs(60))
-        });
+        all.retain(|_, w| w.back().is_some_and(fresh));
     }
-    let w = all.entry((session, server.to_string())).or_default();
-    while w
-        .front()
-        .is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(60))
-    {
-        w.pop_front();
+    for (limit, key, who) in &limits {
+        if let Some(w) = all.get_mut(key) {
+            while w.front().is_some_and(|t| !fresh(t)) {
+                w.pop_front();
+            }
+            if w.len() >= *limit as usize {
+                return Some(who);
+            }
+        }
     }
-    if w.len() >= limit as usize {
-        return false;
+    for (_, key, _) in limits {
+        all.entry(key).or_default().push_back(now);
     }
-    w.push_back(now);
-    true
+    None
+}
+
+/// Why this session's agent may not use `server` at all, if its reach is not one the server allows. A manifest that
+/// cannot be read is refused.
+async fn reach_refusal(
+    state: &AppState,
+    session: &SessionRecord,
+    server: &McpServer,
+) -> Option<String> {
+    if server.allowed_reach.is_empty() {
+        return None;
+    }
+    let Ok(agent) = state
+        .store
+        .get_agent_version(&session.agent, &session.agent_version)
+        .await
+    else {
+        return Some("this server is limited by reach, and the agent's cannot be read".into());
+    };
+    let reach = agent.manifest.reach();
+    (!server.allowed_reach.contains(&reach))
+        .then(|| format!("agents with {reach} reach may not use this server"))
 }
 
 /// `POST /v1/mcp/{server}` on the broker router.
@@ -395,6 +460,14 @@ pub async fn relay(
             return deny(StatusCode::FORBIDDEN, reason);
         }
     };
+    if let Some(reason) = reach_refusal(&state, &session, &server).await {
+        journal(
+            AuditPhase::Denied,
+            json!({ "policy": "allowed_reach", "reason": reason, "method": method, "tool": tool }),
+        )
+        .await;
+        return deny(StatusCode::FORBIDDEN, reason);
+    }
     if let (Some(t), "tools/call") = (tool.as_deref(), method.as_str()) {
         // A project's tool limit is not part of the server's rules, so their dry run does not lift it.
         let refused = state
@@ -446,13 +519,9 @@ pub async fn relay(
             }
         }
     }
-    if !within_rate(
-        session.id,
-        &server.name,
-        server.max_calls_per_minute,
-        Instant::now(),
-    ) {
-        let reason = "rate limit for this server reached; try again shortly".to_string();
+    if let Some(who) = over_rate(session.id, &session.agent, &server, Instant::now()) {
+        let reason =
+            format!("rate limit for this server reached for this {who}; try again shortly");
         journal(
             AuditPhase::Denied,
             json!({ "reason": reason, "method": method, "tool": tool }),
@@ -556,6 +625,12 @@ async fn admit(
         }
         if let Call::Refuse(reason) = check(&server, body) {
             return refuse("registry", reason);
+        }
+        let Some(current) = state.store.get_session(session_id).await else {
+            return refuse("session", "the session has ended".into());
+        };
+        if let Some(reason) = reach_refusal(state, &current, &server).await {
+            return refuse("allowed_reach", reason);
         }
         if server.pin_tools {
             let held = state
@@ -884,6 +959,8 @@ pub(crate) async fn put_server(
             Some(server.name.clone()),
             json!({ "url": server.url, "tools": server.tools, "credential": server.credential,
                     "max_calls_per_minute": server.max_calls_per_minute,
+                    "max_calls_per_minute_per_agent": server.max_calls_per_minute_per_agent,
+                    "allowed_reach": server.allowed_reach,
                     "rules": server.rules, "dry_run": server.dry_run, "pin_tools": server.pin_tools }),
         )
         .await;
@@ -1156,21 +1233,68 @@ mod tests {
     }
 
     #[test]
-    fn the_rate_limit_is_per_session_and_server_and_recovers() {
-        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
-        let t0 = Instant::now();
-        assert!(within_rate(a, "s", Some(2), t0));
-        assert!(within_rate(a, "s", Some(2), t0));
-        assert!(!within_rate(a, "s", Some(2), t0), "third in a minute");
-        assert!(
-            within_rate(b, "s", Some(2), t0),
-            "another session has its own window"
+    fn rate_limits_count_per_session_and_per_agent_and_recover() {
+        let limited = |per_session: &str, per_agent: &str, name: &str| {
+            McpServer::parse(
+                name,
+                &format!(r#"{{"url":"https://mcp.example/rpc"{per_session}{per_agent}}}"#),
+            )
+            .unwrap()
+        };
+        let s = limited(r#","max_calls_per_minute":2"#, "", "rate-s");
+        let (a, b, t0) = (Uuid::new_v4(), Uuid::new_v4(), Instant::now());
+        assert_eq!(over_rate(a, "bot", &s, t0), None);
+        assert_eq!(over_rate(a, "bot", &s, t0), None);
+        assert_eq!(
+            over_rate(a, "bot", &s, t0),
+            Some("session"),
+            "third in a minute"
         );
-        assert!(within_rate(a, "other", Some(2), t0), "another server too");
-        assert!(
-            within_rate(a, "s", Some(2), t0 + Duration::from_secs(61)),
-            "window slides"
+        assert_eq!(
+            over_rate(b, "bot", &s, t0),
+            None,
+            "another session has its own"
         );
-        assert!(within_rate(a, "s", None, t0), "no limit set");
+        let other = limited(r#","max_calls_per_minute":2"#, "", "rate-other");
+        assert_eq!(over_rate(a, "bot", &other, t0), None, "another server too");
+        assert_eq!(over_rate(a, "bot", &s, t0 + Duration::from_secs(61)), None);
+
+        let both = limited(
+            r#","max_calls_per_minute":2"#,
+            r#","max_calls_per_minute_per_agent":3"#,
+            "rate-both",
+        );
+        let (c, d, e) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        assert_eq!(over_rate(c, "bot", &both, t0), None);
+        assert_eq!(over_rate(c, "bot", &both, t0), None);
+        assert_eq!(over_rate(c, "bot", &both, t0), Some("session"));
+        assert_eq!(
+            over_rate(d, "bot", &both, t0),
+            None,
+            "the refusal was not counted"
+        );
+        assert_eq!(
+            over_rate(d, "bot", &both, t0),
+            Some("agent"),
+            "new sessions do not reset it"
+        );
+        assert_eq!(over_rate(e, "bot", &both, t0), Some("agent"));
+        assert_eq!(over_rate(e, "other-bot", &both, t0), None);
+        assert_eq!(over_rate(a, "bot", &limited("", "", "rate-none"), t0), None);
+    }
+
+    #[test]
+    fn reach_and_agent_limit_are_validated() {
+        let parse = |extra: &str| {
+            McpServer::parse(
+                "x",
+                &format!(r#"{{"url":"https://mcp.example/rpc",{extra}}}"#),
+            )
+        };
+        let s = parse(r#""allowed_reach":["sealed","scoped"]"#).unwrap();
+        assert_eq!(s.allowed_reach, [Reach::Sealed, Reach::Scoped]);
+        assert!(parse(r#""allowed_reach":["everything"]"#).is_err());
+        assert!(parse(r#""max_calls_per_minute_per_agent":0"#).is_err());
+        assert!(parse(r#""max_calls_per_minute_per_agent":6001"#).is_err());
     }
 }

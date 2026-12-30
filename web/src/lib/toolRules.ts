@@ -32,12 +32,47 @@ export function rulesProblem(rules: ToolRule[]): string | null {
   return null
 }
 
+export const REACHES = ['sealed', 'scoped', 'wide'] as const
+
+/** Who may use a server and how often, as edited: the limit is the text of its input. */
+export interface Access {
+  reach: NonNullable<ToolServer['allowed_reach']>
+  perAgent: string
+}
+
+export function accessOf(server: ToolServer): Access {
+  return { reach: server.allowed_reach ?? [], perAgent: server.max_calls_per_minute_per_agent?.toString() ?? '' }
+}
+
+export function accessProblem({ perAgent }: Access): string | null {
+  const text = perAgent.trim()
+  if (!text) return null
+  const n = Number(text)
+  return Number.isInteger(n) && n >= 1 && n <= 6000 ? null : 'The limit per agent is a whole number from 1 to 6000.'
+}
+
+export function limitSummary(server: ToolServer): string {
+  const parts = [
+    server.max_calls_per_minute ? `${server.max_calls_per_minute}/min per session` : '',
+    server.max_calls_per_minute_per_agent ? `${server.max_calls_per_minute_per_agent}/min per agent` : '',
+  ].filter(Boolean)
+  return parts.join(', ') || 'no limit'
+}
+
 /** The registration to send: the server as it is, with the edited rules (blank rules dropped) and dry-run flag. */
-export function serverBody(server: ToolServer, rules: ToolRule[], dryRun: boolean, pinTools = !!server.pin_tools): Omit<ToolServer, 'name'> {
-  const { name: _name, rules: _rules, dry_run: _dry, pin_tools: _pin, ...rest } = server
-  void _name; void _rules; void _dry; void _pin
+export function serverBody(server: ToolServer, rules: ToolRule[], dryRun: boolean, pinTools = !!server.pin_tools, access: Access = accessOf(server)): Omit<ToolServer, 'name'> {
+  const { name: _name, rules: _rules, dry_run: _dry, pin_tools: _pin, allowed_reach: _reach, max_calls_per_minute_per_agent: _limit, ...rest } = server
+  void _name; void _rules; void _dry; void _pin; void _reach; void _limit
   const clean = rules.map(r => ({ tool: r.tool.trim(), action: r.action, ...(r.when?.length ? { when: r.when } : {}) }))
-  return { ...rest, ...(clean.length ? { rules: clean } : {}), ...(dryRun ? { dry_run: true } : {}), ...(pinTools ? { pin_tools: true } : {}) }
+  const perAgent = access.perAgent.trim()
+  return {
+    ...rest,
+    ...(clean.length ? { rules: clean } : {}),
+    ...(dryRun ? { dry_run: true } : {}),
+    ...(pinTools ? { pin_tools: true } : {}),
+    ...(access.reach.length ? { allowed_reach: access.reach } : {}),
+    ...(perAgent ? { max_calls_per_minute_per_agent: Number(perAgent) } : {}),
+  }
 }
 
 /** What a pin status means to the person reading it. */

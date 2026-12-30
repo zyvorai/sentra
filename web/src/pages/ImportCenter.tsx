@@ -27,9 +27,12 @@ export function LibraryReview({ l }: { l: LibraryPreview }) {
     <h3>{l.skills.length} skills from {l.repo}</h3>
     <p>Commit {l.commit}{l.path && ' · folder ' + l.path}{l.prefix && ' · prefix ' + l.prefix}{l.scope && ' · scope ' + l.scope}</p>
     <p>{s.text}</p>
+    {l.skills.some(k => k.signature === 'refused') && <Notice tone="error">This runtime only accepts signed skills, so the whole import is refused until every skill carries a signature from a trusted author.</Notice>}
     {s.blocked && <Notice tone="error">Some skills already exist with different content, so the whole import is refused. Add a prefix to import them under new names.</Notice>}
     <ul>{l.skills.map(k => <li key={k.name}>
       <strong>{k.name}</strong> <Pill tone={k.status === 'conflict' ? 'bad' : k.status === 'new' ? 'ok' : 'idle'}>{k.status}</Pill>
+      {k.signature === 'verified' && <Pill tone="ok">signature verified</Pill>}
+      {k.signature === 'refused' && <Pill tone="bad">signature refused</Pill>}
       {k.description && <small> {k.description}</small>}
       {k.executable.length > 0 && <small> Executable: {k.executable.join(', ')}</small>}
     </li>)}</ul>

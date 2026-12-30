@@ -802,7 +802,15 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         .route("/v1/vault/user-held/challenge", post(user_held_challenge))
         .route("/v1/vault/user-held/complete", post(user_held_complete))
         .route("/v1/agents/{name}/pack", get(pack_agent))
-        .route("/v1/skills", get(list_skills).post(publish_skill))
+        .route(
+            "/v1/skills",
+            get(list_skills).post(crate::skill_gate::publish_skill),
+        )
+        .route("/v1/skills/{name}/gate", get(crate::skill_gate::get_gates))
+        .route(
+            "/v1/skills/{name}/versions/{version}/promote",
+            post(crate::skill_gate::promote_skill),
+        )
         .route("/v1/skills/{name}", get(get_skill).delete(delete_skill))
         .route("/v1/skill-sets", get(crate::skill_library::list_sets))
         .route(
@@ -1064,10 +1072,14 @@ pub(crate) async fn validate_deploy(
         .pin(
             &wanted,
             req.manifest.skill_scope.as_deref(),
+            req.manifest.reach(),
             &state.skill_scopes,
         )
         .await
         .map_err(ApiError::bad_request)?;
+    if let Some(why) = state.store.skill_gates.blocking(&req.manifest.skills).await {
+        return Err(ApiError::conflict(why));
+    }
     Ok(())
 }
 
@@ -1885,6 +1897,12 @@ async fn mount_skills(
                 .skill_scopes
                 .allows(agent.manifest.skill_scope.as_deref(), bundle.record.scope.as_deref()),
             "skill {pin} is not permitted for this agent's skill_scope under the current scope policy"
+        );
+        anyhow::ensure!(
+            state
+                .skill_scopes
+                .allows_reach(agent.manifest.reach(), bundle.record.scope.as_deref()),
+            "skill {pin} is not permitted for an agent of this reach under the current scope policy"
         );
         bundles.push(bundle);
     }
@@ -4732,19 +4750,6 @@ async fn list_skills(State(state): State<Arc<AppState>>) -> ApiResult<Json<Value
     Ok(Json(json!({"items": items})))
 }
 
-async fn publish_skill(
-    State(state): State<Arc<AppState>>,
-    Json(req): Json<crate::skills::PublishSkillRequest>,
-) -> ApiResult<(StatusCode, Json<crate::skills::SkillRecord>)> {
-    let record = state
-        .store
-        .skills
-        .publish(req)
-        .await
-        .map_err(ApiError::bad_request)?;
-    Ok((StatusCode::CREATED, Json(record)))
-}
-
 async fn get_skill(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
@@ -4784,7 +4789,10 @@ async fn delete_skill(
         )));
     }
     match state.store.skills.delete(&name).await {
-        Ok(true) => Ok(StatusCode::NO_CONTENT),
+        Ok(true) => {
+            state.store.skill_gates.forget(&name).await;
+            Ok(StatusCode::NO_CONTENT)
+        }
         Ok(false) => Err(ApiError::not_found("skill not found")),
         Err(e) => Err(ApiError::bad_request(e)),
     }

@@ -1724,6 +1724,44 @@ pub async fn get_skill(
     .await
 }
 
+pub async fn get_skill_gate(
+    RequireRead(_): RequireRead,
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> Response {
+    if !valid_skill_name(&name) {
+        return bad_skill_name();
+    }
+    proxy(
+        &state,
+        Method::GET,
+        &format!("/v1/skills/{name}/gate"),
+        None,
+        None,
+        None,
+    )
+    .await
+}
+
+pub async fn promote_skill(
+    RequireAdmin(_): RequireAdmin,
+    State(state): State<Arc<AppState>>,
+    Path((name, version)): Path<(String, String)>,
+) -> Response {
+    if !valid_skill_name(&name) || !valid_skill_name(&version) {
+        return bad_skill_name();
+    }
+    proxy(
+        &state,
+        Method::POST,
+        &format!("/v1/skills/{name}/versions/{version}/promote"),
+        None,
+        None,
+        None,
+    )
+    .await
+}
+
 pub async fn delete_skill(
     RequireAdmin(_): RequireAdmin,
     State(state): State<Arc<AppState>>,

@@ -757,6 +757,7 @@ export interface SkillRecord {
   scope?: string | null
   files: Array<{ path: string; size: number; executable: boolean }>
   created_at: string
+  signature?: SkillSignature
 }
 
 export async function listSkills(): Promise<{ items: SkillRecord[] }> {
@@ -812,6 +813,8 @@ export interface LibraryPreview {
     description: string | null
     files: number
     executable: string[]
+    /** `refused` blocks the whole import. */
+    signature?: 'none' | 'unchecked' | 'verified' | 'refused'
   }[]
 }
 
@@ -832,14 +835,58 @@ export const importSkillLibrary = (body: {
     body,
   )
 
+export interface SkillScore {
+  passed: number
+  total: number
+  errors: number
+  /** Pass rate, 0 to 100. */
+  quality: number
+  cost: number
+}
+
+/** How one version of a skill did against the golden sets of the agents that use it. */
+export interface SkillGate {
+  id: string
+  skill: string
+  version: string
+  state: 'evaluating' | 'released' | 'held' | 'superseded'
+  reason?: string | null
+  started_at: string
+  agents: {
+    agent: string
+    baseline_version: string
+    candidate_version: string
+    evals: { eval: string; baseline: SkillScore; candidate: SkillScore }[]
+  }[]
+}
+
+export const getSkillGates = (name: string) =>
+  apiGet<{ current: string | null; items: SkillGate[] }>(`/api/skills/${encodeURIComponent(name)}/gate`)
+
+/** Admin: make a stored version current, whatever its golden sets said. */
+export const promoteSkill = (name: string, version: string) =>
+  apiPost<{ name: string; current: string }>(
+    `/api/skills/${encodeURIComponent(name)}/versions/${encodeURIComponent(version)}/promote`,
+    {},
+  )
+
+export interface SkillSignature {
+  public_key: string
+  signature: string
+}
+
 export interface SkillPublication {
   name: string
   scope?: string
   description?: string
   files: { path: string; executable: boolean; content_base64: string }[]
+  /** Required when the runtime only accepts signed skills. */
+  signature?: SkillSignature
 }
 
-export const publishSkill = (body: SkillPublication) => apiPost<SkillRecord>('/api/skills', body)
+/** `gate` is present when the version was stored but is not current until golden sets pass it. */
+export const publishSkill = (body: SkillPublication) =>
+  apiPost<SkillRecord & { gate?: SkillGate }>('/api/skills', body)
 
 export interface GitPublication {
   approval_id: string

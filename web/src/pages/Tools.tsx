@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import TeamLessons from './agents/TeamLessons'
+import SkillCatalog from './agents/SkillCatalog'
 import SkillPublisher from './agents/SkillPublisher'
 import SkillUsage from './agents/SkillUsage'
 import { listSkills, type SkillRecord } from '../api/agents'
@@ -10,7 +11,7 @@ import { listToolServers, type ToolServer } from '../api/agentGateway'
 import { useAuth } from '../contexts/AuthContext'
 import { formatUserError } from '../utils/apiError'
 import { Notice, Pill } from '../components/ui'
-import { policySummary } from '../lib/toolRules'
+import { limitSummary, policySummary } from '../lib/toolRules'
 import ToolPolicy from './ToolPolicy'
 
 function hostOf(url: string): string {
@@ -74,6 +75,7 @@ export default function Tools() {
                   <th>Tools agents may call</th>
                   <th>Secret</th>
                   <th>Rate limit</th>
+                  <th>Agents</th>
                   <th>Policy</th>
                 </tr>
               </thead>
@@ -94,7 +96,8 @@ export default function Tools() {
                       )}
                     </td>
                     <td>{s.credential ? <code>{s.credential}</code> : 'none'}</td>
-                    <td>{s.max_calls_per_minute ? `${s.max_calls_per_minute}/min` : 'no limit'}</td>
+                    <td>{limitSummary(s)}</td>
+                    <td>{s.allowed_reach?.length ? `${s.allowed_reach.join(' or ')} reach` : 'any'}</td>
                     <td>
                       {policySummary(s)}{' '}
                       <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" aria-label={`Edit rules for ${s.name}`} onClick={() => setEditing(s.name)}>Edit</button>
@@ -116,28 +119,7 @@ export default function Tools() {
         />
       ) : null}
 
-      <section className="glass-panel p-6">
-        <h2 className="sn-section">Skills</h2>
-        {skills.length === 0 ? (
-          <p className="sn-empty">{loaded ? 'No skills are published.' : 'Loading…'}</p>
-        ) : (
-          <ul className="sn-skills">
-            {skills.map((s) => (
-              <li key={`${s.name}@${s.version}`}>
-                <div>
-                  <strong>{s.name}</strong>
-                  <span className="sn-table-sub">{s.description || 'No description'}</span>
-                </div>
-                <Pill>{s.scope ? `scope: ${s.scope}` : 'every agent'}</Pill>
-                <span className="sn-row-meta">
-                  {s.files.length} file{s.files.length === 1 ? '' : 's'}
-                  {s.files.some((f) => f.executable) ? ' · runs scripts' : ''}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <SkillCatalog skills={skills} loaded={loaded} isAdmin={isAdmin} refresh={load} />
       {isAdmin && <SkillPublisher catalog={skills} refresh={load} />}
       {isAdmin && catalogReady && <TeamLessons key={user?.username} catalog={skills} refresh={load} />}
       {catalogReady && <SkillUsage catalog={skills} />}

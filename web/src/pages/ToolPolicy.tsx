@@ -2,7 +2,7 @@
 import { ToolPreview, ToolHistory } from './ToolPreview'
 import { useCallback, useEffect, useState } from 'react'
 import { approveToolPin, getToolDryRun, getToolPins, putToolServer, type DryRunReport, type ToolPin, type ToolRule, type ToolServer } from '../api/agentGateway'
-import { ACTION_LABEL, conditionText, findingText, PIN_LABEL, rulesProblem, serverBody, unreachableRules } from '../lib/toolRules'
+import { accessOf, accessProblem, REACHES, ACTION_LABEL, conditionText, findingText, PIN_LABEL, rulesProblem, serverBody, unreachableRules } from '../lib/toolRules'
 import { useToastContext } from '../contexts/ToastContext'
 import { formatUserError } from '../utils/apiError'
 
@@ -12,6 +12,7 @@ export default function ToolPolicy({ server, onSaved, onClose }: { server: ToolS
   const toast = useToastContext()
   const [rules, setRules] = useState<ToolRule[]>(server.rules ?? [])
   const [dryRun, setDryRun] = useState(!!server.dry_run)
+  const [access, setAccess] = useState(() => accessOf(server))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [report, setReport] = useState<DryRunReport | null>(null)
@@ -37,7 +38,7 @@ export default function ToolPolicy({ server, onSaved, onClose }: { server: ToolS
   }, [server.name])
   useEffect(() => { if (server.dry_run) loadReport(); else setReport(null) }, [server.dry_run, loadReport])
 
-  const problem = rulesProblem(rules)
+  const problem = rulesProblem(rules) ?? accessProblem(access)
   const dead = unreachableRules(server, rules)
   const update = (i: number, next: Partial<ToolRule>) => setRules(rules.map((r, j) => (j === i ? { ...r, ...next } : r)))
 
@@ -45,7 +46,7 @@ export default function ToolPolicy({ server, onSaved, onClose }: { server: ToolS
     if (problem) { setError(problem); return }
     setBusy(true); setError('')
     try {
-      await putToolServer(server.name, serverBody(server, rules, dryRun, pinTools))
+      await putToolServer(server.name, serverBody(server, rules, dryRun, pinTools, access))
       toast.success(dryRun ? 'Saved. The rules only record what they would refuse.' : 'Saved. The rules are enforced.')
       onSaved()
     } catch (e) { setError(formatUserError(e)) } finally { setBusy(false) }
@@ -70,10 +71,17 @@ export default function ToolPolicy({ server, onSaved, onClose }: { server: ToolS
     {dead.length > 0 && <p role="status">{dead.map(t => `“${t}”`).join(', ')} {dead.length === 1 ? 'is' : 'are'} not in this server’s tool list, so {dead.length === 1 ? 'it' : 'they'} can never be called and the rule changes nothing.</p>}
     <label className="block"><input type="checkbox" checked={dryRun} onChange={e => setDryRun(e.target.checked)} /> Try out only: record what the rules would refuse, but let the calls through</label>
     <label className="block"><input type="checkbox" checked={pinTools} onChange={e => setPinTools(e.target.checked)} /> Hold back tools whose description looks planted or changes after approval, until an admin approves them</label>
+    <fieldset className="gov-line">
+      <legend className="sn-stat-label">Agents that may use this server</legend>
+      {REACHES.map(r => <label key={r}><input type="checkbox" checked={access.reach.includes(r)} onChange={e => setAccess({ ...access, reach: REACHES.filter(x => (x === r ? e.target.checked : access.reach.includes(x))) })} /> {r} reach</label>)}
+      <span className="sn-card-sub">With none checked, any agent may. Trying out does not lift this.</span>
+    </fieldset>
+    <label className="block">Calls per minute for one agent, over all its sessions (blank for no limit) <input className="sn-input" inputMode="numeric" value={access.perAgent} onChange={e => setAccess({ ...access, perAgent: e.target.value })} /></label>
     <button type="button" className="zf-btn" disabled={busy} onClick={() => {
       setRules(server.rules ?? [])
       setDryRun(!!server.dry_run)
       setPinTools(!!server.pin_tools)
+      setAccess(accessOf(server))
       setError('')
     }}>Reset draft</button>
     {!problem && <ToolPreview server={server} draft={{ rules, dryRun, pinTools }} pins={pins} />}
