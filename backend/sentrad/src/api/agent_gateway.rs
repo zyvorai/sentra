@@ -385,6 +385,10 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
             Some(rule(format!("/v1/evals/{id}/run"), Access::Admin))
         }
         (["eval-runs"], "GET") => Some(rule("/v1/eval-runs".into(), Access::Admin)),
+        // Earlier cases hold the same inputs as evals do.
+        (["evals", id, "revisions"], "GET") if is_uuid(id) => {
+            Some(rule(format!("/v1/evals/{id}/revisions"), Access::Admin))
+        }
         // Pool snapshots include sandbox and session IDs. Keep reconciliation internal.
         (["agents", name, "warm-pool"], "GET") if is_agent_name(name) => {
             Some(rule(format!("/v1/agents/{name}/warm-pool"), Access::Admin))
@@ -688,6 +692,12 @@ mod tests {
             assert_eq!(r.access, Access::Admin);
             assert_eq!(r.upstream, upstream);
         }
+        let revisions = get(&format!("evals/{ID}/revisions")).unwrap();
+        assert_eq!(
+            (revisions.access, revisions.upstream.as_str()),
+            (Access::Admin, format!("/v1/evals/{ID}/revisions").as_str())
+        );
+        assert!(get("evals/not-an-id/revisions").is_none());
         assert!(classify(&Method::POST, "evals/not-an-id/run").is_none());
         let patch = classify(&Method::PATCH, &format!("evals/{ID}")).unwrap();
         assert_eq!(

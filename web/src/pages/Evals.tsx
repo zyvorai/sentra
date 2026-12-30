@@ -29,10 +29,11 @@ import EvalEditor from './evals/EvalEditor'
 import SecurityTests from './evals/SecurityTests'
 import GatePanel from './evals/GatePanel'
 import Trends from './evals/Trends'
+import History from './evals/History'
 
 function EvalCard({ set, runs, isAdmin, onChanged, onCopy, onEdit }: { set: EvalSet; runs: EvalRun[]; isAdmin: boolean; onChanged: () => void; onCopy?: () => void; onEdit?: () => void }) {
   const toast = useToastContext()
-  const [panel, show] = useState<'review' | 'compare' | 'cost' | 'gate' | 'trends' | null>(null)
+  const [panel, show] = useState<'review' | 'compare' | 'cost' | 'gate' | 'trends' | 'history' | null>(null)
   const reviewing = panel === 'review'
   const comparing = panel === 'compare'
   const complete = completedRuns(runs.filter(run => run.agent === set.agent))
@@ -114,6 +115,8 @@ function EvalCard({ set, runs, isAdmin, onChanged, onCopy, onEdit }: { set: Eval
         {isAdmin && <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" disabled={!onEdit} onClick={onEdit}>Edit cases</button>}
         {isAdmin && <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" aria-expanded={panel === 'gate'}
           onClick={() => show(panel === 'gate' ? null : 'gate')}>{panel === 'gate' ? 'Close gate' : 'Release gate'}</button>}
+        {isAdmin && ((set.revision ?? 1) > 1 || panel === 'history') && <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" aria-expanded={panel === 'history'}
+          onClick={() => show(panel === 'history' ? null : 'history')}>{panel === 'history' ? 'Close earlier cases' : 'Earlier cases'}</button>}
         {runs.length > 0 && <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" aria-expanded={panel === 'trends'}
           onClick={() => show(panel === 'trends' ? null : 'trends')}>{panel === 'trends' ? 'Close trends' : 'Trends'}</button>}
         {(runs.length > 0 || panel === 'cost') && <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm"
@@ -141,6 +144,7 @@ function EvalCard({ set, runs, isAdmin, onChanged, onCopy, onEdit }: { set: Eval
       {panel === 'cost' && <CostReview set={set} runs={runs} />}
       {panel === 'gate' && <GatePanel set={set} onChanged={onChanged} />}
       {panel === 'trends' && <Trends set={set} runs={runs} />}
+      {panel === 'history' && <History set={set} onChanged={onChanged} />}
       {reviewing && <Readiness set={set} runs={runs} />}
       {comparing && <CompareRuns runs={complete} />}
       {open && s.latest ? (

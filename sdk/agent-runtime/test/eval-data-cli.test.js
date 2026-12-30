@@ -13,12 +13,15 @@ const SET = { id: ID, name: "golden", agent: "bot", revision: 2, cases: [{ name:
 const run = (over) => ({ eval_id: ID, status: "done", revision: 2, total: 1, agent_version: "v1", started_at: "2026-01-01T00:00:00Z",
   results: [{ name: "a", passed: true, cost: 0.02 }], ...over });
 
+const EARLIER = { revision: 1, replaced_at: "2026-01-01T00:00:00Z", cases: [{ name: "old\u001b[2K", checks: [{ kind: "completed" }] }] };
+
 async function exec(args) {
   const calls = [];
   const out = [];
   const fetch = async (url, init) => {
     const path = new URL(url).pathname;
     calls.push({ method: init.method, path: path.replace(ID, "S"), body: init.body && JSON.parse(init.body) });
+    if (path.endsWith("/revisions")) return Response.json({ items: [EARLIER] });
     if (path === "/v1/eval-runs") return Response.json({ items: [run()] });
     if (init.method === "GET") return Response.json({ items: [SET] });
     return Response.json({ ...SET, ...JSON.parse(init.body) });
@@ -59,5 +62,24 @@ test("trends take the latest complete run of the current cases per version", () 
     run({ agent_version: "v2", revision: 1 }),
     run({ agent_version: "v3", started_at: "2026-01-03T00:00:00Z", results: [{ name: "a", passed: false, cost: 0, error: "timeout" }] }),
   ]);
-  assert.deepEqual(rows, [{ agent_version: "v1", runs: 2, last_run_at: "2026-01-02T00:00:00Z", pass_rate: 0, cost_per_case: null }]);
+  assert.deepEqual(rows, [{ agent_version: "v1", runs: 2, last_run_at: "2026-01-02T00:00:00Z", pass_rate: 0, cost_per_case: null, cost_per_pass: null }]);
+});
+
+test("earlier cases are listed, escaped, and restored at the current revision", async () => {
+  const listed = await exec(["history", "golden"]);
+  assert.equal(listed.code, 0);
+  assert.match(listed.out, /revision 1: 1 cases/);
+  assert.doesNotMatch(listed.out, /\u001b/);
+  const restored = await exec(["restore", "golden", "1"]);
+  assert.deepEqual(restored.calls.at(-1), { method: "PATCH", path: "/v1/evals/S", body: { cases: EARLIER.cases, revision: 2 } });
+  await assert.rejects(exec(["restore", "golden", "7"]), /no kept revision 7/);
+  assert.equal((await exec(["restore", "golden", "x"])).code, 1);
+});
+
+test("the gate takes a cost per passed case limit, and trends show it", async () => {
+  const changed = await exec(["gate", "golden", "--max-cost-per-pass-increase", "15"]);
+  assert.deepEqual(changed.calls.at(-1).body, { gate: { max_drop: 5, max_cost_per_pass_increase: 15 } });
+  assert.match(changed.out, /cost per passed case may rise 15%/);
+  assert.equal(evalTrend(SET, [run()])[0].cost_per_pass, 0.02);
+  assert.match((await exec(["trends", "golden"])).out, /cost per pass\n.*\$0\.0200 +\$0\.0200/);
 });

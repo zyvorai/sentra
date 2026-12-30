@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import type { ReleaseScore, ReleaseView } from '../../api/agentGateway'
+import { costPerPass } from '../../lib/evalTrends'
 
 const HEADLINE: Record<ReleaseView['state'], string> = {
   evaluating: 'is being scored',
@@ -10,8 +11,11 @@ const HEADLINE: Record<ReleaseView['state'], string> = {
   superseded: 'was superseded',
 }
 
-const describeScore = (s: ReleaseScore) =>
-  `${Math.round(s.quality)}% (${s.passed}/${s.total}), $${s.cost.toFixed(4)} a case${s.errors ? `, ${s.errors} could not run` : ''}`
+const describeScore = (s: ReleaseScore) => {
+  const perPass = costPerPass(s.cost * s.total, s.passed)
+  return `${Math.round(s.quality)}% (${s.passed}/${s.total}), $${s.cost.toFixed(4)} a case` +
+    `${perPass === null ? '' : `, $${perPass.toFixed(4)} a passed case`}${s.errors ? `, ${s.errors} could not run` : ''}`
+}
 
 /** The agent's latest deploy that golden sets looked at: its state, why, and the scores against the version that was live. */
 export default function GatedRelease({ release }: { release: ReleaseView }) {

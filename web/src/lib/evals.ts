@@ -105,14 +105,15 @@ export function parseCases(text: string): { cases: EvalCase[] } | { error: strin
 }
 
 /** The gate in the form, or what is wrong with it. An empty cost limit means none. */
-export function gateOf(drop: string, cost: string, rollback: boolean): { gate: EvalGate } | { error: string } {
+export function gateOf(drop: string, cost: string, rollback: boolean, perPass = ''): { gate: EvalGate } | { error: string } {
   const points = drop.trim() === '' ? NaN : Number(drop)
   if (!Number.isFinite(points) || points < 0 || points > 100) return { error: 'The pass rate drop is 0 to 100 points.' }
   const gate: EvalGate = { max_drop: points }
-  if (cost.trim() !== '') {
-    const percent = Number(cost)
+  for (const [text, key] of [[cost, 'max_cost_increase'], [perPass, 'max_cost_per_pass_increase']] as const) {
+    if (text.trim() === '') continue
+    const percent = Number(text)
     if (!Number.isFinite(percent) || percent < 0) return { error: 'The cost rise is a percentage, zero or more.' }
-    gate.max_cost_increase = percent
+    gate[key] = percent
   }
   if (rollback) gate.rollback = true
   return { gate }

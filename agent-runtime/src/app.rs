@@ -482,6 +482,10 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         )
         .route("/v1/evals/{id}/run", post(crate::evals::start_eval_run))
         .route(
+            "/v1/evals/{id}/revisions",
+            get(crate::evals::list_revisions),
+        )
+        .route(
             "/v1/sessions/{id}/feedback",
             get(crate::feedback::get_feedback).post(crate::feedback::post_feedback),
         )
