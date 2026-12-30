@@ -47,6 +47,12 @@ pub fn broker_router(state: Arc<AppState>) -> axum::Router {
             axum::routing::get(crate::project_context::lookup),
         )
         .route(
+            "/v1/git/review",
+            axum::routing::post(crate::git_review::propose).layer(
+                axum::extract::DefaultBodyLimit::max(crate::git_review::MAX_BODY_BYTES),
+            ),
+        )
+        .route(
             "/v1/tool-gate",
             axum::routing::post(crate::tool_gate::gate).layer(
                 axum::extract::DefaultBodyLimit::max(crate::tool_gate::MAX_BODY_BYTES),

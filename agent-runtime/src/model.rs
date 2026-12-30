@@ -1446,6 +1446,8 @@ pub enum ApprovalKind {
     Changeset,
     /// Pushing an applied changeset to a Git remote (see `git_publish`).
     GitPublish,
+    /// Posting an agent's review comments on a pull request (see `git_review`).
+    GitReview,
     /// One tool call held by the host until a person decides (see `tool_approval`).
     Tool,
 }
@@ -1459,6 +1461,7 @@ impl ApprovalKind {
             Self::Send => "send",
             Self::Changeset => "changeset",
             Self::GitPublish => "git-publish",
+            Self::GitReview => "git-review",
             Self::Tool => "tool",
         }
     }

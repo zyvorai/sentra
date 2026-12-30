@@ -89,6 +89,19 @@ export class Sentra {
         await this.request("DELETE", "/v1/schedules/" + id);
       },
     };
+    // Operator only. Publishing opens a `git-publish` approval; nothing is pushed until that is approved.
+    const changesets = session => `/v1/sessions/${encodeURIComponent(session)}/changesets`;
+    this.git = {
+      changesets: async (session) => this.request("GET", changesets(session)),
+      publish: async (session, changeset, { remote, title, description, baseCommit } = {}) => {
+        if (typeof remote !== "string" || !remote) throw new TypeError("remote is required");
+        return this.request("POST", `${changesets(session)}/${encodeURIComponent(changeset)}/publish`,
+          { remote, ...(title === undefined ? {} : { title }), ...(description === undefined ? {} : { description }),
+            ...(baseCommit === undefined ? {} : { base_commit: baseCommit }) });
+      },
+      // For an approved publication or review that failed.
+      retry: async (approval) => this.request("POST", `/v1/approvals/${encodeURIComponent(approval)}/retry-apply`),
+    };
     this.evals = {
       list: async () => (await this.request("GET", "/v1/evals")).items,
       create: (definition) => this.request("POST", "/v1/evals", definition),

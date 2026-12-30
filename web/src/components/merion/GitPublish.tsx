@@ -7,11 +7,11 @@ import { useToastContext } from '../../contexts/ToastContext'
 import { toastFailure } from '../../utils/toastError'
 import { Card } from '../ui'
 
-/** The diff and target of a pending publication: what a person reads before approving a push. */
-export function GitPublishPreview({ preview }: { preview: unknown }) {
+/** The diff of a pending publication, or the text of a pending review: what a person reads before approving it. */
+export function GitPublishPreview({ preview, wrap = false }: { preview: unknown; wrap?: boolean }) {
   const fields = (preview as { fields?: Array<{ label: string; value: string }> } | null | undefined)?.fields
   if (!Array.isArray(fields)) {
-    return <p className="mt-2 text-xs text-[var(--zf-danger-text)]">The diff is not available, so there is nothing to review.</p>
+    return <p className="mt-2 text-xs text-[var(--zf-danger-text)]">{wrap ? 'The review text' : 'The diff'} is not available, so there is nothing to review.</p>
   }
   return (
     <div className="mt-3 space-y-2 text-xs" data-testid="git-publish-preview">
@@ -21,7 +21,7 @@ export function GitPublishPreview({ preview }: { preview: unknown }) {
           <pre
             tabIndex={0}
             aria-label={f.label}
-            className="max-h-80 overflow-auto whitespace-pre rounded-lg border border-[var(--zf-hairline)] bg-[var(--zf-canvas)] px-3 py-2 font-mono"
+            className={`max-h-80 overflow-auto ${wrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'} rounded-lg border border-[var(--zf-hairline)] bg-[var(--zf-canvas)] px-3 py-2 font-mono`}
           >
             {f.value}
           </pre>

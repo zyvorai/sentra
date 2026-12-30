@@ -85,6 +85,20 @@ function projectApi(project) {
   });
 }
 
+/// `ctx.git`: ask to leave review comments on a pull request. Nothing is posted until the operator approves what was sent.
+const gitApi = Object.freeze({
+  async proposeReview({ remote, pullNumber, body, comments = [] } = {}) {
+    const response = await nativeFetch(`${broker}/v1/git/review`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-zyvor-session-id": sessionId, "x-zyvor-egress-capability": capability },
+      body: JSON.stringify({ remote, pull_number: pullNumber, body, comments }),
+    });
+    const answer = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(`review not accepted: ${answer.error || `HTTP ${response.status}`}`);
+    return { approvalId: answer.approval_id, status: answer.status };
+  },
+});
+
 function emit(kind, data = null) {
   const event = { seq: ++seq, kind, data, timestamp: new Date().toISOString() };
   events.push(event);
@@ -227,6 +241,7 @@ async function run(input, memoryItems, project) {
           propose(text, kind = "note") { emit("memory.propose", { text: String(text), kind: String(kind) }); },
         }),
         project: projectApi(projectContext),
+        git: gitApi,
         nextSteer,
         isCancelled: () => cancelled,
       });

@@ -191,7 +191,7 @@ async fn published(state: &AppState) -> Vec<ApprovalRecord> {
 }
 
 /// An API address below the repository. Each segment is escaped, so a `/` in a branch name stays in its segment.
-fn address(remote: &Remote, segments: &[&str]) -> Result<url::Url> {
+pub(crate) fn address(remote: &Remote, segments: &[&str]) -> Result<url::Url> {
     let target = remote
         .pull_request
         .as_ref()
@@ -232,7 +232,7 @@ async fn read_tail(mut response: reqwest::Response, keep: usize) -> Result<Vec<u
     Ok(tail)
 }
 
-async fn get_json(state: &AppState, url: url::Url, token: &str) -> Result<Value> {
+pub(crate) async fn get_json(state: &AppState, url: url::Url, token: &str) -> Result<Value> {
     let path = url.path().to_string();
     let response = request(state, url, token).send().await?;
     ensure!(
@@ -246,7 +246,7 @@ async fn get_json(state: &AppState, url: url::Url, token: &str) -> Result<Value>
 }
 
 /// Every item of a listing, from `field` of the answer or the answer itself.
-async fn listing(
+pub(crate) async fn listing(
     state: &AppState,
     url: url::Url,
     token: &str,
@@ -512,7 +512,9 @@ async fn comments(
                     found["state"].as_str(),
                     Some("CHANGES_REQUESTED" | "COMMENTED")
                 );
-            if !trusted || !asks || body.trim().is_empty() || handled.contains(&key) {
+            // A review this runtime posted for an agent is not feedback to answer.
+            let ours = body.contains(crate::git_review::MARKER);
+            if !trusted || !asks || ours || body.trim().is_empty() || handled.contains(&key) {
                 continue;
             }
             items.push(Item {

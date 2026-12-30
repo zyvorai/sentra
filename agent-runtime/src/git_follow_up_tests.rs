@@ -353,6 +353,15 @@ async fn running_checks_and_strangers_start_nothing() {
 }
 
 #[tokio::test]
+async fn a_review_posted_for_an_agent_is_not_answered() {
+    let o = Opened::new(Some(json!({}))).await;
+    let body = format!("Why two?\n\n{}abc -->", crate::git_review::MARKER);
+    o.set("pulls/1/comments", json!([comment(7, "OWNER", &body)]));
+    tick(&o.w.state).await;
+    assert!(o.sessions().await.is_empty());
+}
+
+#[tokio::test]
 async fn attempts_are_bounded() {
     let o = Opened::new(Some(json!({"max_attempts": 1}))).await;
     o.checks(vec![failing_check(7, "broke")]);

@@ -349,8 +349,8 @@ export default function MerionSession() {
                   <div className="text-[var(--zf-muted)] text-xs mt-1">
                     {a.kind ?? 'custom'} {a.subject ? `· ${a.subject}` : ''}
                   </div>
-                  {a.kind === 'git-publish' ? (
-                    <GitPublishPreview preview={a.preview} />
+                  {a.kind === 'git-publish' || a.kind === 'git-review' ? (
+                    <GitPublishPreview preview={a.preview} wrap={a.kind === 'git-review'} />
                   ) : (
                     <ChangesetDiff planned={a.planned_action} />
                   )}

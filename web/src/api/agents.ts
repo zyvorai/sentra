@@ -204,7 +204,7 @@ export interface MerionCockpit {
     subject?: string | null
     /** For a `changeset` approval: the diff to review (see lib/changeset.ts). */
     planned_action?: unknown
-    /** Labelled fields to read before deciding; a `git-publish` approval carries its diff here. */
+    /** Labelled fields to read before deciding; a `git-publish` approval carries its diff here, a `git-review` one its text. */
     preview?: unknown
   }>
   /** Approved by a person, but FluxVM could not apply the changeset. Nothing changed in the cell. */
