@@ -1149,6 +1149,17 @@ async fn proxy_attempt(
     } else {
         Vec::new()
     };
+    // Content the data policy protects goes no further, not even to the guard.
+    crate::data_policy::enforce_request(
+        state,
+        &session,
+        &request.method,
+        &url,
+        request.headers.iter(),
+        body.as_deref(),
+    )
+    .await
+    .map_err(|why| (StatusCode::FORBIDDEN, why))?;
     // The operator's guard, if any, sees the request after the agent's own rules and before a
     // person is asked or a credential is added. It can only refuse.
     if let Some(guard) = &state.config.guard {
@@ -3830,6 +3841,44 @@ pub(crate) mod ask_tests {
 
     fn hits(counter: &Arc<std::sync::atomic::AtomicUsize>) -> usize {
         counter.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    #[tokio::test]
+    async fn protected_content_is_not_sent_and_an_unreadable_data_policy_sends_nothing() {
+        let (port, counter) = upstream_counter().await;
+        let file = std::env::temp_dir().join(format!("zyvor-data-{}.json", uuid::Uuid::new_v4()));
+        std::fs::write(
+            &file,
+            r#"{"rules":[],"content":[{"id":"mark","label":"confidential","markers":["nightjar"]}]}"#,
+        )
+        .unwrap();
+        let path = file.clone();
+        let (state, session) =
+            state_and_session_cfg(move |c| c.data_policy_file = Some(path)).await;
+        let session = deploy_local_agent(&state, &session, |_| {}).await;
+        assert!(plain_call(&state, &session, port, "POST", Some("ordinary"))
+            .await
+            .is_ok());
+        for body in ["the NIGHTJAR plan", r#"{"q":"\u006eightjar"}"#] {
+            let (status, why) = plain_call(&state, &session, port, "POST", Some(body))
+                .await
+                .unwrap_err();
+            assert_eq!(status, StatusCode::FORBIDDEN, "{why}");
+            assert!(why.contains("mark"), "{why}");
+        }
+        assert_eq!(hits(&counter), 1, "nothing protected was sent");
+        let rows = state.store.audit.list(Some(session.id), 100).await.unwrap();
+        let row = rows.iter().find(|e| e.action == "data.access").unwrap();
+        assert_eq!(row.phase, AuditPhase::Denied);
+        assert_eq!(row.detail["access"], "egress");
+        assert!(!row.detail.to_string().to_lowercase().contains("nightjar"));
+
+        std::fs::write(&file, "{").unwrap();
+        assert!(plain_call(&state, &session, port, "POST", Some("ordinary"))
+            .await
+            .is_err());
+        assert_eq!(hits(&counter), 1);
+        std::fs::remove_file(file).ok();
     }
 
     #[tokio::test]

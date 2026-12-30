@@ -947,6 +947,7 @@ mod tests {
             "/v1/model-usage",
             "/v1/model-budgets",
             "/v1/judge",
+            "/v1/data-policy",
             "/v1/vault/status",
             "/v1/skills",
             "/v1/schedules",

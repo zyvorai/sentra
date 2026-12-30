@@ -436,6 +436,8 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         // Fleet-wide model spend and the grants behind it.
         (["model-usage"], "GET") => Some(rule("/v1/model-usage".into(), Access::Admin)),
         (["model-budgets"], "GET") => Some(rule("/v1/model-budgets".into(), Access::Admin)),
+        // Data-sensitivity rules and the decisions about classified data, across every person's runs.
+        (["data-policy"], "GET") => Some(rule("/v1/data-policy".into(), Access::Admin)),
         // Check the eval grader: its set-up, and one fixed sample graded.
         (["judge"], "GET") => Some(rule("/v1/judge".into(), Access::Admin)),
         (["judge", "test"], "POST") => Some(rule("/v1/judge/test".into(), Access::Admin)),
@@ -904,6 +906,7 @@ mod tests {
         assert_eq!(get("model-usage").unwrap().access, Access::Admin);
         assert_eq!(get("model-budgets").unwrap().access, Access::Admin);
         assert_eq!(get("judge").unwrap().access, Access::Admin);
+        assert_eq!(get("data-policy").unwrap().access, Access::Admin);
         let t = classify(&Method::POST, "judge/test").unwrap();
         assert_eq!(t.access, Access::Admin);
         assert_eq!(

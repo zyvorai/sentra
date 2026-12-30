@@ -45,7 +45,7 @@ Read by `sentra-agent-runtime`. The credentials file can also name further varia
 |---|---|---|
 | `ZYVOR_AGENT_ALLOW_NO_AUTH` | unset | Lets the runtime start with no API token, in which case every caller is the operator. Any non-blank value turns it on, including 0; the README writes it as 1. Use it only when something else restricts access, such as a loopback bind. |
 | `ZYVOR_AGENT_CONFINE` | unset | Set to 1 to force `confinement: strict` for every agent, whatever its manifest says. |
-| `ZYVOR_AGENT_DATA_POLICY_FILE` | unset | Path to a JSON file that labels guest paths by sensitivity and refuses applying changes to them or publishing them to Git. Read at every decision; if it is set but unreadable or invalid, both are refused. Unset turns the check off. See [Data sensitivity](runtime-reference.md#data-sensitivity). |
+| `ZYVOR_AGENT_DATA_POLICY_FILE` | unset | Path to a JSON file that labels guest paths and content by sensitivity and refuses applying, publishing, sending or storing what is protected. Read at every decision; if it is set but unreadable or invalid, applies, publications, brokered requests and host model calls are refused and session events are held. Unset turns the check off. See [Data sensitivity](runtime-reference.md#data-sensitivity). |
 | `ZYVOR_AGENT_EGRESS_BIND_SOURCE` | unset | Set to 1 to refuse an egress capability presented from any address other than the one FluxVM gave the session's sandbox. Always on when ZYVOR_AGENT_FORK is 1. |
 | `ZYVOR_AGENT_EXTRA_CA_FILE` | unset | Comma-separated PEM files of extra root certificates the broker trusts for upstream TLS, for private CAs. |
 | `ZYVOR_AGENT_FLUXVM_TOKEN` | unset | Bearer token sent to the FluxVM API. |

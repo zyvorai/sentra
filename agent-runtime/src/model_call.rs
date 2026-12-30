@@ -262,6 +262,9 @@ pub(crate) async fn call(
     // approved is what leaves, and a blocked call sends nothing.
     let screened = screen_input(state, session, use_case, text).await?;
     let text = screened.as_deref().unwrap_or(text);
+    crate::data_policy::enforce_text(state, session, "model_call", "model", text)
+        .await
+        .map_err(ApiError::forbidden)?;
     let cache_key = cache_key(state, session, use_case, spec, text);
     if let Some(hit) = cache_lookup(state, &cache_key, use_case, spec).await {
         audit_cache_hit(state, session, use_case, &hit).await;

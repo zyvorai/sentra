@@ -316,6 +316,22 @@ fn summary(input: &Value) -> Option<String> {
 /// A `host.*` event, so the sandbox cannot write one itself. Its content is still what the guest reported.
 async fn event(state: &AppState, session: &SessionRecord, mut data: Value) {
     data["reported_by"] = json!("guest_hook");
+    // The summary is the guest's own text, so it is screened like any other session event.
+    let screened = match crate::data_policy::load(state).await {
+        Ok(policy) => crate::data_policy::screen_event(
+            state,
+            policy.as_ref(),
+            session,
+            "host.cli_tool",
+            &mut data,
+        )
+        .await
+        .is_ok(),
+        Err(_) => false,
+    };
+    if !screened {
+        data["summary"] = Value::Null;
+    }
     if let Err(error) = state
         .store
         .append_event(session.id, "host.cli_tool", data)
@@ -335,6 +351,27 @@ mod tests {
         m.runtime = runtime;
         m.tool_hooks = Some(serde_json::from_value(json!({ "rules": rules })).unwrap());
         m
+    }
+
+    #[tokio::test]
+    async fn a_protected_summary_is_not_stored() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("data.json");
+        std::fs::write(
+            &file,
+            r#"{"rules":[],"content":[{"id":"mark","label":"confidential","markers":["nightjar"]}]}"#,
+        )
+        .unwrap();
+        let path = file.clone();
+        let (state, session) =
+            crate::egress::ask_tests::state_and_session_cfg(|c| c.data_policy_file = Some(path))
+                .await;
+        event(&state, &session, json!({"summary": "cat nightjar.txt"})).await;
+        std::fs::write(&file, "{").unwrap();
+        event(&state, &session, json!({"summary": "ls"})).await;
+        let stored = state.store.events_after(session.id, 0).await.unwrap();
+        assert_eq!(stored[0].data["summary"], crate::data_policy::WITHHELD);
+        assert_eq!(stored[1].data["summary"], Value::Null);
     }
 
     #[test]
