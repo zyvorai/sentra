@@ -74,7 +74,7 @@ impl Score {
     /// no price was reported (a missing price shows as zero).
     pub fn cost_per_pass(&self) -> Option<f64> {
         (self.passed > 0 && self.cost > 0.0)
-            .then(|| self.cost * self.total as f64 / self.passed as f64)
+            .then_some(self.cost * self.total as f64 / self.passed as f64)
     }
 }
 
