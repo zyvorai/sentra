@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { apiDelete, apiFetch, apiGet, apiPost, apiPostVoid, apiPut } from './client'
+import type { NetworkEvidenceRow } from '../lib/networkEvidence'
 import type { StoredPolicy } from '../lib/changesetPolicy'
 import type { UseCaseSpec } from '../lib/useCaseSpec'
 import { formatHttpErrorBody } from '../utils/apiError'
@@ -193,6 +194,8 @@ export interface MerionCockpit {
   /** Count of egress.connect / ebpf.* audit rows for this session. */
   egress_connects?: number
   drop_reasons?: unknown
+  /** `net.drop` and `net.coverage` journal rows: what the host dropped, and whether it could be read. */
+  network_evidence?: NetworkEvidenceRow[]
   pending_approvals?: Array<{
     id: string
     prompt: string

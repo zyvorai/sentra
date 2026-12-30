@@ -75,6 +75,7 @@ pub mod model;
 pub mod model_call;
 pub mod model_gateway;
 pub mod model_usage;
+pub mod net_watch;
 pub mod notify;
 pub mod ocsf;
 pub mod org;
@@ -194,6 +195,8 @@ pub struct AppState {
     pub screenshot_last: Mutex<HashMap<Uuid, std::time::Instant>>,
     /// Loop breaker: the last brokered request per session and how often it got the same answer.
     pub repeats: Mutex<HashMap<Uuid, egress::RepeatTrack>>,
+    /// Journaling of the host's network drop counters (`net_watch`).
+    pub net_watch: net_watch::NetWatch,
     /// Second opinions on approvals (`second_opinion`), in memory only.
     pub second_opinions: Arc<Mutex<HashMap<Uuid, second_opinion::Opinion>>>,
 }
@@ -252,6 +255,7 @@ impl AppState {
             session_locks: Mutex::new(HashMap::new()),
             screenshot_last: Mutex::new(HashMap::new()),
             repeats: Mutex::new(HashMap::new()),
+            net_watch: net_watch::NetWatch::from_env(),
         }))
     }
 

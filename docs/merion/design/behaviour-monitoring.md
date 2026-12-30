@@ -1,6 +1,8 @@
 # Design: behaviour monitoring of sandboxes (eBPF)
 
-Status: **proposal. Nothing here is built.** Part of [#799](https://github.com/zyvorai/sentra/issues/799).
+Status: **proposal.** Slice 1 is built and tested against a stub FluxVM only, off by default: see
+[Network drops in the journal](../confine.md#network-drops-in-the-journal). The rest is not built. The sections below
+describe the code as it was before slice 1. Part of [#799](https://github.com/zyvorai/sentra/issues/799).
 
 This note comes from reading the code in `zyvorai/sentra`, `zyvorai/zyvor-fluxvm` and `zyvorai/zyvor-kavach`. Nothing was
 built or run, so statements about runtime behaviour are readings of the source, not test results.

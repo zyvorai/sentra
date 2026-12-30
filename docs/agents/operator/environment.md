@@ -14,7 +14,7 @@ python3 scripts/docs/agent_env.py          # write this page
 python3 scripts/docs/agent_env.py --check  # exit 1 if this page is out of date
 ```
 
-128 variables for the agent runtime and 9 for the console daemon (`sentrad`). Most settings loaded at start treat a blank value as unset. The default is the value the code uses when the variable is absent; `unset` means the feature is off or the value is derived elsewhere, as the description says.
+129 variables for the agent runtime and 9 for the console daemon (`sentrad`). Most settings loaded at start treat a blank value as unset. The default is the value the code uses when the variable is absent; `unset` means the feature is off or the value is derived elsewhere, as the description says.
 
 Before the Sentra rename the variables were called `ZYVOR_FABRIC_*` (runtime) and `ZYVOR_FABRICD_*` (daemon). Both programs copy each old name to its new name (`SENTRA_*`, `SENTRAD_*`) at start unless the new one is already set, so an existing service file keeps working. The tables below use the new names, except where a variable keeps its own `ZYVOR_AGENT_*` name.
 
@@ -181,6 +181,7 @@ Read by `sentra-agent-runtime`. The credentials file can also name further varia
 | `ZYVOR_AGENT_CHANGESET_POLICY_DRYRUN_FILE` | unset | Path to a changeset auto-approval policy file. For each changeset the runtime journals whether the policy would have approved it; it never decides anything. The file is read on every call. |
 | `ZYVOR_AGENT_EVIDENCE_DIR` | unset | Directory where scheduled evidence packs are written. Off when unset, and also off without a recording key. |
 | `ZYVOR_AGENT_FORK` | unset | Set to 1 to turn on `POST /v1/sessions/{id}/fork`. Off by default because FluxVM fork is verified on one host only. It also turns on ZYVOR_AGENT_EGRESS_BIND_SOURCE. |
+| `ZYVOR_AGENT_NET_WATCH_SECS` | unset | Seconds between reads of the host's network drop counters for running confined sessions, written to the journal as `net.drop` and `net.coverage` rows. At least 5. Unset or 0 turns it off. Record only, and not yet verified against a real FluxVM host. |
 | `ZYVOR_AGENT_OTLP_GENAI` | `on` | Send model and MCP tool calls as GenAI spans. On unless set to 0. |
 | `ZYVOR_AGENT_OTLP_INCLUDE_SUBJECT` | unset | Set to 1 to include the subject of each journal row in OTLP data. Off otherwise. |
 | `ZYVOR_AGENT_PLANNER_AGENT` | unset | Name of the agent that proposes plans for goals. A request may name another; when this is unset the request must name one. |

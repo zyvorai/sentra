@@ -33,6 +33,7 @@ import { EgressSeal } from '../components/merion/EgressSeal'
 import { BudgetGauges } from '../components/merion/BudgetGauges'
 import { GitPublishCard, GitPublishPreview } from '../components/merion/GitPublish'
 import { RunTimeline, type TimelineEntry } from '../components/merion/RunTimeline'
+import { networkEntries } from '../lib/networkEvidence'
 import { usePageLoader } from '../hooks/usePageLoader'
 import { useToastContext } from '../contexts/ToastContext'
 import { toastFailure } from '../utils/toastError'
@@ -291,9 +292,12 @@ export default function MerionSession() {
   const failedApplies = cockpit?.failed_applies ?? []
   const lastOutcome = (cockpit?.last_decisions ?? []).slice(-3).reverse()
   // The report's "did" list is the fuller story (what, when, from which source); the last decisions are the fallback.
-  const timeline: TimelineEntry[] = report?.did?.length
+  const steps: TimelineEntry[] = report?.did?.length
     ? report.did.map((d) => ({ label: d.summary, kind: d.type, at: d.at, source: d.source }))
     : lastOutcome.map((d) => ({ label: d.action ?? '—', kind: d.phase, at: d.at }))
+  const timeline = [...steps, ...networkEntries(cockpit?.network_evidence)].sort(
+    (a, b) => (Date.parse(a.at ?? '') || 0) - (Date.parse(b.at ?? '') || 0),
+  )
 
   // The proof and the budget sit in the side rail on wide screens and right under the approval on a phone, where the rail
   // would otherwise land below every form. Only one copy is displayed at a time (the other is display:none).
