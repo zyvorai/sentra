@@ -10,7 +10,9 @@
 //! - a non-admin's `user_id` is always their own (query and body), whatever the client sent;
 //! - a non-admin's agent names are scoped to their tenant, as for sessions;
 //! - id-based goal and thread routes check the owner first, because the runtime does not for an operator;
-//! - fleet-wide data (model usage, grants, tool servers) is admin only.
+//! - fleet-wide data (model usage, grants, tool servers) is admin only;
+//! - `my/projects/...` is called with a short-lived runtime token for the caller instead of the operator token, so the
+//!   runtime itself checks project membership and roles.
 
 use axum::{
     extract::{Path, Query, State},
@@ -24,7 +26,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::agent_runtime::{
-    agent_visible, json_response, proxy, proxy_json, scope_agent_name, session_user_id,
+    agent_visible, json_response, proxy, proxy_as, proxy_json, scope_agent_name, session_user_id,
     valid_skill_name,
 };
 use crate::server::AppState;
@@ -65,6 +67,8 @@ pub(crate) struct Rule {
     pub filter: Filter,
     /// The body names an agent that must be scoped to the caller's tenant.
     pub scope_agent: bool,
+    /// Call the runtime as the caller, not as the operator.
+    pub as_person: bool,
 }
 
 fn is_uuid(s: &str) -> bool {
@@ -83,7 +87,27 @@ fn rule(upstream: String, access: Access) -> Rule {
         owned: Owned::No,
         filter: Filter::None,
         scope_agent: false,
+        as_person: false,
     }
+}
+
+/// A route the runtime is to decide on for the person calling, under `/v1/`.
+fn personal(upstream: String, access: Access) -> Rule {
+    Rule {
+        as_person: true,
+        ..rule(upstream, access)
+    }
+}
+
+/// The runtime user id a project's member list would name this caller by. `None` if the account name does not carry over
+/// to a runtime user id as it is (an account id in UUID form is the exception: it is always shortened the same way).
+pub(crate) fn member_id(claims: &Claims) -> Option<String> {
+    // The claims used when authentication is off name nobody.
+    if claims.jti.is_empty() && claims.sub == "anonymous" {
+        return None;
+    }
+    let uid = session_user_id(claims);
+    (claims.sub == uid || uuid::Uuid::parse_str(&claims.sub).is_ok()).then_some(uid)
 }
 
 /// Map a console request (`GET goals/{id}`) to the runtime route it may reach, or `None`.
@@ -244,6 +268,9 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         // runtime with their own token.
         (["projects", id, "context"], "GET" | "PUT") if is_uuid(id) => {
             Some(rule(format!("/v1/projects/{id}/context"), Access::Admin))
+        }
+        (["projects", id, "runs"], "GET") if is_uuid(id) => {
+            Some(rule(format!("/v1/projects/{id}/runs"), Access::Admin))
         }
         (["projects", id, "notes"], "POST") if is_uuid(id) => {
             Some(rule(format!("/v1/projects/{id}/notes"), Access::Admin))
@@ -428,6 +455,27 @@ pub(crate) fn classify(method: &Method, rest: &str) -> Option<Rule> {
         (["agents", name, "promote"], "POST") if is_agent_name(name) => {
             Some(rule(format!("/v1/agents/{name}/promote"), Access::Admin))
         }
+        // A person's own view of their projects. Membership and roles are the runtime's to check (see [`gateway`]).
+        (["my", "projects"], "GET") => {
+            Some(personal("/v1/project-memberships".into(), Access::Read))
+        }
+        (["my", "projects", id, view @ ("context" | "runs")], "GET") if is_uuid(id) => {
+            Some(personal(format!("/v1/projects/{id}/{view}"), Access::Read))
+        }
+        (["my", "projects", id, "notes"], "POST") if is_uuid(id) => {
+            Some(personal(format!("/v1/projects/{id}/notes"), Access::Write))
+        }
+        (["my", "projects", id, "notes", note], "DELETE") if is_uuid(id) && is_uuid(note) => Some(
+            personal(format!("/v1/projects/{id}/notes/{note}"), Access::Write),
+        ),
+        (["my", "projects", id, "proposals", proposal, verb @ ("approve" | "reject")], "POST")
+            if is_uuid(id) && is_uuid(proposal) =>
+        {
+            Some(personal(
+                format!("/v1/projects/{id}/proposals/{proposal}/{verb}"),
+                Access::Write,
+            ))
+        }
         // Usage: a person's own counts, or any person's for an admin.
         (["usage"], "GET") => Some(Rule {
             per_user: true,
@@ -563,6 +611,10 @@ pub async fn gateway(
     let q = upstream_query(&claims, &rule, query);
     let body = upstream_body(&claims, &rule, body.map(|Json(v)| v));
 
+    if rule.as_person {
+        return call_as_person(&state, &claims, method, &rule.upstream, &q, body).await;
+    }
+
     if rule.filter == Filter::None {
         return proxy(&state, method, &rule.upstream, Some(&q), body, None).await;
     }
@@ -573,6 +625,43 @@ pub async fn gateway(
         }
         Err(resp) => resp,
     }
+}
+
+/// Forward one request with a runtime token for the caller, good for a minute and for this kind of request only. The
+/// token is not returned to the client.
+async fn call_as_person(
+    state: &AppState,
+    claims: &Claims,
+    method: Method,
+    path: &str,
+    query: &HashMap<String, String>,
+    body: Option<Value>,
+) -> Response {
+    let Some(user) = member_id(claims) else {
+        return error(
+            StatusCode::FORBIDDEN,
+            "this account cannot be matched to a project member",
+        );
+    };
+    let scope = if method == Method::GET {
+        "read"
+    } else {
+        "approve"
+    };
+    let req = json!({ "user_id": user, "scopes": [scope], "ttl_seconds": 60 });
+    let token = match proxy_json(state, Method::POST, "/v1/user-tokens", None, Some(req)).await {
+        Ok((status, value)) if status.is_success() => value
+            .get("token")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        Ok((status, value)) => return json_response(status, value),
+        Err(resp) => return resp,
+    };
+    // Without a token of the person's own, nothing is forwarded: the operator token must not stand in for it.
+    let Some(token) = token else {
+        return error(StatusCode::BAD_GATEWAY, "the runtime issued no user token");
+    };
+    proxy_as(state, method, path, Some(query), body, None, Some(token)).await
 }
 
 #[cfg(test)]
@@ -593,6 +682,76 @@ mod tests {
 
     fn get(rest: &str) -> Option<Rule> {
         classify(&Method::GET, rest)
+    }
+
+    #[test]
+    fn a_persons_project_routes_are_forwarded_as_them() {
+        for (method, path, upstream, access) in [
+            (
+                Method::GET,
+                "my/projects".to_string(),
+                "/v1/project-memberships".to_string(),
+                Access::Read,
+            ),
+            (
+                Method::GET,
+                format!("my/projects/{ID}/context"),
+                format!("/v1/projects/{ID}/context"),
+                Access::Read,
+            ),
+            (
+                Method::GET,
+                format!("my/projects/{ID}/runs"),
+                format!("/v1/projects/{ID}/runs"),
+                Access::Read,
+            ),
+            (
+                Method::POST,
+                format!("my/projects/{ID}/notes"),
+                format!("/v1/projects/{ID}/notes"),
+                Access::Write,
+            ),
+            (
+                Method::DELETE,
+                format!("my/projects/{ID}/notes/{ID}"),
+                format!("/v1/projects/{ID}/notes/{ID}"),
+                Access::Write,
+            ),
+            (
+                Method::POST,
+                format!("my/projects/{ID}/proposals/{ID}/approve"),
+                format!("/v1/projects/{ID}/proposals/{ID}/approve"),
+                Access::Write,
+            ),
+        ] {
+            let r = classify(&method, &path).unwrap_or_else(|| panic!("{method} {path}"));
+            assert_eq!(
+                (r.upstream, r.access, r.as_person),
+                (upstream, access, true),
+                "{path}"
+            );
+        }
+        // Rules and the project itself stay with admins, and admin routes are never forwarded as a person.
+        assert!(classify(&Method::PUT, &format!("my/projects/{ID}/context")).is_none());
+        assert!(classify(&Method::PUT, &format!("my/projects/{ID}")).is_none());
+        assert!(classify(&Method::POST, "my/projects").is_none());
+        let admin = get(&format!("projects/{ID}/runs")).unwrap();
+        assert_eq!((admin.access, admin.as_person), (Access::Admin, false));
+    }
+
+    #[test]
+    fn only_an_account_name_that_is_a_runtime_user_id_names_a_member() {
+        let id = |sub: &str| member_id(&claims(Role::User, sub, None));
+        assert_eq!(id("alice").as_deref(), Some("alice"));
+        assert_eq!(
+            id("8bb0203c-1798-4884-8602-b80ca2c02fe9").as_deref(),
+            Some("8bb0203c-1798-4884-8602-b80ca2c0")
+        );
+        assert_eq!(id("Alice"), None);
+        assert_eq!(id("alice@example.com"), None);
+        let mut nobody = claims(Role::Viewer, "anonymous", None);
+        nobody.jti.clear();
+        assert_eq!(member_id(&nobody), None);
     }
 
     #[test]

@@ -493,7 +493,7 @@ def parse_gateway(text: str) -> list[dict]:
                 variants = [v + [(el, "{" + el + "}")] for v in variants]
             else:
                 raise GenError(f"gateway: segment not understood: {el!r}")
-        up_m = re.search(r'rule\(\s*(?:format!\(\s*"([^"]+)"|"([^"]+)"\.into\(\))', result)
+        up_m = re.search(r'(?:rule|personal)\(\s*(?:format!\(\s*"([^"]+)"|"([^"]+)"\.into\(\))', result)
         acc_m = re.search(r"Access::(Read|Write|Admin)", result)
         if not up_m or not acc_m:
             raise GenError(f"gateway: rule not understood: {result[:120]!r}")
@@ -506,6 +506,8 @@ def parse_gateway(text: str) -> list[dict]:
         flt = re.search(r"filter: Filter::(\w+)", result)
         if flt:
             notes.append(f"list filtered ({flt.group(1)})")
+        if "personal(" in result:
+            notes.append("called as the user, not the operator")
         if "scope_agent: true" in result:
             notes.append("agent scoped to tenant")
         for variant in variants:

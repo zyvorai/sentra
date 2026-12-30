@@ -71,9 +71,27 @@ pub(crate) async fn proxy(
     body: Option<serde_json::Value>,
     accept: Option<&str>,
 ) -> Response {
-    let (base, token) = match upstream(state) {
+    proxy_as(state, method, path, query, body, accept, None).await
+}
+
+/// [`proxy`], authenticated with `bearer` (a runtime user token) instead of the operator token, so the runtime applies
+/// that person's own access rules.
+pub(crate) async fn proxy_as(
+    state: &AppState,
+    method: Method,
+    path: &str,
+    query: Option<&HashMap<String, String>>,
+    body: Option<serde_json::Value>,
+    accept: Option<&str>,
+    bearer: Option<String>,
+) -> Response {
+    let (base, operator) = match upstream(state) {
         Ok(v) => v,
         Err(resp) => return resp,
+    };
+    let token = match bearer {
+        Some(t) => Some(t),
+        None => operator,
     };
     // CodeQL SSRF barrier: only allowlisted path shapes reach the outbound client.
     if !path.starts_with('/') || path.contains("..") || !input_guard::COMMAND_ARGS.contains(path) {

@@ -14,7 +14,7 @@ python3 scripts/docs/agent_routes.py          # write this page
 python3 scripts/docs/agent_routes.py --check  # exit 1 if this page is out of date
 ```
 
-257 routes in all: 251 on the runtime API, 6 on the broker port, and 115 in the console gateway table. Not yet described: 179 of 257 runtime and broker routes.
+260 routes in all: 254 on the runtime API, 6 on the broker port, and 123 in the console gateway table. Not yet described: 179 of 260 runtime and broker routes.
 
 ## How callers are told apart
 
@@ -308,6 +308,12 @@ Served on `ZYVOR_AGENT_LISTEN` (default `127.0.0.1:9096`).
 |---|---|---|---|---|
 | GET | `/v1/org` | `org::org` | operator only |  |
 
+### project-memberships
+
+| Method | Path | Handler | Callers | Description |
+|---|---|---|---|---|
+| GET | `/v1/project-memberships` | `project_runs::memberships` | also user token, scope `read` | With a user token: the projects that user belongs to and their role in each. |
+
 ### projects
 
 | Method | Path | Handler | Callers | Description |
@@ -326,6 +332,8 @@ Served on `ZYVOR_AGENT_LISTEN` (default `127.0.0.1:9096`).
 | DELETE | `/v1/projects/{id}/notes/{note}` | `project_context::delete_note` | also user token, scope `approve` | Deletes an approved note. Owner, approver or operator. |
 | POST | `/v1/projects/{id}/proposals/{proposal}/approve` | `project_context::approve_proposal` | also user token, scope `approve` | Approves what a session proposed. Owner, approver or operator; 409 if the proposer has since lost access. |
 | POST | `/v1/projects/{id}/proposals/{proposal}/reject` | `project_context::reject_proposal` | also user token, scope `approve` | Rejects a proposal and removes its text. Owner, approver or operator. |
+| GET | `/v1/projects/{id}/runs` | `project_runs::list_runs` | also user token, scope `read` | A project's sessions with their conversations, newest first. A user token sees its own, in its own projects. |
+| POST | `/v1/projects/{id}/runs/import` | `project_runs::import_runs` | operator only | Operator only. Adds ended runs of the project's agents that belong to no project; `dry_run` changes nothing. |
 | GET | `/v1/projects/{id}/team-runs` | `team_runs::list_runs` | operator only | A project's team runs, newest first. Operator only. |
 | POST | `/v1/projects/{id}/team-runs` | `team_runs::create_run` | operator only | Starts a team run: a goal and up to 8 steps, each a session of one of the project's agents, in order. Operator only. |
 | GET | `/v1/projects/{id}/team-runs/{run}` | `team_runs::get_run` | operator only | A team run: its steps, the exact input waiting at a gate (`gate`) and the pending approvals of its sessions. Operator only. |
@@ -651,6 +659,13 @@ The console daemon (`sentrad`) forwards a fixed set of runtime routes at `/api/a
 | GET | `/api/agent/model-grants` | `/v1/model-grants` | Admin |  |
 | DELETE | `/api/agent/model-grants/{key}` | `/v1/model-grants/{key}` | Admin |  |
 | GET | `/api/agent/model-usage` | `/v1/model-usage` | Admin |  |
+| GET | `/api/agent/my/projects` | `/v1/project-memberships` | Read | called as the user, not the operator |
+| GET | `/api/agent/my/projects/{id}/context` | `/v1/projects/{id}/context` | Read | called as the user, not the operator |
+| POST | `/api/agent/my/projects/{id}/notes` | `/v1/projects/{id}/notes` | Write | called as the user, not the operator |
+| DELETE | `/api/agent/my/projects/{id}/notes/{note}` | `/v1/projects/{id}/notes/{note}` | Write | called as the user, not the operator |
+| POST | `/api/agent/my/projects/{id}/proposals/{proposal}/approve` | `/v1/projects/{id}/proposals/{proposal}/approve` | Write | called as the user, not the operator |
+| POST | `/api/agent/my/projects/{id}/proposals/{proposal}/reject` | `/v1/projects/{id}/proposals/{proposal}/reject` | Write | called as the user, not the operator |
+| GET | `/api/agent/my/projects/{id}/runs` | `/v1/projects/{id}/runs` | Read | called as the user, not the operator |
 | GET | `/api/agent/org` | `/v1/org` | Read |  |
 | GET | `/api/agent/projects` | `/v1/projects` | Read |  |
 | POST | `/api/agent/projects` | `/v1/projects` | Admin |  |
@@ -663,6 +678,7 @@ The console daemon (`sentrad`) forwards a fixed set of runtime routes at `/api/a
 | DELETE | `/api/agent/projects/{id}/notes/{note}` | `/v1/projects/{id}/notes/{note}` | Admin |  |
 | POST | `/api/agent/projects/{id}/proposals/{proposal}/approve` | `/v1/projects/{id}/proposals/{proposal}/approve` | Admin |  |
 | POST | `/api/agent/projects/{id}/proposals/{proposal}/reject` | `/v1/projects/{id}/proposals/{proposal}/reject` | Admin |  |
+| GET | `/api/agent/projects/{id}/runs` | `/v1/projects/{id}/runs` | Admin |  |
 | GET | `/api/agent/redteam-runs` | `/v1/redteam-runs` | Admin |  |
 | GET | `/api/agent/redteam-runs/{id}` | `/v1/redteam-runs/{id}` | Admin |  |
 | GET | `/api/agent/redteam-schedule` | `/v1/redteam-schedule` | Admin |  |

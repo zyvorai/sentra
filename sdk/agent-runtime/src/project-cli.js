@@ -23,6 +23,9 @@ const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 export const PROJECT_USAGE = `sentra-agent project <command>
 
   list                                      projects (operator)
+  mine                                      your projects and role in each (user token)
+  runs <project> [--offset <n>] [--limit <n>]   its sessions and what was said (a user token sees its own)
+  import-runs <project> [--dry-run]         add ended runs that belong to no project (operator)
   member list <project>                     the owner and members (operator)
   member set <project> <user> [--role member|approver]   add or change a member (operator)
   member remove <project> <user>            (operator)
@@ -43,11 +46,11 @@ Options:
   --url <url>           Sentra Agent Runtime URL (or SENTRA_AGENT_URL)
   --token <token>       bearer token (or SENTRA_AGENT_TOKEN)`;
 
-const FLAGS = { "--url": "url", "--token": "token", "--revision": "revision", "--key": "key", "--kind": "kind", "--role": "role", "--models": "models", "--branch-strategy": "branchStrategy", "--tools": "tools" };
-const SWITCHES = { "--json": "json", "--no-tools": "noTools", "--any-tool": "anyTool" };
+const FLAGS = { "--url": "url", "--token": "token", "--revision": "revision", "--key": "key", "--kind": "kind", "--role": "role", "--models": "models", "--branch-strategy": "branchStrategy", "--tools": "tools", "--offset": "offset", "--limit": "limit" };
+const SWITCHES = { "--json": "json", "--no-tools": "noTools", "--any-tool": "anyTool", "--dry-run": "dryRun" };
 /** Positional arguments each command takes. */
 const SHAPES = { list: 0, context: 1, rules: 2, "note add": 2, "note delete": 2, approve: 2, reject: 2,
-  "member list": 1, "member set": 2, "member remove": 2, settings: 1 };
+  "member list": 1, "member set": 2, "member remove": 2, settings: 1, mine: 0, runs: 1, "import-runs": 1 };
 
 /** Parses the arguments after `project`. A `--` ends the options, for text that starts with a dash. */
 export function parseProjectArgs(args) {
@@ -73,6 +76,10 @@ export function parseProjectArgs(args) {
   const tools = [out.tools !== undefined, out.noTools, out.anyTool].filter(Boolean).length;
   if (command !== "settings" && (tools || out.models !== undefined || out.branchStrategy !== undefined)) throw new Error("--models, --branch-strategy and the tool options are for settings");
   if (tools > 1) throw new Error("give one of --tools, --no-tools and --any-tool");
+  for (const name of ["offset", "limit"]) {
+    if (out[name] !== undefined && (command !== "runs" || !/^\d+$/.test(out[name]))) throw new Error(`--${name} is a whole number, for runs`);
+  }
+  if (out.dryRun && command !== "import-runs") throw new Error("--dry-run is for import-runs");
   return { ...out, command };
 }
 
@@ -85,6 +92,17 @@ export function visible(value) {
 function noteLine(n) {
   const from = n.agent ? `${visible(n.agent)}${n.user_id ? ` for ${visible(n.user_id)}` : ""}` : visible(n.user_id ?? "operator");
   return `  ${n.id}  ${visible(n.key)} (${n.kind}, from ${from}${n.tainted ? ", read untrusted content" : ""})\n    ${visible(n.text)}`;
+}
+
+export function describeRuns(page) {
+  const lines = [`${page.items.length} of ${page.total} runs`];
+  for (const r of page.items) {
+    lines.push(`${r.session_id}  ${visible(r.agent)}  ${r.status}  ${r.created_at}  ${visible(r.user_id ?? "no user")}${r.tainted ? "  read untrusted content" : ""}`);
+    if (r.omitted_turns) lines.push(`  (${r.omitted_turns} earlier turns not shown)`);
+    if (r.unreadable) lines.push("  (its events could not be read)");
+    for (const t of r.turns) lines.push(`  ${t.role}: ${visible(t.text)}${t.truncated ? " (cut short)" : ""}`);
+  }
+  return lines.join("\n");
 }
 
 export function describeContext(context) {
@@ -135,8 +153,24 @@ export async function projectCommand(args, io = {}) {
     print(items, items.map((p) => `${p.id}  ${visible(p.name)}  owner ${visible(p.owner)}  agents ${p.agents.length}`).join("\n") || "no projects");
     return 0;
   }
+  if (opts.command === "mine") {
+    const items = await client.projects.mine();
+    print(items, items.map((p) => `${p.id}  ${visible(p.name)}  ${p.role}`).join("\n") || "no projects");
+    return 0;
+  }
   const id = await projectId(client, target);
-  if (opts.command === "member list") {
+  if (opts.command === "runs") {
+    const page = await client.projects.runs(id, {
+      ...(opts.offset === undefined ? {} : { offset: Number(opts.offset) }),
+      ...(opts.limit === undefined ? {} : { limit: Number(opts.limit) }),
+    });
+    print(page, describeRuns(page));
+  } else if (opts.command === "import-runs") {
+    const result = await client.projects.importRuns(id, { dryRun: !!opts.dryRun });
+    const skipped = Object.entries(result.skipped).map(([why, n]) => `${why} ${n}`).join(", ");
+    print(result, [`${result.dry_run ? "would import" : "imported"} ${result.imported.length} runs`,
+      ...result.imported.map((s) => `  ${s}`), ...(skipped ? [`left out: ${skipped}`] : [])].join("\n"));
+  } else if (opts.command === "member list") {
     const found = await client.projects.get(id);
     print({ owner: found.owner, members: found.members }, describeMembers(found));
   } else if (opts.command === "member set") {

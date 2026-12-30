@@ -898,3 +898,203 @@ async fn the_waiting_queue_and_the_startup_context_are_bounded() {
         assert_eq!(outcome.is_ok(), i < MAX_PROPOSALS, "{i}");
     }
 }
+
+/// The session's worker reports its result and the session ends.
+async fn finish(w: &World, run: Run, result: &str) {
+    w.flux.0.lock().unwrap().events.entry(run.cell).or_default().push(
+        json!({"seq": 1, "kind": "session.result", "data": result, "timestamp": "2026-01-01T00:00:00Z"}),
+    );
+    eventually(|| async {
+        let s = w.state.store.get_session(run.id).await.unwrap();
+        s.status.is_terminal() && s.sandbox_released
+    })
+    .await;
+}
+
+fn run_ids(list: &Value) -> Vec<String> {
+    let mut ids: Vec<String> = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["session_id"].as_str().unwrap().to_string())
+        .collect();
+    ids.sort();
+    ids
+}
+
+fn sorted(runs: &[Run]) -> Vec<String> {
+    let mut ids: Vec<String> = runs.iter().map(|r| r.id.to_string()).collect();
+    ids.sort();
+    ids
+}
+
+#[tokio::test]
+async fn a_project_lists_its_conversations_and_a_person_sees_only_their_own() {
+    let w = World::new().await;
+    let bob = w.start("coder", Some("bob")).await;
+    finish(&w, bob, "bob's answer").await;
+    let ana = w.start("reviewer", Some("ana")).await;
+    finish(&w, ana, "ana's answer").await;
+    let elsewhere = w.start("other", Some("ana")).await;
+    finish(&w, elsewhere, "ops answer").await;
+    let path = format!("/v1/projects/{}/runs", w.web);
+
+    let (status, all) = w.call("GET", &path, &op(), None).await;
+    assert_eq!(status, StatusCode::OK, "{all}");
+    assert_eq!(run_ids(&all), sorted(&[bob, ana]));
+    // Newest first, and paged.
+    let (_, page) = w
+        .call("GET", &format!("{path}?limit=1&offset=1"), &op(), None)
+        .await;
+    assert_eq!(page["total"], 2);
+    assert_eq!(run_ids(&page), sorted(&[bob]));
+
+    let (_, own) = w.call("GET", &path, &person("bob"), None).await;
+    assert_eq!(run_ids(&own), sorted(&[bob]));
+    assert_eq!(own["total"], 1);
+    assert!(!own.to_string().contains("ana's answer"), "{own}");
+    let turns = &own["items"][0]["turns"];
+    assert_eq!(turns[0]["role"], "user");
+    assert_eq!(turns[0]["text"], json!({"task": "go"}).to_string());
+    assert_eq!(turns[1]["role"], "agent");
+    assert_eq!(turns[1]["text"], "bob's answer");
+
+    // A member with no runs of their own sees none; an outsider is not told the project exists.
+    let (_, kim) = w.call("GET", &path, &person("kim"), None).await;
+    assert_eq!(kim["total"], 0, "{kim}");
+    assert_eq!(
+        w.call("GET", &path, &person("zed"), None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    // A person who leaves no longer reads the project's runs, their own included.
+    w.set_web_members(json!([])).await;
+    assert_eq!(
+        w.call("GET", &path, &person("bob"), None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    // A token without the read scope is refused.
+    assert_eq!(
+        w.call("GET", &path, &user("ana", &[Scope::Run]), None)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[tokio::test]
+async fn ended_runs_from_before_the_project_are_imported_only_on_request() {
+    let w = World::new().await;
+    // `loose` is in no project when these run.
+    let old = w.start("loose", Some("bob")).await;
+    finish(&w, old, "old answer").await;
+    let stranger = w.start("loose", Some("zed")).await;
+    finish(&w, stranger, "not a member").await;
+    let running = w.start("loose", None).await;
+    let before = w.state.store.get_session(old.id).await.unwrap();
+    assert!(before.project_id.is_none());
+
+    let (status, body) = w
+        .call(
+            "PUT",
+            &format!("/v1/projects/{}", w.web),
+            &op(),
+            Some(json!({"name": "Web", "owner": "ana", "agents": ["coder", "reviewer", "loose"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let path = format!("/v1/projects/{}/runs/import", w.web);
+    assert_eq!(
+        w.call("POST", &path, &person("ana"), Some(json!({})))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+
+    let (status, plan) = w
+        .call("POST", &path, &op(), Some(json!({"dry_run": true})))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    assert_eq!(plan["imported"], json!([old.id]));
+    assert_eq!(
+        plan["skipped"],
+        json!({"not_ended": 1, "user_not_member": 1})
+    );
+    assert!(w
+        .state
+        .store
+        .get_session(old.id)
+        .await
+        .unwrap()
+        .project_id
+        .is_none());
+
+    let (_, done) = w.call("POST", &path, &op(), Some(json!({}))).await;
+    assert_eq!(done["imported"], json!([old.id]));
+    let after = w.state.store.get_session(old.id).await.unwrap();
+    assert_eq!(after.project_id, Some(w.web));
+    // Retention counts from when the run ended, not from the import.
+    assert_eq!(after.updated_at, before.updated_at);
+    assert!(w
+        .state
+        .store
+        .get_session(running.id)
+        .await
+        .unwrap()
+        .project_id
+        .is_none());
+    assert!(w.audit().await.contains("project.run.imported"));
+    let (_, again) = w.call("POST", &path, &op(), Some(json!({}))).await;
+    assert_eq!(again["imported"], json!([]));
+
+    let (_, runs) = w
+        .call(
+            "GET",
+            &format!("/v1/projects/{}/runs", w.web),
+            &person("bob"),
+            None,
+        )
+        .await;
+    assert_eq!(run_ids(&runs), sorted(&[old]));
+}
+
+#[tokio::test]
+async fn a_person_is_told_their_own_projects_and_whether_they_may_decide() {
+    let w = World::new().await;
+    for (who, role, decides) in [
+        ("ana", "owner", true),
+        ("kim", "approver", true),
+        ("bob", "member", false),
+    ] {
+        let (status, mine) = w
+            .call("GET", "/v1/project-memberships", &person(who), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{mine}");
+        let web = mine["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == "Web")
+            .unwrap();
+        assert_eq!(web["role"], role);
+        assert!(web.get("members").is_none() && web.get("agents").is_none());
+        let (_, context) = w
+            .call(
+                "GET",
+                &format!("/v1/projects/{}/context", w.web),
+                &person(who),
+                None,
+            )
+            .await;
+        assert_eq!(context["may_decide"], decides, "{who}");
+    }
+    let (_, none) = w
+        .call("GET", "/v1/project-memberships", &person("zed"), None)
+        .await;
+    assert_eq!(none["items"], json!([]));
+    assert_eq!(
+        w.call("GET", "/v1/project-memberships", &op(), None)
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+}

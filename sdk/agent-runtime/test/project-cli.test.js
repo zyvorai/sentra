@@ -112,3 +112,36 @@ test("the sentra-agent binary runs the project command against a server", async 
   assert.equal(missing.code, 1);
   assert.match(missing.stderr, /project not found/);
 });
+
+test("runs, import-runs and mine send the route the runtime expects and escape what was said", async () => {
+  const calls = [];
+  const out = [];
+  const fetch = async (url, init) => {
+    const { pathname, search } = new URL(url);
+    calls.push([init.method, pathname.replace(ID, "P") + search, init.body && JSON.parse(init.body)]);
+    if (pathname === "/v1/project-memberships") return Response.json({ items: [{ id: ID, name: "Web", role: "member" }] });
+    if (pathname.endsWith("/import")) return Response.json({ dry_run: true, imported: [NOTE], skipped: { not_ended: 2 } });
+    return Response.json({ total: 3, items: [{ session_id: NOTE, agent: "coder", status: "completed", created_at: "2026-01-01T00:00:00Z",
+      user_id: null, tainted: true, omitted_turns: 0, unreadable: false, turns: [{ role: "agent", text: "Done.\u001b[2K", truncated: true }] }] });
+  };
+  const run = (args) => projectCommand(args, { fetch, log: (l) => out.push(l), error: (l) => out.push(l), env: {} });
+  assert.equal(await run(["mine"]), 0);
+  assert.equal(await run(["runs", ID]), 0);
+  assert.equal(await run(["runs", ID, "--offset", "1", "--limit", "5"]), 0);
+  assert.equal(await run(["import-runs", ID, "--dry-run"]), 0);
+  assert.deepEqual(calls, [
+    ["GET", "/v1/project-memberships", undefined],
+    ["GET", "/v1/projects/P/runs", undefined],
+    ["GET", "/v1/projects/P/runs?offset=1&limit=5", undefined],
+    ["POST", "/v1/projects/P/runs/import", { dry_run: true }],
+  ]);
+  const text = out.join("\n");
+  assert.match(text, /agent: "Done\.\\u001b\[2K" \(cut short\)/);
+  assert.match(text, /would import 1 runs/);
+  assert.match(text, /left out: not_ended 2/);
+  for (const bad of [["runs", ID, "--dry-run"], ["import-runs", ID, "--limit", "1"], ["runs", ID, "--limit", "x"]]) {
+    calls.length = 0;
+    assert.equal(await run(bad), 1, bad.join(" "));
+    assert.equal(calls.length, 0);
+  }
+});

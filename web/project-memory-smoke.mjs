@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // Rules and memory on /app/projects in a real browser, against a mock that keeps state: approve, reject, save rules (also
-// after they changed underneath), add and delete a note. Checks what is sent, no sideways scroll and no serious or critical
+// after they changed underneath), add and delete a note; then a non-admin member's view and the runs list. Checks what is sent,
+// no sideways scroll and no serious or critical
 // axe violation at desktop and phone width, light and dark. Run: npx vite build && node project-memory-smoke.mjs [--shots=DIR]
 import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync } from 'node:fs'
@@ -110,6 +111,36 @@ try {
       await sees(other, 'Nothing is waiting.')
       assert.deepEqual(again.writes.map(([m, r]) => `${m} ${r}`), [`POST proposals/${PROPOSAL.id}/reject`], label)
       await other.close()
+
+      // A member who is not an admin: their own view, nothing to decide, and their runs.
+      const paths = []
+      const member = await newConsolePage(browser, theme, dims, (path, req) => {
+        if (path === '/auth/me') return { id: 'bob', username: 'bob', role: 'user', tenant: null }
+        if (!path.startsWith('/agent/my/')) return undefined
+        paths.push(`${req.method()} ${path.slice('/agent/my/'.length)}`)
+        if (path === '/agent/my/projects') return { items: [{ id: BASE.split('/').pop(), name: 'Support', description: '', owner: 'sus', role: 'member' }] }
+        if (path.endsWith('/context')) return { ...PROJECT_CONTEXT, may_decide: false }
+        return { total: 1, items: [{ session_id: 'd0000000-0000-4000-8000-000000000001', agent: 'triage', user_id: 'bob', status: 'completed', created_at: new Date().toISOString(), tainted: false, omitted_turns: 0, unreadable: false,
+          turns: [{ role: 'user', text: 'Where is my refund?', truncated: false }, { role: 'agent', text: 'It was sent on Monday.', truncated: false }] }] }
+      })
+      member.setDefaultTimeout(6000)
+      await openPage(member, 'projects', 3189, 900)
+      await member.addStyleTag({ content: '*,*::before,*::after{animation:none!important;transition:none!important}' })
+      await press(member, 'Rules and memory of Support')
+      await sees(member, 'Waiting for approval (1)')
+      const buttons = await member.$$eval('button', (all) => all.map((b) => b.textContent.trim()))
+      for (const no of ['Approve', 'Reject', 'Add note', 'Delete', 'Save rules', 'Edit Support', 'New project', 'Rules and memory of Research']) {
+        assert.ok(!buttons.includes(no), `${label}: a member sees "${no}"`)
+      }
+      assert.equal(await member.$('form[aria-label="Project rules"]'), null, `${label}: a member can edit rules`)
+      await press(member, 'Show runs')
+      await sees(member, 'Runs (1)')
+      await member.click('.prj-memory summary')
+      await sees(member, 'It was sent on Monday.')
+      await check(member, label + ' member')
+      assert.ok(paths.every((p) => p.startsWith('GET ')), `${label}: ${paths}`)
+      if (shots) await (await member.$('.prj-memory')).screenshot({ path: `${shots}/member-${theme}-${size}.png` })
+      await member.close()
       console.log('ok', label)
     }
   }
