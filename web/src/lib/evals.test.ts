@@ -80,6 +80,8 @@ describe('gateOf', () => {
   it('builds the gate, leaving an empty cost limit and a rollback that is off out', () => {
     expect(gateOf('10', '', false)).toEqual({ gate: { max_drop: 10 } })
     expect(gateOf('0', '25', true)).toEqual({ gate: { max_drop: 0, max_cost_increase: 25, rollback: true } })
+    expect(gateOf('10', '', false, '15')).toEqual({ gate: { max_drop: 10, max_cost_per_pass_increase: 15 } })
+    expect('error' in gateOf('10', '', false, '-2')).toBe(true)
     for (const [drop, cost] of [['', ''], ['101', ''], ['5', '-1'], ['5', 'x']]) expect('error' in gateOf(drop, cost, false)).toBe(true)
   })
 })

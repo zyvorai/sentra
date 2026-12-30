@@ -422,6 +422,8 @@ export interface EvalGate {
   max_drop: number
   /** Percent the mean cost of a case may rise. */
   max_cost_increase?: number
+  /** Percent the cost of a passed case (run cost divided by passed cases) may rise. */
+  max_cost_per_pass_increase?: number
   rollback?: boolean
 }
 
@@ -461,6 +463,15 @@ export interface EvalRun {
   results: EvalCaseResult[]
 }
 
+/** The cases a set had before a change. */
+export interface EvalCaseRevision {
+  revision: number
+  cases: EvalCase[]
+  replaced_at: string
+}
+
+/** Admin: earlier cases of a set, newest first (the last 20). */
+export const listEvalRevisions = (id: string) => apiGet<{ items: EvalCaseRevision[] }>(agentPath('evals', id, 'revisions'))
 export const listEvals = () => apiGet<{ items: EvalSet[] }>(agentPath('evals'))
 export const createEval = (body: { name: string; agent: string; cases: EvalCase[] }) =>
   apiPost<EvalSet>(agentPath('evals'), body)

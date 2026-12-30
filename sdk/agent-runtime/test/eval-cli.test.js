@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { evalCommand, parseEvalArgs, pickBaseline, resolveEval } from "../src/eval-cli.js";
@@ -120,4 +120,25 @@ test("the baseline is the newest earlier finished run of the same agent", () => 
   ];
   assert.equal(pickBaseline(runs, now).id, "newer");
   assert.equal(pickBaseline([now], now), null);
+});
+
+test("--junit writes a case per test and the gate as one more, escaped", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "junit-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, "report.xml");
+  const finished = run([
+    item("a"),
+    { ...item("b <&>\"", false), checks: [{ check: { kind: "contains", text: "x" }, passed: false, detail: "no\u0000\u001b <tag>" }] },
+    { ...item("c", false), error: "timed out" },
+  ]);
+  const r = await exec(["run", "basics", "--min-pass-rate", "0", "--junit", file], { finished });
+  assert.equal(r.code, 2);
+  const xml = await readFile(file, "utf8");
+  assert.match(xml, /tests="4" failures="2" errors="1"/);
+  assert.match(xml, /name="b &#60;&#38;&#62;&#34;"><failure message="contains: no\uFFFD\uFFFD &#60;tag&#62;"\/>/);
+  assert.match(xml, /name="c"><error message="timed out"\/>/);
+  assert.match(xml, /name="release gate"><failure message="case_errors"\/>/);
+  const ok = await exec(["run", "basics", "--junit", file], { finished: run([item("a")]) });
+  assert.equal(ok.code, 0);
+  assert.match(await readFile(file, "utf8"), /tests="2" failures="0" errors="0"[^]*name="release gate"><\/testcase>/);
 });

@@ -974,7 +974,35 @@ impl Store {
             .await
     }
 
-    /// Removes the set and the runs recorded against it.
+    fn eval_history_path(&self, id: Uuid) -> PathBuf {
+        self.root.join("eval_history").join(format!("{id}.json"))
+    }
+
+    /// The cases a set had before, oldest first.
+    pub async fn eval_revisions(&self, id: Uuid) -> Result<Vec<crate::evals::CaseRevision>> {
+        match fs::read(self.eval_history_path(id)).await {
+            Ok(raw) => serde_json::from_slice(&raw).context("decoding eval history"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Adds one earlier revision to a set's history. The caller changes one set at a time.
+    pub async fn keep_eval_revision(
+        &self,
+        id: Uuid,
+        entry: crate::evals::CaseRevision,
+    ) -> Result<()> {
+        let mut all = self.eval_revisions(id).await?;
+        all.retain(|r| r.revision != entry.revision);
+        all.push(entry);
+        let drop = all.len().saturating_sub(crate::evals::KEPT_REVISIONS);
+        all.drain(..drop);
+        fs::create_dir_all(self.root.join("eval_history")).await?;
+        atomic_write(&self.eval_history_path(id), &serde_json::to_vec(&all)?).await
+    }
+
+    /// Removes the set, its case history and the runs recorded against it.
     pub async fn delete_eval(&self, id: Uuid) -> Result<bool> {
         let mut map = self.evals.write().await;
         if map.remove(&id).is_none() {
@@ -982,6 +1010,11 @@ impl Store {
         }
         self.persist_vec("evals.json", &map.values().cloned().collect::<Vec<_>>())
             .await?;
+        match fs::remove_file(self.eval_history_path(id)).await {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
         let mut runs = self.eval_runs.write().await;
         runs.retain(|_, r| r.eval_id != id);
         self.persist_vec(

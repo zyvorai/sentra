@@ -14,8 +14,8 @@ sentra-agent github prepare <config.json> <new-directory>
 sentra-agent github resume|review <directory>
 sentra-agent github publish <directory> --approve <digest>
 sentra-agent eval run <eval id|name> [--min-pass-rate 0.9] [--max-cost usd] [--baseline latest]   gate a release on a saved evaluation
-sentra-agent eval gate|trends|export|import|cases ...                golden sets: gate settings, cost and quality per version, files
-sentra-agent release <agent> [--json]                        did the golden sets let the last deploy go live, and its scores
+sentra-agent eval gate|trends|export|import|cases|history|restore ...  golden sets: gate, cost and quality per version, files, earlier cases
+sentra-agent release <agent> [--version v] [--wait] [--json]  did the golden sets let the last deploy go live, and its scores
 sentra-agent project list|context|rules|note|approve|reject ...   project rules and memory (sentra-agent project for help)
 sentra-agent route explain <policy.json> <request.json>
 sentra-agent route simulate <policy.json> <trace.json>
@@ -38,6 +38,8 @@ sentra-agent pack bundle <dir> [--out <file>]                 write a signed <na
 sentra-agent pack keys                                        print the signer public key for MERION_POLICY_SEED
 
 Options (deploy):
+  --wait-release            if the golden sets score the new version first, wait: exit 0 once live, 2 if not
+  --release-timeout <sec>   how long to wait for that (default 1800)
   --allow-host <host>       repeatable egress allow host
   --credential <name>       repeatable host-side credential grant
   --allow-private-network  permit brokered private/link-local destinations
@@ -153,6 +155,11 @@ if (command === "deploy") {
     console.error("runtime must be node, claude, codex, gemini, or opencode");
     process.exit(1);
   }
+  const releaseTimeout = flags.releaseTimeout === undefined ? undefined : Number(flags.releaseTimeout);
+  if (releaseTimeout !== undefined && !(flags.waitRelease && releaseTimeout >= 1 && releaseTimeout <= 86400)) {
+    console.error("--release-timeout is 1 to 86400 seconds, with --wait-release");
+    process.exit(1);
+  }
   let manifest;
   try {
     manifest = buildManifest(flags, runtime);
@@ -180,8 +187,21 @@ if (command === "deploy") {
     console.error(result.error || `deploy failed with HTTP ${response.status}`);
     process.exit(1);
   }
-  console.log(`Deployed ${result.name}@${result.version} (${basename(entry)})`);
+  // 202: stored, and the live version keeps serving while the golden sets score this one.
+  const gated = response.status === 202;
+  console.log(`${gated ? "Stored (being scored, not live yet)" : "Deployed"} ${result.name}@${result.version} (${basename(entry)})`);
   console.log(`sha256:${result.digest_sha256}`);
+  if (gated && flags.waitRelease) {
+    const { releaseCommand } = await import("./release-cli.js");
+    const args = [result.name, "--version", result.version, "--wait", "--url", baseUrl,
+      ...(releaseTimeout === undefined ? [] : ["--timeout", String(releaseTimeout)])];
+    try {
+      process.exitCode = await releaseCommand(args, { env: { SENTRA_AGENT_TOKEN: token } });
+    } catch (error) {
+      console.error("release:", error.message);
+      process.exitCode = 1;
+    }
+  }
 } else {
   const { bundle } = await buildBundle(entry);
   const ext = extname(entry);
@@ -213,6 +233,10 @@ function parseFlags(argv) {
     }
     if (arg === "--taint") {
       out.taint = true;
+      continue;
+    }
+    if (arg === "--wait-release") {
+      out.waitRelease = true;
       continue;
     }
     if (arg === "--per-user-home") {
@@ -254,6 +278,7 @@ function parseFlags(argv) {
       case "--url": out.url = value; break;
       case "--token": out.token = value; break;
       case "--out": out.out = value; break;
+      case "--release-timeout": out.releaseTimeout = value; break;
       default: console.error(`unknown option: ${arg}`); usage(1);
     }
   }

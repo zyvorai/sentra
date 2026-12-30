@@ -1,6 +1,9 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+/** Total cost divided by passed cases, in USD; null when nothing passed or no price was reported. */
+export const costPerPass = (cost, passed) => (cost > 0 && passed > 0 ? cost / passed : null);
+
 /**
  * Quality and cost of each agent version on one eval set, oldest version first: the latest complete run of the set's current
  * cases per version. A run in which a case could not run says nothing about the version, so it is left out.
@@ -21,6 +24,8 @@ export function evalTrend(set, runs) {
       pass_rate: run.results.filter((c) => c.passed).length / run.total,
       // A missing price shows as zero, so zero is not a cost.
       cost_per_case: cost > 0 ? cost : null,
+      // Cost and quality together: what the run spent for each case that passed.
+      cost_per_pass: costPerPass(cost * run.total, run.results.filter((c) => c.passed).length),
     });
   }
   return [...versions.values()];

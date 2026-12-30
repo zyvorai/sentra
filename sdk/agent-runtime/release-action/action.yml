@@ -1,0 +1,36 @@
+name: Sentra agent release gate
+description: After a deploy, wait for the agent's golden sets to score the new version and fail the job when it is not live.
+author: Zyvor AI Labs
+inputs:
+  agent:
+    description: Name of the deployed agent.
+    required: true
+  version:
+    description: The version the deploy printed. Without it, the agent's latest gated release is checked.
+    default: ""
+  url:
+    description: Sentra Agent Runtime URL, reachable from the runner.
+    required: true
+  token:
+    description: Operator bearer token for the runtime. Pass it from a secret.
+    required: true
+  timeout:
+    description: Seconds to wait for the scoring.
+    default: "1800"
+runs:
+  using: composite
+  steps:
+    - name: Wait for the release gate
+      shell: bash
+      env:
+        # Inputs reach the script only as environment variables, never spliced into the command text.
+        SENTRA_AGENT_URL: ${{ inputs.url }}
+        SENTRA_AGENT_TOKEN: ${{ inputs.token }}
+        RELEASE_AGENT: ${{ inputs.agent }}
+        RELEASE_VERSION: ${{ inputs.version }}
+        RELEASE_TIMEOUT: ${{ inputs.timeout }}
+      run: |
+        set -euo pipefail
+        args=("$RELEASE_AGENT" --wait --timeout "$RELEASE_TIMEOUT")
+        if [ -n "$RELEASE_VERSION" ]; then args+=(--version "$RELEASE_VERSION"); fi
+        node "${{ github.action_path }}/../src/release-bin.js" "${args[@]}"

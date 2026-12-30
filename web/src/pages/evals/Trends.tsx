@@ -13,12 +13,13 @@ export default function Trends({ set, runs }: { set: EvalSet; runs: EvalRun[] })
       <p>The latest complete run of the current cases for each version, oldest first.</p>
       <div style={{ overflowX: 'auto' }}>
         <table className="w-full text-left text-sm">
-          <thead><tr><th scope="col">Version</th><th scope="col">Runs</th><th scope="col">Pass rate</th><th scope="col">Cost per case</th></tr></thead>
+          <thead><tr><th scope="col">Version</th><th scope="col">Runs</th><th scope="col">Pass rate</th><th scope="col">Cost per case</th><th scope="col">Cost per passed case</th></tr></thead>
           <tbody>{rows.map((r) => <tr key={r.agentVersion}>
             <th scope="row"><code>{r.agentVersion.slice(0, 8)}</code></th>
             <td>{r.runs}</td>
             <td><meter min={0} max={1} value={r.passRate} aria-hidden="true" /> {Math.round(r.passRate * 100)}%</td>
             <td>{r.costPerCase === null ? 'not priced' : `$${r.costPerCase.toFixed(4)}`}</td>
+            <td>{r.costPerPass !== null ? `$${r.costPerPass.toFixed(4)}` : r.costPerCase === null ? 'not priced' : 'nothing passed'}</td>
           </tr>)}</tbody>
         </table>
       </div>

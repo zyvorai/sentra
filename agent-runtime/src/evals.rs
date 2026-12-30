@@ -104,6 +104,10 @@ pub struct EvalGate {
     /// Off: it only raises an alert. See [`crate::release::check_live`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rollback: bool,
+    /// Cost and quality together: percent the cost of a passed case (the run's cost divided by the cases that passed) may
+    /// rise. Unset: not gated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_cost_per_pass_increase: Option<f64>,
 }
 
 fn default_gate_drop() -> f64 {
@@ -121,8 +125,73 @@ impl EvalGate {
         {
             return Err("gate max_cost_increase must be zero or more".into());
         }
+        if self
+            .max_cost_per_pass_increase
+            .is_some_and(|c| !c.is_finite() || c < 0.0)
+        {
+            return Err("gate max_cost_per_pass_increase must be zero or more".into());
+        }
         Ok(())
     }
+}
+
+/// The cases a set had before they were changed.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CaseRevision {
+    pub revision: u32,
+    pub cases: Vec<EvalCase>,
+    pub replaced_at: DateTime<Utc>,
+}
+
+/// Earlier revisions kept per set, oldest dropped first.
+pub const KEPT_REVISIONS: usize = 20;
+
+/// Gives the set new cases: keeps the ones they replace, raises the revision, saves and journals. The caller holds
+/// [`PATCH_LOCK`] and has validated the cases.
+pub(crate) async fn replace_cases(
+    state: &AppState,
+    set: &mut EvalSet,
+    cases: Vec<EvalCase>,
+) -> anyhow::Result<()> {
+    let previous = CaseRevision {
+        revision: set.revision,
+        cases: std::mem::replace(&mut set.cases, cases),
+        replaced_at: Utc::now(),
+    };
+    set.revision += 1;
+    // History first: if the set is then not saved, the entry is merely written again next time.
+    state.store.keep_eval_revision(set.id, previous).await?;
+    state.store.save_eval(set.clone()).await?;
+    // What a golden set demands changed, so it is on the record.
+    let _ = state
+        .store
+        .audit
+        .append(
+            None,
+            AuditPhase::Performed,
+            "eval.cases_changed",
+            Some(set.agent.clone()),
+            json!({"eval_id": set.id, "agent": set.agent, "revision": set.revision, "cases": set.cases.len()}),
+        )
+        .await;
+    Ok(())
+}
+
+/// `GET /v1/evals/{id}/revisions`: the cases the set had before, newest first.
+pub(crate) async fn list_revisions(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, ApiError> {
+    if state.store.get_eval(id).await.is_none() {
+        return Err(ApiError::not_found("eval not found"));
+    }
+    let mut items = state
+        .store
+        .eval_revisions(id)
+        .await
+        .map_err(ApiError::internal)?;
+    items.reverse();
+    Ok(Json(json!({ "items": items })))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -737,7 +806,7 @@ pub(crate) struct PatchEvalRequest {
 }
 
 /// One change to an eval set at a time, so the revision check holds.
-static PATCH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static PATCH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<EvalGate>>, D::Error> {
     Option::<EvalGate>::deserialize(d).map(Some)
@@ -765,29 +834,13 @@ pub(crate) async fn patch_eval(
         }
         None => None,
     };
+    if let Some(Some(gate)) = &req.gate {
+        gate.validate().map_err(ApiError::bad_request)?;
+    }
     if let Some(nightly) = req.nightly {
         set.nightly = nightly;
     }
-    if let Some(cases) = new_cases {
-        set.cases = cases;
-        set.revision += 1;
-        // What a golden set demands changed, so it is on the record.
-        let _ = state
-            .store
-            .audit
-            .append(
-                None,
-                AuditPhase::Performed,
-                "eval.cases_changed",
-                Some(set.agent.clone()),
-                json!({"eval_id": set.id, "agent": set.agent, "revision": set.revision, "cases": set.cases.len()}),
-            )
-            .await;
-    }
     if let Some(gate) = req.gate {
-        if let Some(gate) = &gate {
-            gate.validate().map_err(ApiError::bad_request)?;
-        }
         set.gate = gate;
         // Who may go live changed, so it is on the record.
         let _ = state
@@ -802,11 +855,17 @@ pub(crate) async fn patch_eval(
             )
             .await;
     }
-    state
-        .store
-        .save_eval(set.clone())
-        .await
-        .map_err(ApiError::internal)?;
+    match new_cases {
+        // Saves the nightly and gate changes too.
+        Some(cases) => replace_cases(&state, &mut set, cases)
+            .await
+            .map_err(ApiError::internal)?,
+        None => state
+            .store
+            .save_eval(set.clone())
+            .await
+            .map_err(ApiError::internal)?,
+    }
     Ok(Json(set))
 }
 

@@ -48,3 +48,39 @@ test("bad arguments exit 1 without a request, and a 404 is an error", async () =
   }
   await assert.rejects(exec(["coder"], { error: "no gated release for this agent" }, 404), /no gated release/);
 });
+
+test("--wait reads again while the version is scored, then reports the verdict", async () => {
+  const bodies = [{ ...HELD, state: "evaluating", evals: [] }, { ...HELD, state: "released", reason: null }];
+  const out = [];
+  let calls = 0;
+  const fetch = async () => Response.json(bodies[Math.min(calls++, 1)]);
+  const code = await releaseCommand(["coder", "--wait", "--version", HELD.version],
+    { fetch, intervalMs: 1, log: (l) => out.push(l), env: {} });
+  assert.equal(code, 0);
+  assert.equal(calls, 2);
+  assert.match(out.join("\n"), /: released/);
+});
+
+test("--wait gives up at the timeout and exits 2", async () => {
+  const scoring = { ...HELD, state: "evaluating", evals: [] };
+  const code = await releaseCommand(["coder", "--wait", "--timeout", "1"],
+    { fetch: async () => Response.json(scoring), intervalMs: 100, log: () => {}, env: {} });
+  assert.equal(code, 2);
+});
+
+test("--version that is not the latest gated release follows what is live", async () => {
+  const live = await exec(["coder", "--version", "aaaaaaaaaaaa"], HELD);
+  assert.equal(live.code, 0);
+  assert.match(live.out, /version aaaaaaaaaaaa: live/);
+  const gone = await exec(["coder", "--version", "cccccccccccc", "--wait"], { ...HELD, state: "evaluating" });
+  assert.equal(gone.code, 2);
+  assert.equal(gone.paths.length, 1);
+  for (const args of [["coder", "--timeout", "5"], ["coder", "--wait", "--timeout", "0"], ["coder", "--wait", "--timeout", "x"]]) {
+    assert.equal((await exec(args, HELD)).code, 1, args.join(" "));
+  }
+});
+
+test("a score with passes shows the cost per passed case", async () => {
+  const r = await exec(["coder"], HELD);
+  assert.match(r.out, /\$0\.0200 a case, \$0\.0400 a passed case/);
+});

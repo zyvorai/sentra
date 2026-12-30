@@ -239,6 +239,8 @@ export interface EvalGate {
   max_drop?: number;
   /** Percent the mean cost of a case may rise. */
   max_cost_increase?: number;
+  /** Percent the cost of a passed case (run cost divided by passed cases) may rise. */
+  max_cost_per_pass_increase?: number;
   /** Make the replaced version live again when a later run shows a regression. Default: alert only. */
   rollback?: boolean;
 }
@@ -255,6 +257,13 @@ export interface EvalSet extends EvalDefinition {
   revision: number;
   id: string;
   created_at: string;
+}
+
+/** The cases a set had before a change. */
+export interface EvalCaseRevision {
+  revision: number;
+  cases: EvalDefinition["cases"];
+  replaced_at: string;
 }
 
 export interface EvalRun {
@@ -416,6 +425,8 @@ export declare class Sentra {
     setNightly(id: string, enabled: boolean): Promise<EvalSet>;
     setGate(id: string, gate: EvalGate | null): Promise<EvalSet>;
     setCases(id: string, change: { cases: EvalDefinition["cases"]; revision: number }): Promise<EvalSet>;
+    /** Earlier cases of the set, newest first (the last 20). */
+    revisions(id: string): Promise<EvalCaseRevision[]>;
     delete(id: string): Promise<void>;
   };
   /** Decisions require an operator token or a user token with the approve scope. */

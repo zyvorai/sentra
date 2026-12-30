@@ -69,6 +69,15 @@ pub fn score(run: &EvalRun) -> Score {
     }
 }
 
+impl Score {
+    /// Cost and quality as one figure: what the run spent for each case that passed, in USD. `None` when nothing passed or
+    /// no price was reported (a missing price shows as zero).
+    pub fn cost_per_pass(&self) -> Option<f64> {
+        (self.passed > 0 && self.cost > 0.0)
+            .then(|| self.cost * self.total as f64 / self.passed as f64)
+    }
+}
+
 /// Why the candidate must not replace the baseline, if it must not.
 pub fn regression(gate: &EvalGate, baseline: &Score, candidate: &Score) -> Option<String> {
     if candidate.total == 0 || candidate.errors > 0 {
@@ -83,6 +92,10 @@ pub fn regression(gate: &EvalGate, baseline: &Score, candidate: &Score) -> Optio
             baseline.quality, candidate.quality, gate.max_drop
         ));
     }
+    cost_rise(gate, baseline, candidate).or_else(|| cost_per_pass_rise(gate, baseline, candidate))
+}
+
+fn cost_rise(gate: &EvalGate, baseline: &Score, candidate: &Score) -> Option<String> {
     let limit = gate.max_cost_increase?;
     // A baseline that reports no cost gives nothing to take a percentage of.
     if baseline.cost <= 0.0 {
@@ -93,6 +106,22 @@ pub fn regression(gate: &EvalGate, baseline: &Score, candidate: &Score) -> Optio
         format!(
             "mean cost per case rises {rise:.0}%, from ${:.4} to ${:.4} (limit {limit:.0}%)",
             baseline.cost, candidate.cost
+        )
+    })
+}
+
+fn cost_per_pass_rise(gate: &EvalGate, baseline: &Score, candidate: &Score) -> Option<String> {
+    let limit = gate.max_cost_per_pass_increase?;
+    // As above: with no passed case or no price on the baseline there is nothing to compare with.
+    let before = baseline.cost_per_pass()?;
+    if candidate.passed == 0 && candidate.cost > 0.0 {
+        return Some("it spends money and passes no case".into());
+    }
+    let after = candidate.cost_per_pass()?;
+    let rise = (after - before) * 100.0 / before;
+    (rise > limit).then(|| {
+        format!(
+            "cost per passed case rises {rise:.0}%, from ${before:.4} to ${after:.4} (limit {limit:.0}%)"
         )
     })
 }

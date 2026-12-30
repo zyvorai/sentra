@@ -10,7 +10,12 @@ export interface VersionTrend {
   passRate: number
   /** USD; null when no price was reported (a missing price shows as zero). */
   costPerCase: number | null
+  /** Cost and quality together: USD spent for each case that passed; null when nothing passed or no price was reported. */
+  costPerPass: number | null
 }
+
+/** Total cost divided by passed cases. The same rule as the runtime's gate. */
+export const costPerPass = (cost: number, passed: number): number | null => (cost > 0 && passed > 0 ? cost / passed : null)
 
 /**
  * Quality and cost of each agent version, oldest first: the latest complete run of the set's current cases per version.
@@ -29,6 +34,7 @@ export function evalTrend(set: EvalSet, runs: EvalRun[]): VersionTrend[] {
       runs: (versions.get(run.agent_version)?.runs ?? 0) + 1,
       passRate: run.results.filter((c) => c.passed).length / run.total,
       costPerCase: cost > 0 ? cost : null,
+      costPerPass: costPerPass(cost * run.total, run.results.filter((c) => c.passed).length),
     })
   }
   return [...versions.values()]

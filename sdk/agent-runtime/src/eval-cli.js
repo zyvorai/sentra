@@ -4,7 +4,7 @@
 // `sentra-agent eval run <eval id|name>`: run a saved evaluation against the agent's live version and exit non-zero
 // when the result is below the gate, so a pipeline can stop a release. Exit codes: 0 gate passed, 2 gate failed,
 // 1 usage or runtime error (the same convention as `route`).
-import { appendFile } from "node:fs/promises";
+import { appendFile, writeFile } from "node:fs/promises";
 import { Sentra, evaluateRun } from "./index.js";
 
 const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
@@ -21,13 +21,14 @@ Options:
   --max-regressions <n>    cases that passed in the baseline and fail now (default 0; with --baseline)
   --timeout <seconds>      how long to wait for the run (default 600)
   --json                   print the full report as JSON
+  --junit <file>           also write the cases as a JUnit XML report (for CI test summaries)
   --url <url>              Sentra Agent Runtime URL (or FABRIC_AGENT_URL)
   --token <token>          bearer token (or FABRIC_AGENT_TOKEN)
 
-Golden sets: eval gate|trends|export|import|cases (run "sentra-agent eval gate" for help).`;
+Golden sets: eval gate|trends|export|import|cases|history|restore (run "sentra-agent eval gate" for help).`;
 
 const VALUE_FLAGS = new Set([
-  "--min-pass-rate", "--max-cost", "--baseline", "--max-regressions", "--timeout", "--url", "--token",
+  "--min-pass-rate", "--max-cost", "--baseline", "--max-regressions", "--timeout", "--url", "--token", "--junit",
 ]);
 
 function number(value, label, { min = 0, max = Infinity, integer = false } = {}) {
@@ -59,6 +60,7 @@ export function parseEvalArgs(args) {
       case "--timeout": out.timeout = number(value, "timeout", { min: 1, max: 86400 }); break;
       case "--url": out.url = value; break;
       case "--token": out.token = value; break;
+      case "--junit": out.junit = value; break;
     }
   }
   return out;
@@ -102,6 +104,33 @@ function markdown(set, run, report) {
   return `### Agent eval ${mark}\n\n\`\`\`\n${describe(set, run, report)}\n\`\`\`\n`;
 }
 
+// XML 1.0 has no way to carry most control characters, even escaped.
+const xml = (text) => String(text)
+  .replace(/[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, "\uFFFD")
+  .replace(/[&<>"'\t\n\r]/g, (c) => `&#${c.codePointAt(0)};`);
+
+/**
+ * The run as a JUnit report: one test per case, and one for the gate itself, which is the only one that follows
+ * `--min-pass-rate`, `--max-cost` and `--baseline`. A case fails here whenever it failed.
+ */
+export function junit(set, run, report) {
+  const rows = run.results.map((r) => {
+    const failed = (r.checks ?? []).filter((c) => !c.passed).map((c) => `${c.check.kind}: ${c.detail ?? "failed"}`);
+    const body = r.error != null ? `<error message="${xml(r.error)}"/>`
+      : r.passed ? "" : `<failure message="${xml(failed.join("; ") || "failed")}"/>`;
+    return { name: r.name, body };
+  });
+  rows.push({ name: "release gate", body: report.ok ? "" : `<failure message="${xml(report.reasons.join(", "))}"/>` });
+  const count = (tag) => rows.filter((r) => r.body.startsWith(`<${tag}`)).length;
+  const suite = xml(set.name);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="${suite}" tests="${rows.length}" failures="${count("failure")}" errors="${count("error")}">
+  <properties><property name="agent" value="${xml(run.agent)}"/><property name="agent_version" value="${xml(run.agent_version)}"/></properties>
+${rows.map((r) => `  <testcase classname="${suite}" name="${xml(r.name)}">${r.body}</testcase>`).join("\n")}
+</testsuite>
+`;
+}
+
 /** The latest finished run of the same evaluation that started before `run`, for `--baseline latest`. */
 export function pickBaseline(runs, run) {
   return runs
@@ -141,6 +170,7 @@ export async function evalCommand(args, io = {}) {
   });
   if (opts.json) log(JSON.stringify({ eval: { id: set.id, name: set.name }, run_id: run.id, agent: run.agent, agent_version: run.agent_version, ...report }, null, 2));
   else log(describe(set, run, report));
+  if (opts.junit) await writeFile(opts.junit, junit(set, run, report));
   const summary = io.summaryFile ?? env.GITHUB_STEP_SUMMARY;
   if (summary) await appendFile(summary, markdown(set, run, report));
   return report.ok ? 0 : 2;

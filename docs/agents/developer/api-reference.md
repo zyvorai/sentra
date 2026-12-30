@@ -14,7 +14,7 @@ python3 scripts/docs/agent_routes.py          # write this page
 python3 scripts/docs/agent_routes.py --check  # exit 1 if this page is out of date
 ```
 
-254 routes in all: 249 on the runtime API, 5 on the broker port, and 113 in the console gateway table. Not yet described: 179 of 254 runtime and broker routes.
+255 routes in all: 250 on the runtime API, 5 on the broker port, and 114 in the console gateway table. Not yet described: 179 of 255 runtime and broker routes.
 
 ## How callers are told apart
 
@@ -155,6 +155,7 @@ Served on `ZYVOR_AGENT_LISTEN` (default `127.0.0.1:9096`).
 | POST | `/v1/evals` | `evals::create_eval` | operator only | Creates an eval set `{name, agent, cases}`. Answers 404 for an unknown agent and 400 when validation fails. |
 | PATCH | `/v1/evals/{id}` | `evals::patch_eval` | operator only | Sets `nightly` or the `gate`, or replaces `cases` (with the current `revision`; 409 otherwise). |
 | DELETE | `/v1/evals/{id}` | `evals::delete_eval` | operator only |  |
+| GET | `/v1/evals/{id}/revisions` | `evals::list_revisions` | operator only | Lists the cases the eval set had before each change, newest first (the last 20). |
 | POST | `/v1/evals/{id}/run` | `evals::start_eval_run` | operator only | Starts a run of the eval set against the agent's live version and answers 202 at once; the cases run in the background. Answers 429 when that eval is already running. |
 
 ### evidence
@@ -604,6 +605,7 @@ The console daemon (`sentrad`) forwards a fixed set of runtime routes at `/api/a
 | POST | `/api/agent/evals` | `/v1/evals` | Admin |  |
 | PATCH | `/api/agent/evals/{id}` | `/v1/evals/{id}` | Admin |  |
 | DELETE | `/api/agent/evals/{id}` | `/v1/evals/{id}` | Admin |  |
+| GET | `/api/agent/evals/{id}/revisions` | `/v1/evals/{id}/revisions` | Admin |  |
 | POST | `/api/agent/evals/{id}/run` | `/v1/evals/{id}/run` | Admin |  |
 | GET | `/api/agent/evidence` | `/v1/evidence` | Admin |  |
 | GET | `/api/agent/feedback` | `/v1/feedback` | Admin |  |

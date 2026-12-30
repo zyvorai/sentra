@@ -266,6 +266,8 @@ pub(crate) async fn save_as_eval(
     let case = case_from_run(&session, cost, feedback.last(), req.case_name.as_deref())
         .map_err(ApiError::bad_request)?;
     if let Some(eval_id) = req.eval_id {
+        // One change to a set at a time, as for a patch.
+        let _guard = evals::PATCH_LOCK.lock().await;
         let mut set = state
             .store
             .get_eval(eval_id)
@@ -282,12 +284,10 @@ pub(crate) async fn save_as_eval(
                 "a case with this name is already in the set",
             ));
         }
-        set.cases.push(case);
-        set.revision += 1;
-        evals::validate(&set.name, &set.cases).map_err(ApiError::bad_request)?;
-        state
-            .store
-            .save_eval(set.clone())
+        let mut cases = set.cases.clone();
+        cases.push(case);
+        evals::validate(&set.name, &cases).map_err(ApiError::bad_request)?;
+        evals::replace_cases(&state, &mut set, cases)
             .await
             .map_err(ApiError::internal)?;
         return Ok((StatusCode::OK, Json(set)));

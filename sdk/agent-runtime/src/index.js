@@ -103,6 +103,8 @@ export class Sentra {
       // `null` removes the gate. `revision` for new cases is the one they were made from.
       setGate: (id, gate) => this.request("PATCH", `/v1/evals/${encodeURIComponent(id)}`, { gate }),
       setCases: (id, { cases, revision }) => this.request("PATCH", `/v1/evals/${encodeURIComponent(id)}`, { cases, revision }),
+      // The cases the set had before each change, newest first.
+      revisions: async (id) => (await this.request("GET", `/v1/evals/${encodeURIComponent(id)}/revisions`)).items,
       delete: (id) => this.request("DELETE", `/v1/evals/${encodeURIComponent(id)}`),
     };
     this.approvals = {

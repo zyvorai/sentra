@@ -145,6 +145,7 @@ const GATE: EvalGate = EvalGate {
     max_drop: 10.0,
     max_cost_increase: Some(50.0),
     rollback: false,
+    max_cost_per_pass_increase: None,
 };
 
 #[tokio::test]
@@ -358,6 +359,7 @@ fn a_case_that_did_not_run_holds_the_version_whatever_the_limit() {
         max_drop: 100.0,
         max_cost_increase: None,
         rollback: false,
+        max_cost_per_pass_increase: None,
     };
     assert!(regression(&loose, &base, &base).is_none());
     let broken = Score {
@@ -436,4 +438,92 @@ async fn over_http_a_held_version_answers_202_and_needs_an_override_to_go_live()
     );
     let (status, _) = call(&api, "PATCH", &path, json!({"gate": {"max_drop": 200}})).await;
     assert_eq!(status, 400);
+}
+
+#[test]
+fn cost_per_passed_case_weighs_cost_against_quality() {
+    let at = |passed: usize, cost: f64| Score {
+        passed,
+        total: 4,
+        errors: 0,
+        quality: passed as f64 * 25.0,
+        cost,
+    };
+    assert_eq!(at(2, 0.01).cost_per_pass(), Some(0.02));
+    assert_eq!(at(0, 0.01).cost_per_pass(), None);
+    assert_eq!(at(2, 0.0).cost_per_pass(), None);
+
+    let gate = EvalGate {
+        max_drop: 100.0,
+        max_cost_increase: None,
+        max_cost_per_pass_increase: Some(10.0),
+        ..GATE
+    };
+    // Twice the price for twice the passes is no worse.
+    assert_eq!(regression(&gate, &at(2, 0.01), &at(4, 0.02)), None);
+    // The same price for half the passes is.
+    assert!(regression(&gate, &at(4, 0.01), &at(2, 0.01))
+        .unwrap()
+        .contains("cost per passed case rises 100%"));
+    assert!(regression(&gate, &at(4, 0.01), &at(0, 0.01))
+        .unwrap()
+        .contains("passes no case"));
+    // Nothing to compare with, or no price.
+    assert_eq!(regression(&gate, &at(0, 0.01), &at(4, 0.02)), None);
+    assert_eq!(regression(&gate, &at(4, 0.01), &at(2, 0.0)), None);
+    assert!(EvalGate {
+        max_cost_per_pass_increase: Some(-1.0),
+        ..gate
+    }
+    .validate()
+    .is_err());
+}
+
+#[tokio::test]
+async fn earlier_cases_are_kept_bounded_and_go_with_the_set() {
+    let state = setup().await;
+    ship(&state, "42", 0.01).await;
+    let set = golden(&state, GATE).await;
+    let app = app::public_router(state.clone());
+    let path = format!("/v1/evals/{}", set.id);
+    let history = format!("{path}/revisions");
+    assert_eq!(
+        call(&app, "GET", &history, Value::Null).await.1["items"],
+        json!([])
+    );
+    for n in 1..=(evals::KEPT_REVISIONS as u32 + 2) {
+        let cases =
+            json!([{"name": format!("case {n}"), "input": {}, "checks": [{"kind": "completed"}]}]);
+        let (status, body) = call(
+            &app,
+            "PATCH",
+            &path,
+            json!({"cases": cases, "revision": n, "nightly": true}),
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["nightly"], true);
+    }
+    let items = call(&app, "GET", &history, Value::Null).await.1["items"].clone();
+    let items = items.as_array().unwrap();
+    assert_eq!(items.len(), evals::KEPT_REVISIONS);
+    assert_eq!(items[0]["revision"], evals::KEPT_REVISIONS as u32 + 2);
+    assert_eq!(items[0]["cases"][0]["name"], "case 21");
+    assert_eq!(items.last().unwrap()["revision"], 3);
+    // A refused change leaves no trace.
+    let (status, _) = call(
+        &app,
+        "PATCH",
+        &path,
+        json!({"cases": [], "revision": evals::KEPT_REVISIONS as u32 + 3}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(
+        state.store.eval_revisions(set.id).await.unwrap().len(),
+        evals::KEPT_REVISIONS
+    );
+    assert!(state.store.delete_eval(set.id).await.unwrap());
+    assert!(state.store.eval_revisions(set.id).await.unwrap().is_empty());
+    assert_eq!(call(&app, "GET", &history, Value::Null).await.0, 404);
 }

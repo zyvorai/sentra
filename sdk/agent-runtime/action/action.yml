@@ -26,6 +26,9 @@ inputs:
   timeout:
     description: Seconds to wait for the run.
     default: "600"
+  junit:
+    description: Also write a JUnit XML report to this file. Empty means none.
+    default: ""
 runs:
   using: composite
   steps:
@@ -41,9 +44,11 @@ runs:
         EVAL_BASELINE: ${{ inputs.baseline }}
         EVAL_MAX_REGRESSIONS: ${{ inputs.max-regressions }}
         EVAL_TIMEOUT: ${{ inputs.timeout }}
+        EVAL_JUNIT: ${{ inputs.junit }}
       run: |
         set -euo pipefail
         args=(run "$EVAL_TARGET" --min-pass-rate "$EVAL_MIN_PASS_RATE" --max-regressions "$EVAL_MAX_REGRESSIONS" --timeout "$EVAL_TIMEOUT")
         if [ -n "$EVAL_MAX_COST" ]; then args+=(--max-cost "$EVAL_MAX_COST"); fi
         if [ -n "$EVAL_BASELINE" ]; then args+=(--baseline "$EVAL_BASELINE"); fi
+        if [ -n "$EVAL_JUNIT" ]; then args+=(--junit "$EVAL_JUNIT"); fi
         node "${{ github.action_path }}/../src/eval-bin.js" "${args[@]}"
