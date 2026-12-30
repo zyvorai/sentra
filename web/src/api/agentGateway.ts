@@ -765,3 +765,29 @@ export const createEmailWebhook = (agent: string, senders: string[], maxRuns?: n
     ...(maxRuns === undefined ? {} : { bounds: { max_runs: maxRuns } }),
   })
 export const deleteWebhook = (id: string) => apiDelete(agentPath('webhooks', id))
+
+export interface DataRule {
+  id: string
+  label: string
+  paths?: string[]
+  markers?: string[]
+  detectors?: string[]
+  deny: string[]
+  allow_agents: string[]
+}
+export interface DataPolicyView {
+  configured: boolean
+  error: string | null
+  rules: DataRule[]
+  content: DataRule[]
+  decisions: {
+    seq: number
+    at: string
+    phase: string
+    session_id: string | null
+    detail: { access?: string; stage?: string; agent?: string; rules?: string[]; labels?: string[]; reason?: string }
+  }[]
+}
+
+/** Admin: the data-sensitivity rules in force and the latest decisions about classified data. */
+export const getDataPolicy = () => apiGet<DataPolicyView>(agentPath('data-policy'))

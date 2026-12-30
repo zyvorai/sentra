@@ -18,6 +18,7 @@ sentra-agent eval gate|trends|export|import|cases|history|restore ...  golden se
 sentra-agent git changesets|publish|retry ...                        publish an applied changeset to Git (sentra-agent git for help)
 sentra-agent release <agent> [--version v] [--wait] [--json]  did the golden sets let the last deploy go live, and its scores
 sentra-agent project list|context|rules|note|approve|reject ...   project rules and memory (sentra-agent project for help)
+sentra-agent data policy|access ...                          data-sensitivity rules and who touched classified data
 sentra-agent route explain <policy.json> <request.json>
 sentra-agent route simulate <policy.json> <trace.json>
 sentra-agent workflow validate <plan.json>
@@ -99,6 +100,7 @@ const commands = {
   project: async () => (await import("./project-cli.js")).projectCommand,
   release: async () => (await import("./release-cli.js")).releaseCommand,
   git: async () => (await import("./git-cli.js")).gitCommand,
+  data: async () => (await import("./data-cli.js")).dataCommand,
 };
 if (Object.hasOwn(commands, command)) {
   const run = await commands[command]();

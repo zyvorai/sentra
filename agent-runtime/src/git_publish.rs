@@ -891,6 +891,7 @@ pub(crate) async fn publish_changeset(
     } else {
         format!("{description}\n\n{footer}")
     };
+    let mut contents = Vec::new();
     let prepared = async {
         tokio::fs::create_dir_all(&dir).await?;
         let repo = Repo {
@@ -930,6 +931,7 @@ pub(crate) async fn publish_changeset(
             }),
         };
         tokio::fs::write(dir.join("plan.json"), serde_json::to_vec(&plan)?).await?;
+        contents = committed(&repo, &built.commit, &built.files).await?;
         anyhow::Ok(built)
     }
     .await;
@@ -950,6 +952,14 @@ pub(crate) async fn publish_changeset(
             return Err(ApiError::conflict(format!("cannot publish: {why}")));
         }
     };
+
+    // What the files say, before anyone is shown the diff or asked.
+    if let Err(refused) =
+        crate::data_policy::enforce_contents(&state, &session, "prepare", &cs_text, &contents).await
+    {
+        discard(&dir).await;
+        return Err(refused);
+    }
 
     let mut target = match (&onto, &remote.pull_request) {
         (Some(t), _) => format!("push one more commit to {branch} of {}", t.url),
@@ -1020,6 +1030,19 @@ pub(crate) async fn publish_changeset(
         .map_err(ApiError::internal)?;
     crate::app::audit_approval_planned(&state, &record).await;
     Ok((StatusCode::CREATED, Json(record)))
+}
+
+/// `(path, content)` of each file the commit adds or changes.
+async fn committed(repo: &Repo, commit: &str, files: &[Value]) -> Result<Vec<(String, Vec<u8>)>> {
+    let mut out = Vec::new();
+    for f in files.iter().filter(|f| f["change"] != "deleted") {
+        let path = f["path"].as_str().context("a file has no path")?;
+        let blob = repo
+            .git(&["cat-file", "blob", &format!("{commit}:{path}")], None)
+            .await?;
+        out.push((path.to_string(), blob));
+    }
+    Ok(out)
 }
 
 /// Push the planned commit to its new branch. A branch that already holds that commit is left alone, so a retry after a
@@ -1310,6 +1333,16 @@ async fn run(state: &AppState, record: &ApprovalRecord) -> Result<Value> {
         token: token.clone(),
         url: plan.url.clone(),
     };
+    // Content rules may be new since the person was asked. The commit is the one they approved.
+    let files = record
+        .planned_action
+        .as_ref()
+        .and_then(|p| p["files"].as_array())
+        .context("the approval lists no files")?;
+    let contents = committed(&repo, &plan.commit, files).await?;
+    crate::data_policy::enforce_contents(state, &session, "push", &changeset, &contents)
+        .await
+        .map_err(|e| anyhow::anyhow!("{}", e.message()))?;
     let pushed = match &plan.follow_up {
         Some(onto) => {
             ensure!(

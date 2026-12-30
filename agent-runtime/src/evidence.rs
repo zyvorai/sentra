@@ -171,6 +171,7 @@ fn data_access(entries: &[&AuditEntry]) -> Value {
                 "labels",
                 "paths",
                 "paths_total",
+                "host",
             ] {
                 if let Some(v) = e.detail.get(key) {
                     item[key] = v.clone();

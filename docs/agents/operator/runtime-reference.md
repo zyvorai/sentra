@@ -239,7 +239,7 @@ It does not see CONNECT-proxy traffic, which exposes only `host:port`; put `egre
 
 ## Data sensitivity
 
-Label guest paths by sensitivity, and have the host refuse to apply changes to them or publish them. Set `ZYVOR_AGENT_DATA_POLICY_FILE` to a file such as:
+Label guest paths and content by sensitivity, and have the host refuse to carry what is protected. Set `ZYVOR_AGENT_DATA_POLICY_FILE` to a file such as:
 
 ```json
 {"rules": [
@@ -252,19 +252,54 @@ Label guest paths by sensitivity, and have the host refuse to apply changes to t
 - A path without `*` covers itself and everything under it. `*` matches any run of characters, `/` included. Matching is case sensitive. To classify a repository, name the directory it is checked out in.
 - `deny` lists `write` (applying a changeset that adds, modifies or deletes the path) and `publish` (committing and pushing the file to a Git remote). Both are refused when `deny` is absent. `"deny": []` only classifies and records.
 - `allow_agents` are agents that rule does not refuse. Their access is still recorded. Another rule covering the same path still applies.
-- The file is read at every decision. If it is set but cannot be read or is invalid, every apply and publication is refused.
+- The file is read at every decision.
 
-Where it is checked: when a changeset is produced (a refused one is rejected in FluxVM before anyone is asked), when a person or a changeset auto-approval policy approves it, on `retry-apply`, before the host reads files for a Git publication, and again before the push. A changeset with one refused file is refused whole. No approval or auto-approval policy overrides it. Deleting a directory that holds a rule's path counts as deleting that path.
+### Path rules
 
-Every decision about a classified path is journaled as `data.access` (`denied`, or `approved` when the rules let it through) with the agent, rule ids, labels, stage and up to 100 paths, and evidence packs list them under `data_access`. File contents are never recorded.
+Where `rules` are checked: when a changeset is produced (a refused one is rejected in FluxVM before anyone is asked), when a person or a changeset auto-approval policy approves it, on `retry-apply`, before the host reads files for a Git publication, and again before the push. A changeset with one refused file is refused whole. No approval or auto-approval policy overrides it. Deleting a directory that holds a rule's path counts as deleting that path.
 
-**What this does not cover.** It is a check on what the host carries out of or into a cell's changesets, not a sandbox for files:
+### Content rules
 
-- Reads inside the cell. The agent can read any file the guest lets it, and nothing records that.
-- Writes the agent makes directly with its own tools, outside a changeset.
-- Data leaving by other routes: brokered egress and CONNECT requests, model calls, tool and MCP calls, mail, chat messages, session results and output, artifacts, memory and project notes, skills and volumes, recordings and previews. Use egress rules, `dlp`, taint and credential scopes for those.
-- The output of a speculative command (`stdout`, `stderr`), which is returned to the caller even when the changeset is refused.
-- Copies. A protected file copied or renamed to an unprotected path is not recognised; rules match paths, not contents. A symbolic or hard link is matched by the path FluxVM or Git reports, not by its target.
+`content` is an optional second list in the same file. It classifies by what data says, wherever its file is:
+
+```json
+{"rules": [],
+ "content": [
+  {"id": "marked", "label": "confidential", "markers": ["INTERNAL ONLY"]},
+  {"id": "cards", "label": "payment", "detectors": ["card"], "deny": ["publish", "egress"]},
+  {"id": "keys", "label": "secret", "detectors": ["secret"], "allow_agents": ["release-bot"]}
+]}
+```
+
+- `markers` are literal strings of 4 to 200 bytes, matched without regard to case. `detectors` are `card`, `ssn`, `email`, `phone` and `secret`: the pattern checks of [`input_pii`](../developer/model-socket-and-guardrails.md#guardrail-modes-for-personal-data), plus private keys and common token shapes for `secret`. They are heuristics, with false positives and misses. There is no trained or semantic classifier.
+- `deny` lists `publish`, `egress` and `output`; all three when absent. `"deny": []` only records. `allow_agents` works as for path rules.
+
+| `deny` | What is checked | What a match does |
+|---|---|---|
+| `publish` | The path and content of every file a Git publication adds or changes, when it is prepared and again before the push | 403; nobody is asked and nothing is pushed |
+| `egress` | The URL, header values and body of every request through the egress broker (including tool, MCP, A2A, model-socket and TLS-intercepted calls), and the text of the host's own use-case model calls. Percent-encoding in the URL, form bodies and JSON string escapes are undone first | 403; nothing is sent, not even to the [guard](#egress-guard) |
+| `output` | Each string and key of every event a session reports: results, progress and log lines, errors, and memory, project-note, suggestion and card proposals | The string is replaced by `[withheld by the data policy]` before the event is stored or acted on; a matching key withholds its whole object |
+
+A request with a `content-encoding` other than `identity` cannot be read, so it is refused when a content rule would deny this agent `egress`.
+
+### Records and visibility
+
+Every decision about a classified path is journaled as `data.access` (`denied`, or `approved` when the rules let it through) with the agent, rule ids, labels, stage and up to 100 paths, and evidence packs list them under `data_access`. Decisions about content are journaled the same way, with the host or event kind instead of a path list. File contents are never recorded. Names are recorded as they are, also when a name is what matched: file paths, hosts, and the URL path in the egress row.
+
+Operators see the rules in force and the latest decisions with `sentra-agent data policy` and `sentra-agent data access [--session <id>]`, on the console's Governance page (admin), or from `GET /v1/data-policy`. The rules are changed by editing the file.
+
+**What this does not cover.** These are checks on what the host carries, not a sandbox for files, and matching text is easy to get around on purpose:
+
+- Reads and writes inside the cell. The agent can read any file the guest lets it and write with its own tools, and nothing records that.
+- Encoded, encrypted, compressed, split or reworded content: base64 or hex in a body or file, text spread over several requests or streamed events, a paraphrase. Files that are not UTF-8 text are not published at all.
+- CONNECT proxy tunnels, where the host sees only `host:port`. Put [egress rules](#request-rules-secret-scanning-and-taint) on a host to keep it off the proxy, and allow only hosts you trust.
+- Changeset apply is checked by path only, not by content.
+- What the host does not take in through the checks above: the output of a speculative command (`stdout`, `stderr`), files read through the file, editor or preview routes, volumes, snapshots, terminal or browser screenshots and recordings, artifacts created through `POST /v1/artifacts`, and what a person types or uploads.
+- Numbers in JSON events are not scanned, only strings and keys.
+- What the host sends on its own to the sentinel, second-opinion and eval-judge models, webhooks, chat and approval notices, and the session's input.
+- Path rules match paths, not contents. A protected file copied to an unprotected path is caught only if a content rule matches what it says. A symbolic or hard link is matched by the path FluxVM or Git reports, not by its target.
+
+If the file is set but cannot be read or is invalid, every apply, publication, brokered request and host model call is refused, and session events are held (not stored, and asked for again) until it reads. Replace the file atomically.
 
 ## Containment
 

@@ -679,6 +679,7 @@ pub fn public_router(state: Arc<AppState>) -> Router {
         .route("/v1/model-usage", get(crate::model_call::usage))
         .route("/v1/model-budgets", get(crate::model_call::budgets))
         .route("/v1/judge", get(crate::eval_judge::status))
+        .route("/v1/data-policy", get(crate::data_policy::overview))
         .route("/v1/judge/test", post(crate::eval_judge::self_test))
         .route("/v1/model-grants", get(crate::model_call::list_grants))
         .route(
@@ -3110,6 +3111,16 @@ fn note_waiting(session: &mut SessionRecord, kind: &str) {
     }
 }
 
+async fn data_policy_for_events(
+    state: &AppState,
+    session: Uuid,
+) -> Result<Option<crate::data_policy::DataPolicy>> {
+    crate::data_policy::load(state).await.map_err(|why| {
+        tracing::warn!(%session, %why, "session events held until the data policy can be read");
+        anyhow::anyhow!(why)
+    })
+}
+
 async fn sync_session(state: &Arc<AppState>, session: SessionRecord) -> Result<()> {
     let agent = state
         .store
@@ -3128,7 +3139,13 @@ async fn sync_session(state: &Arc<AppState>, session: SessionRecord) -> Result<(
         .await?;
     let events: GuestEventsResponse = serde_json::from_value(value)?;
     let mut cursor = session.guest_event_cursor;
-    for event in events.items {
+    // While the policy cannot be read, nothing is taken in: the cursor stays and the events are asked for again.
+    let data_policy = if events.items.is_empty() {
+        None
+    } else {
+        data_policy_for_events(state, session.id).await?
+    };
+    for mut event in events.items {
         if event.seq <= cursor {
             continue;
         }
@@ -3137,6 +3154,14 @@ async fn sync_session(state: &Arc<AppState>, session: SessionRecord) -> Result<(
         if event.kind.starts_with("host.") {
             continue;
         }
+        crate::data_policy::screen_event(
+            state,
+            data_policy.as_ref(),
+            &session,
+            &event.kind,
+            &mut event.data,
+        )
+        .await?;
         state
             .store
             .append_event(session.id, event.kind.clone(), event.data.clone())
@@ -3222,15 +3247,29 @@ async fn sync_session(state: &Arc<AppState>, session: SessionRecord) -> Result<(
                 .error
                 .clone()
                 .unwrap_or_else(|| "guest worker reported failure".to_string());
+            let mut data = json!({ "error": message });
+            crate::data_policy::screen_event(
+                state,
+                data_policy_for_events(state, session.id).await?.as_ref(),
+                &session,
+                "session.failed",
+                &mut data,
+            )
+            .await?;
+            let error = guest
+                .error
+                .is_some()
+                .then(|| data["error"].as_str().map(str::to_string))
+                .flatten();
             state
                 .store
-                .append_event(session.id, "session.failed", json!({"error": message}))
+                .append_event(session.id, "session.failed", data)
                 .await?;
             state
                 .store
                 .update_session(session.id, |s| {
                     s.status = SessionStatus::Failed;
-                    s.error = guest.error.clone();
+                    s.error = error.clone();
                 })
                 .await?;
         }
@@ -7285,6 +7324,66 @@ pub(crate) mod tests {
             note_waiting(&mut s, end);
             assert!(!s.waiting, "{end} ends the pause");
         }
+    }
+
+    #[tokio::test]
+    async fn protected_content_in_session_events_is_withheld_before_it_is_stored() {
+        let events = axum::Router::new()
+            .route(
+                "/v1/sandboxes/{id}/http/{port}/events",
+                axum::routing::get(|| async {
+                    Json(json!({"items": [
+                        {"seq": 1, "kind": "session.log", "data": {"line": "ordinary"}, "timestamp": "t"},
+                        {"seq": 2, "kind": "session.result",
+                         "data": {"text": "the Nightjar plan", "ok": true}, "timestamp": "t"},
+                    ]}))
+                }),
+            )
+            .route(
+                "/v1/sandboxes/{id}/http/{port}/status",
+                axum::routing::get(|| async { Json(json!({"status": "running"})) }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, events).await.unwrap() });
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("data.json");
+        std::fs::write(&file, "{").unwrap();
+        let base = crate::goals::tests::test_state_with_fluxvm(&url).await;
+        let mut config = base.config.clone();
+        config.data_policy_file = Some(file.clone());
+        let state = AppState::from_config(config).await.unwrap();
+        let session = session_with_manifest(&state, json!({})).await;
+
+        assert!(sync_session(&state, session.clone()).await.is_err());
+        assert!(state
+            .store
+            .events_after(session.id, 0)
+            .await
+            .unwrap()
+            .is_empty());
+
+        std::fs::write(
+            &file,
+            r#"{"rules":[],"content":[{"id":"mark","label":"confidential","markers":["nightjar"]}]}"#,
+        )
+        .unwrap();
+        sync_session(&state, session.clone()).await.unwrap();
+        let stored = state.store.events_after(session.id, 0).await.unwrap();
+        assert_eq!(stored[0].data, json!({"line": "ordinary"}));
+        assert_eq!(
+            stored[1].data,
+            json!({"text": crate::data_policy::WITHHELD, "ok": true})
+        );
+        let Json(view) = crate::data_policy::overview(
+            State(state.clone()),
+            Query(serde_json::from_value(json!({"session_id": session.id})).unwrap()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(view["content"][0]["id"], "mark");
+        assert_eq!(view["decisions"][0]["detail"]["access"], "output");
+        assert!(!view["decisions"].to_string().contains("Nightjar"));
     }
 
     fn sample_parent() -> SessionRecord {

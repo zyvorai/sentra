@@ -14,6 +14,7 @@
   "GET /v1/alerts": "Returns the last 100 alerts, newest first.",
   "GET /v1/approvals": "Lists approvals. A user token sees only approvals of its own sessions.",
   "GET /v1/audit": "Returns recent audit journal rows (at most 500) and the chain verification result. A user token sees only rows of its own sessions.",
+  "GET /v1/data-policy": "Returns the data-sensitivity rules in force and the latest decisions about classified data (`?session_id=`, `?limit=`). Operator only.",
   "GET /v1/eval-runs": "Lists eval runs, optionally for one eval with `?eval_id=`.",
   "GET /v1/evidence": "Returns the signed evidence pack for `?from=&to=`. Answers 404 unless a recording key is set.",
   "GET /v1/export/audit": "Full audit export as `json` or `ocsf` (`?format=`). Needs a valid `x-merion-export-token` for the audit export.",

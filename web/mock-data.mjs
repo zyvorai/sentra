@@ -773,6 +773,10 @@ export function mockBody(path) {
   if (p === '/agent/shadow-runs') return { items: [] }
   if (p === '/agent/redteam-schedule') return { items: [] }
   if (p === '/agent/redteam-runs') return { items: [] }
+  if (p === '/agent/data-policy') return { configured: true, error: null,
+    rules: [{ id: 'payroll', label: 'restricted', paths: ['/workspace/app/hr'], deny: ['write', 'publish'], allow_agents: ['payroll-bot'] }],
+    content: [{ id: 'marked', label: 'confidential', markers: ['INTERNAL ONLY'], detectors: [], deny: ['publish', 'egress', 'output'], allow_agents: [] }],
+    decisions: [{ seq: 1, at: ago(600), phase: 'denied', session_id: 'b0000000-0000-4000-8000-000000000002', detail: { access: 'egress', stage: 'request', agent: 'researcher', rules: ['marked'] } }] }
   if (p === '/agent/halt') return { all: null, agents: {} }
   if (p === '/agent/controls') return {
     format: 'sentra.controls/1',

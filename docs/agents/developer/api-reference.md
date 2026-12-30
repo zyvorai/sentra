@@ -14,7 +14,7 @@ python3 scripts/docs/agent_routes.py          # write this page
 python3 scripts/docs/agent_routes.py --check  # exit 1 if this page is out of date
 ```
 
-256 routes in all: 250 on the runtime API, 6 on the broker port, and 114 in the console gateway table. Not yet described: 179 of 256 runtime and broker routes.
+257 routes in all: 251 on the runtime API, 6 on the broker port, and 115 in the console gateway table. Not yet described: 179 of 257 runtime and broker routes.
 
 ## How callers are told apart
 
@@ -131,6 +131,12 @@ Served on `ZYVOR_AGENT_LISTEN` (default `127.0.0.1:9096`).
 | Method | Path | Handler | Callers | Description |
 |---|---|---|---|---|
 | GET | `/v1/controls` | `controls::get_controls` | operator only |  |
+
+### data-policy
+
+| Method | Path | Handler | Callers | Description |
+|---|---|---|---|---|
+| GET | `/v1/data-policy` | `data_policy::overview` | operator only | Returns the data-sensitivity rules in force and the latest decisions about classified data (`?session_id=`, `?limit=`). Operator only. |
 
 ### demos
 
@@ -601,6 +607,7 @@ The console daemon (`sentrad`) forwards a fixed set of runtime routes at `/api/a
 | PUT | `/api/agent/alert-rules` | `/v1/alert-rules` | Admin |  |
 | GET | `/api/agent/alerts` | `/v1/alerts` | Admin |  |
 | GET | `/api/agent/controls` | `/v1/controls` | Admin |  |
+| GET | `/api/agent/data-policy` | `/v1/data-policy` | Admin |  |
 | GET | `/api/agent/eval-runs` | `/v1/eval-runs` | Admin |  |
 | GET | `/api/agent/evals` | `/v1/evals` | Admin |  |
 | POST | `/api/agent/evals` | `/v1/evals` | Admin |  |

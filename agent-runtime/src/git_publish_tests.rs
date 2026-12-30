@@ -610,3 +610,39 @@ async fn a_file_protected_after_the_question_is_not_pushed() {
     assert_eq!(w.branches(), "refs/heads/main");
     assert!(w.fake.pulls.lock().unwrap().is_empty());
 }
+
+impl World {
+    fn protect_content(&self, marker: &str) {
+        let rules = json!({"rules": [], "content": [{"id": "marked", "label": "confidential",
+            "markers": [marker]}]});
+        std::fs::write(&self.data_policy, rules.to_string()).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_file_whose_content_is_protected_is_not_put_to_anyone_or_pushed() {
+    let w = World::new().await;
+    w.protect_content("HELLO");
+    let err = w.publish().await.unwrap_err();
+    assert_eq!(err.status(), axum::http::StatusCode::FORBIDDEN);
+    assert!(err.message().contains("marked"), "{}", err.message());
+    assert_eq!(w.branches(), "refs/heads/main");
+    assert!(!w
+        .state
+        .store
+        .approvals_of_session(w.session.id)
+        .await
+        .iter()
+        .any(|a| a.kind == ApprovalKind::GitPublish));
+
+    // A rule added after the question was asked still holds the push.
+    w.protect_content("no such text");
+    let asked = w.publish().await.unwrap();
+    w.protect_content("hello");
+    let err = w
+        .decide(asked.id, ApprovalStatus::Approved)
+        .await
+        .unwrap_err();
+    assert!(err.message().contains("data policy"), "{}", err.message());
+    assert_eq!(w.branches(), "refs/heads/main");
+}

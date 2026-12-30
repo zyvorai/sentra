@@ -104,7 +104,7 @@
     },
     "ZYVOR_AGENT_DATA_POLICY_FILE": {
       "group": "Security and policy",
-      "description": "Path to a JSON file that labels guest paths by sensitivity and refuses applying changes to them or publishing them to Git. Read at every decision; if it is set but unreadable or invalid, both are refused. Unset turns the check off. See [Data sensitivity](runtime-reference.md#data-sensitivity)."
+      "description": "Path to a JSON file that labels guest paths and content by sensitivity and refuses applying, publishing, sending or storing what is protected. Read at every decision; if it is set but unreadable or invalid, applies, publications, brokered requests and host model calls are refused and session events are held. Unset turns the check off. See [Data sensitivity](runtime-reference.md#data-sensitivity)."
     },
     "ZYVOR_AGENT_GIT_REMOTES_FILE": {
       "group": "Security and policy",
