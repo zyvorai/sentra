@@ -11,7 +11,7 @@ const matches = (r: DataRule) => [
 ].filter(Boolean).join('; ')
 
 export function DataSensitivityCard({ view, error }: { view?: DataPolicyView; error?: string }) {
-  const rules = view ? [...view.rules, ...view.content] : []
+  const rules = [...(view?.rules ?? []), ...(view?.content ?? [])]
   return <section className="glass-panel gov-box" aria-labelledby="data-title">
     <h2 id="data-title">Data sensitivity</h2>
     <p>Checked where the host carries an agent’s data. It does not see what an agent reads or writes inside its sandbox, and it does not recognise encoded or reworded content.</p>
@@ -26,12 +26,11 @@ export function DataSensitivityCard({ view, error }: { view?: DataPolicyView; er
     </li>)}</ul>}
     {view?.configured && <>
       <h3>Recent decisions</h3>
-      {view.decisions.length === 0 ? <p>None recorded.</p> :
+      {!view.decisions?.length ? <p>None recorded.</p> :
         <ol className="gov-events" tabIndex={0} aria-label="Recent data decisions">{view.decisions.map(d => <li key={d.seq}>
           <strong>{d.phase === 'denied' ? 'Refused' : 'Allowed'} · {d.detail.access} · {d.detail.agent}</strong>
-          <div>{new Date(d.at).toLocaleString()} · {d.detail.rules?.join(', ') || d.detail.reason}
-            {d.session_id && <> · <Link className="auth-link" to={'/app/runs/' + encodeURIComponent(d.session_id)}>Open run</Link></>}
-          </div>
+          <div>{new Date(d.at).toLocaleString()} · {d.detail.rules?.join(', ') || d.detail.reason}</div>
+          {d.session_id && <div><Link className="auth-link" to={'/app/runs/' + encodeURIComponent(d.session_id)}>Open run</Link></div>}
         </li>)}</ol>}
     </>}
   </section>
