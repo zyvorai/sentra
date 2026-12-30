@@ -291,9 +291,9 @@ if [[ -n "$VM" ]]; then
   fi
 fi
 
-# Sentra prepare-receiver without disk should 400/502 not 404 route
+# Sentra prepare-receiver without a listen_host should 400/502 not 404 route
 code_body POST "$BASE/api/vms/${VM:-x}/migration/native/prepare-receiver" "${AUTH[@]}" \
-  -d '{"disk_path":"","listen_host":"127.0.0.1"}'
+  -d '{"listen_host":""}'
 if [[ "$CODE" == "400" || "$CODE" == "502" || "$CODE" == "404" ]]; then
   # 404 might be VM not found which still means route exists if error mentions VM
   if echo "$BODY" | grep -qi 'disk_path\|listen_host\|required\|FluxVM\|receiver\|not found'; then

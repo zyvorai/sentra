@@ -1256,18 +1256,29 @@ enum RuntimeMigrateCmd {
     /// Arm an incoming QEMU receiver on the target FluxVM node
     PrepareReceiver {
         name: String,
-        #[arg(long)]
-        disk_path: String,
+        /// Address the source dials to reach the receiver
         #[arg(long)]
         listen_host: String,
+        /// Must match the later `start` (pre-copy or post-copy)
+        #[arg(long)]
+        mode: Option<String>,
+        /// Must match the later `start`
+        #[arg(long)]
+        multifd_channels: Option<u8>,
         #[arg(long)]
         target_node: Option<String>,
         #[arg(long)]
         receiver_ttl_seconds: Option<u64>,
     },
-    /// Activate a prepared receiver after VMM transport completes
-    ActivateReceiver {
+    /// After transport completes, remove the source copy and adopt the receiver
+    CommitReceiver {
         id: String,
+        /// `source_vm_id` from prepare-receiver
+        #[arg(long)]
+        source_vm_id: String,
+        /// `token` from prepare-receiver [default: $SENTRA_RECEIVER_TOKEN]
+        #[arg(long)]
+        token: Option<String>,
         #[arg(long)]
         target_node: Option<String>,
     },
@@ -4653,14 +4664,16 @@ impl Cli {
                     }
                     RuntimeMigrateCmd::PrepareReceiver {
                         name,
-                        disk_path,
                         listen_host,
+                        mode,
+                        multifd_channels,
                         target_node,
                         receiver_ttl_seconds,
                     } => {
                         let body = serde_json::json!({
-                            "disk_path": disk_path,
                             "listen_host": listen_host,
+                            "mode": mode,
+                            "multifd_channels": multifd_channels,
                             "target_node": target_node,
                             "receiver_ttl_seconds": receiver_ttl_seconds,
                         });
@@ -4673,15 +4686,29 @@ impl Cli {
                         println!("Prepared migration receiver for '{}'", name);
                         print_value(&val, fmt);
                     }
-                    RuntimeMigrateCmd::ActivateReceiver { id, target_node } => {
-                        let body = serde_json::json!({ "target_node": target_node });
+                    RuntimeMigrateCmd::CommitReceiver {
+                        id,
+                        source_vm_id,
+                        token,
+                        target_node,
+                    } => {
+                        let token = match token {
+                            Some(token) => token,
+                            None => std::env::var("SENTRA_RECEIVER_TOKEN")
+                                .context("pass --token or set SENTRA_RECEIVER_TOKEN")?,
+                        };
+                        let body = serde_json::json!({
+                            "source_vm_id": source_vm_id,
+                            "token": token,
+                            "target_node": target_node,
+                        });
                         let val = api_post(
                             &client,
-                            &format!("/migration/receivers/{}/activate", id),
+                            &format!("/migration/receivers/{}/commit", id),
                             &body,
                         )
                         .await?;
-                        println!("Activated migration receiver '{}'", id);
+                        println!("Committed migration receiver '{}'", id);
                         print_value(&val, fmt);
                     }
                     RuntimeMigrateCmd::AbortReceiver { id, target_node } => {

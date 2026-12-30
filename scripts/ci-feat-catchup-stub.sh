@@ -118,18 +118,19 @@ else
 fi
 
 api POST /api/vms/e2e-catchup/migration/native/prepare-receiver \
-  '{"disk_path":"","listen_host":"127.0.0.1"}' 400 \
-  "POST prepare-receiver empty disk → 400"
+  '{"listen_host":""}' 400 \
+  "POST prepare-receiver empty listen_host → 400"
 
 api GET /api/vms/e2e-catchup/migration/native/status "" 200 "GET native migration status"
 
-# Activate stub receiver id (may 502/200 depending on wiring)
+# Commit stub receiver id: the stub has no such receiver VM, so 502 is expected
 ACT_CODE=$(curl_auth -sk -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" \
-  -d '{}' "$BASE_URL/api/migration/receivers/00000000-0000-0000-0000-000000000001/activate" || echo 000)
+  -d '{"source_vm_id":"00000000-0000-0000-0000-000000000002","token":"stub-token"}' \
+  "$BASE_URL/api/migration/receivers/00000000-0000-0000-0000-000000000001/commit" || echo 000)
 if [[ "$ACT_CODE" =~ ^(200|502|400) ]]; then
-  pass "POST migration/receivers/activate route ($ACT_CODE)"
+  pass "POST migration/receivers/commit route ($ACT_CODE)"
 else
-  fail "POST migration/receivers/activate route" "200|502|400" "$ACT_CODE"
+  fail "POST migration/receivers/commit route" "200|502|400" "$ACT_CODE"
 fi
 
 # Container groups

@@ -3,9 +3,9 @@
 
 //! HTTP contract tests against a wiremock FluxVM peer.
 
-use chrono::{Duration, Utc};
 use sentra_fluxvm_client::{
-    CreateVmRequest, FluxVmClient, ForkVmRequest, MigrationReceiverRequest, ReadyOptions, VmStatus,
+    CreateVmRequest, FluxVmClient, ForkVmRequest, MigrationReceiverRequest,
+    MigrationStreamCapabilities, ReadyOptions, VmStatus,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -26,60 +26,55 @@ fn sample_create_req() -> CreateVmRequest {
 #[tokio::test]
 async fn migration_receiver_crud_paths_and_auth() {
     let server = MockServer::start().await;
-    let id = Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap();
-    let expires = Utc::now() + Duration::seconds(300);
+    let id = Uuid::new_v4();
+    let source = Uuid::new_v4();
+    let receiver = json!({
+        "id": id,
+        "uri": "tcp:10.0.0.9:4444",
+        "token": "receiver-token",
+        "expires_at_unix": 4_102_444_800_u64
+    });
+    let record = json!({ "id": source, "name": "vm", "labels": { "a": "b" } });
 
+    // Request bodies and paths as FluxVM 0.4.36 defines them.
     Mock::given(method("POST"))
         .and(path("/v1/migration/receivers"))
         .and(header("authorization", "Bearer test-token"))
-        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
-            "id": id,
-            "status": "receiving",
-            "port": 4444,
-            "expires_at": expires
+        .and(body_json(json!({
+            "record": record,
+            "listen_host": "10.0.0.9",
+            "advertise_host": "10.0.0.9",
+            "expires_in_seconds": 60,
+            "capabilities": { "multifd_channels": 4, "post_copy": false }
         })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(&receiver))
+        .expect(1)
         .mount(&server)
         .await;
-
-    Mock::given(method("GET"))
-        .and(path(format!("/v1/migration/receivers/{id}")))
-        .and(header("authorization", "Bearer test-token"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": id,
-            "status": "receiving",
-            "port": 4444,
-            "expires_at": expires
-        })))
-        .mount(&server)
-        .await;
-
     Mock::given(method("POST"))
         .and(path(format!("/v1/migration/receivers/{id}/activate")))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": id,
-            "name": "recv",
-            "backend": "qemu",
-            "status": "running",
-            "pid": null,
-            "created_at": "2026-01-01T00:00:00Z",
-            "expires_at": null,
-            "workspace": "/tmp",
-            "disk": "/tmp/disk.qcow2",
-            "seed_disk": null,
-            "tap_name": null,
-            "control_socket": null,
-            "log_path": "/tmp/log",
-            "error": null,
-            "request": sample_create_req(),
-            "virtiofsd_pids": [],
-            "dhcp_leasefile": null
-        })))
+        .and(body_json(json!({ "token": "receiver-token" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&receiver))
+        .expect(1)
         .mount(&server)
         .await;
-
+    Mock::given(method("POST"))
+        .and(path(format!("/v1/vms/{source}/migration/finish")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "finished": source })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("/v1/migration/receivers/{id}/adopt")))
+        .and(body_json(json!({ "token": "receiver-token" })))
+        .respond_with(ResponseTemplate::new(409))
+        .expect(1)
+        .mount(&server)
+        .await;
     Mock::given(method("DELETE"))
         .and(path(format!("/v1/migration/receivers/{id}")))
         .respond_with(ResponseTemplate::new(204))
+        .expect(1)
         .mount(&server)
         .await;
 
@@ -89,18 +84,27 @@ async fn migration_receiver_crud_paths_and_auth() {
 
     let created = client
         .create_migration_receiver(&MigrationReceiverRequest {
-            spec: sample_create_req(),
-            disk_path: "/tmp/disk.qcow2".into(),
-            receiver_ttl_seconds: Some(60),
+            record: record.clone(),
+            listen_host: "10.0.0.9".into(),
+            advertise_host: "10.0.0.9".into(),
+            expires_in_seconds: Some(60),
+            capabilities: MigrationStreamCapabilities {
+                multifd_channels: Some(4),
+                post_copy: false,
+            },
         })
         .await
         .unwrap();
-    assert_eq!(created.port, 4444);
-
-    let got = client.get_migration_receiver(id).await.unwrap();
-    assert_eq!(got.id, id);
-
-    let _ = client.activate_migration_receiver(id).await.unwrap();
+    assert_eq!(created.id, id);
+    client
+        .activate_migration_receiver(id, &created.token)
+        .await
+        .unwrap();
+    client.finish_migration(source).await.unwrap();
+    let early = client.adopt_migration_receiver(id, &created.token).await;
+    assert!(early.unwrap_err().to_string().contains("409"));
+    // Nothing is mounted for this id, so the mock server answers 404.
+    assert!(client.get_vm_value(source).await.unwrap().is_none());
     client.abort_migration_receiver(id).await.unwrap();
 }
 

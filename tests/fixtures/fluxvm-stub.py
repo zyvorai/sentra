@@ -267,18 +267,6 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(200, vm_record(name, VMS[name]["status"]))
                     return
 
-        if path.startswith("/v1/migration/receivers/"):
-            self._json(
-                200,
-                {
-                    "id": RECV_ID,
-                    "status": "receiving",
-                    "port": 4444,
-                    "expires_at": "2026-01-01T01:00:00Z",
-                },
-            )
-            return
-
         if path.startswith("/v1/network/"):
             if path.endswith("/groups") or "/groups" in path:
                 self._json(200, {"items": []})
@@ -319,25 +307,31 @@ class Handler(BaseHTTPRequestHandler):
             self._json(201, vm_record(name, "running"))
             return
 
+        receiver = {
+            "id": RECV_ID,
+            "uri": "tcp:127.0.0.1:4444",
+            "token": "stub-token",
+            "expires_at_unix": 4102444800,
+        }
         if path == "/v1/migration/receivers":
-            if not body.get("spec"):
-                self._json(422, {"error": "missing field `spec`"})
+            if not body.get("record"):
+                self._json(422, {"error": "missing field `record`"})
                 return
-            self._json(
-                201,
-                {
-                    "id": RECV_ID,
-                    "status": "receiving",
-                    "port": 4444,
-                    "expires_at": "2026-01-01T01:00:00Z",
-                },
-            )
+            self._json(201, receiver)
             return
 
-        if path.endswith("/activate"):
-            rec = vm_record("recv-activated", "running")
-            rec["id"] = RECV_ID
-            self._json(200, rec)
+        if path.startswith("/v1/migration/receivers/"):
+            if path.endswith("/activate"):
+                self._json(200, receiver)
+                return
+            if path.endswith("/adopt"):
+                rec = vm_record("recv-adopted", "running")
+                rec["id"] = RECV_ID
+                self._json(200, rec)
+                return
+
+        if path.endswith("/migration/finish"):
+            self._json(200, {"finished": path.split("/")[3]})
             return
 
         if "/pause" in path:

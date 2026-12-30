@@ -4,19 +4,26 @@
 //! Native migration orchestration over FluxVM's node-local runtime contract.
 //! ZYVOR_RUNTIME_BOUNDARY_V1
 //!
-//! Sentra selects the destination, confirms storage, arms the target receiver,
-//! optionally quiesces/exports VM-edge network state, starts source VMM
-//! transport, then activates the receiver and restores network state.
+//! Sentra selects the destination, confirms storage, creates and activates the
+//! target receiver, optionally quiesces/exports VM-edge network state, starts
+//! source VMM transport, then finishes the source, adopts the receiver and
+//! restores network state.
 
+use crate::journal::{CutoverJournal, CutoverRecord, CutoverStage, ReceiverRecord};
 use anyhow::{bail, Context, Result};
 use sentra_fluxvm_client::{
-    BackendKind, CreateVmRequest, FluxVmClient, MigrationMode, MigrationPhase,
-    MigrationReceiverInfo, MigrationReceiverRequest, MigrationStartRequest, MigrationStateStatus,
-    MigrationStatus, RuntimeCapabilities, VmNetworkStateSnapshot, VmStatus,
+    BackendKind, FluxVmClient, MigrationMode, MigrationPhase, MigrationReceiverRequest,
+    MigrationStartRequest, MigrationStateStatus, MigrationStatus, MigrationStreamCapabilities,
+    RuntimeCapabilities, VmNetworkStateSnapshot, VmRecord, VmStatus,
 };
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::net::IpAddr;
 use uuid::Uuid;
+
+/// Label FluxVM keeps on a receiver's VM record until it is adopted.
+const MIGRATING_FROM_LABEL: &str = "fluxvm.dev/migrating-from";
+/// Label FluxVM puts on an adopted VM.
+const MIGRATED_FROM_LABEL: &str = "fluxvm.dev/migrated-from";
 
 /// Consecutive status errors tolerated while a transfer is being followed.
 const MAX_FAILED_POLLS: u32 = 20;
@@ -54,22 +61,46 @@ impl Default for NativeMigrationOptions {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// The receiver's stream settings must match the ones the source starts with.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PrepareReceiverOptions {
-    pub disk_path: PathBuf,
     #[serde(default)]
     pub receiver_ttl_seconds: Option<u64>,
-    /// Optional override; when absent, copies the source VM's create request
-    /// with `migration_incoming` left for the server to force.
     #[serde(default)]
-    pub spec: Option<CreateVmRequest>,
+    pub mode: MigrationMode,
+    #[serde(default)]
+    pub multifd_channels: Option<u8>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct PreparedTarget {
-    pub receiver: MigrationReceiverInfo,
-    /// `tcp:<listen_host>:<port>` suitable for source `start_migration`.
+    pub source_vm_id: Uuid,
+    /// Also the id of the VM once adopted.
+    pub receiver_id: Uuid,
+    /// Where the source migrates to.
     pub target_uri: String,
+    /// Required to commit the cut-over.
+    pub token: String,
+    pub expires_at_unix: u64,
+}
+
+impl std::fmt::Debug for PreparedTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PreparedTarget")
+            .field("source_vm_id", &self.source_vm_id)
+            .field("receiver_id", &self.receiver_id)
+            .field("target_uri", &self.target_uri)
+            .finish_non_exhaustive()
+    }
+}
+
+/// How [`RuntimeMigrationManager::recover`] left the VM.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecoveryOutcome {
+    /// The VM stays on the source.
+    RolledBack,
+    /// The VM is on the target under the receiver's id.
+    Committed { vm_id: Uuid },
 }
 
 #[derive(Clone)]
@@ -108,7 +139,8 @@ impl RuntimeMigrationManager {
         self.source.runtime_capabilities().await
     }
 
-    /// Arm an incoming QEMU receiver on the target FluxVM node.
+    /// Create an incoming QEMU receiver on the target from the source VM's
+    /// record and activate it, so the source can start the transfer.
     pub async fn prepare_receiver(
         &self,
         source_vm_name: &str,
@@ -120,55 +152,132 @@ impl RuntimeMigrationManager {
             .find_by_name(source_vm_name)
             .await?
             .with_context(|| format!("FluxVM source has no VM named '{source_vm_name}'"))?;
-
-        self.arm_receiver(&source_vm, listen_host, options).await
+        let prepared = self
+            .create_receiver(source_vm.id, listen_host, options)
+            .await?;
+        if let Err(err) = self.activate_receiver(&prepared).await {
+            let _ = self.abort_receiver(prepared.receiver_id).await;
+            return Err(err);
+        }
+        Ok(prepared)
     }
 
-    async fn arm_receiver(
+    async fn create_receiver(
         &self,
-        source_vm: &sentra_fluxvm_client::VmRecord,
+        source_vm_id: Uuid,
         listen_host: &str,
         options: &PrepareReceiverOptions,
     ) -> Result<PreparedTarget> {
         let target = self.target_client()?;
         let host = listen_host.trim();
         if host.is_empty() {
-            bail!("listen_host is required to build tcp:<host>:<port> target_uri");
+            bail!("listen_host is required: the address the source dials");
         }
-        let mut spec = options
-            .spec
-            .clone()
-            .unwrap_or_else(|| source_vm.request.clone());
-        spec.migration_incoming = false; // server forces this
-        if spec.name.is_empty() {
-            spec.name = source_vm.name.clone();
-        }
-
+        let record = self
+            .source
+            .get_vm_value(source_vm_id)
+            .await?
+            .with_context(|| format!("FluxVM source no longer has VM {source_vm_id}"))?;
+        // Bind the migration address itself when it is one; a name or a
+        // translated address can only be advertised.
+        let bind = match host.parse::<IpAddr>() {
+            Ok(_) => host,
+            Err(_) => "0.0.0.0",
+        };
         let receiver = target
             .create_migration_receiver(&MigrationReceiverRequest {
-                spec,
-                disk_path: options.disk_path.clone(),
-                receiver_ttl_seconds: options.receiver_ttl_seconds,
+                record,
+                listen_host: bind.to_string(),
+                advertise_host: host.to_string(),
+                expires_in_seconds: options.receiver_ttl_seconds,
+                capabilities: MigrationStreamCapabilities {
+                    multifd_channels: options.multifd_channels,
+                    post_copy: options.mode == MigrationMode::PostCopy,
+                },
             })
             .await?;
-
-        let target_uri = format!("tcp:{host}:{}", receiver.port);
         Ok(PreparedTarget {
-            receiver,
-            target_uri,
+            source_vm_id,
+            receiver_id: receiver.id,
+            target_uri: receiver.uri,
+            token: receiver.token,
+            expires_at_unix: receiver.expires_at_unix,
         })
     }
 
-    pub async fn get_receiver(&self, id: Uuid) -> Result<MigrationReceiverInfo> {
-        self.target_client()?.get_migration_receiver(id).await
+    async fn activate_receiver(&self, prepared: &PreparedTarget) -> Result<()> {
+        let id = prepared.receiver_id;
+        self.target_client()?
+            .activate_migration_receiver(id, &prepared.token)
+            .await
+            .with_context(|| format!("receiver {id} activation unconfirmed"))?;
+        Ok(())
     }
 
     pub async fn abort_receiver(&self, id: Uuid) -> Result<()> {
         self.target_client()?.abort_migration_receiver(id).await
     }
 
-    pub async fn activate_receiver(&self, id: Uuid) -> Result<sentra_fluxvm_client::VmRecord> {
-        self.target_client()?.activate_migration_receiver(id).await
+    /// Commit a completed transfer: finish the source, then adopt the receiver.
+    /// Safe to repeat after a lost answer.
+    ///
+    /// The caller must know the source guest has stayed paused. A cancel after
+    /// completion resumes it while FluxVM still reports the transfer completed.
+    pub async fn commit(
+        &self,
+        source_vm_id: Uuid,
+        receiver_id: Uuid,
+        token: &str,
+    ) -> Result<VmRecord> {
+        self.finish_source(source_vm_id, receiver_id).await?;
+        self.adopt_receiver(source_vm_id, receiver_id, token).await
+    }
+
+    /// Check that `receiver_id` was made from `source_vm_id`, so that a wrong
+    /// id cannot finish or adopt around the wrong VM. Returns the adopted VM
+    /// if that already happened.
+    async fn check_receiver(&self, source: Uuid, receiver: Uuid) -> Result<Option<VmRecord>> {
+        let value = self
+            .target_client()?
+            .get_vm_value(receiver)
+            .await?
+            .with_context(|| format!("target has no receiver {receiver}"))?;
+        let from = source.to_string();
+        if value["labels"][MIGRATING_FROM_LABEL] == from.as_str() {
+            return Ok(None);
+        }
+        if value["labels"][MIGRATED_FROM_LABEL] == from.as_str() {
+            return Ok(Some(serde_json::from_value(value)?));
+        }
+        bail!("receiver {receiver} was not made from source VM {source}");
+    }
+
+    /// Remove the source copy of a completed transfer, so nothing can resume it.
+    async fn finish_source(&self, source: Uuid, receiver: Uuid) -> Result<()> {
+        self.check_receiver(source, receiver).await?;
+        if self.source.get_vm_value(source).await?.is_none() {
+            return Ok(());
+        }
+        let status = self.source.migration_status(source).await?;
+        if status.phase != MigrationPhase::Completed {
+            bail!(
+                "migration of {source} has not completed (phase {:?}); nothing was changed",
+                status.phase
+            );
+        }
+        self.source.finish_migration(source).await.with_context(|| {
+            format!("finishing source {source} unconfirmed; receiver {receiver} is retained")
+        })
+    }
+
+    async fn adopt_receiver(&self, source: Uuid, receiver: Uuid, token: &str) -> Result<VmRecord> {
+        if let Some(vm) = self.check_receiver(source, receiver).await? {
+            return Ok(vm);
+        }
+        self.target_client()?
+            .adopt_migration_receiver(receiver, token)
+            .await
+            .with_context(|| format!("adoption of receiver {receiver} unconfirmed"))
     }
 
     pub async fn network_migration_state(&self, vm_name: &str) -> Result<MigrationStateStatus> {
@@ -218,38 +327,71 @@ impl RuntimeMigrationManager {
     }
 
     /// Full prepared-target flow when a target client is configured:
-    /// optional network quiesce/export → source VMM migrate → activate →
-    /// optional network restore/resume.
+    /// receiver → optional network quiesce/export → source VMM migrate →
+    /// finish source → adopt → optional network restore/resume.
+    ///
+    /// Each step is journaled first. After an error or a controller restart,
+    /// [`Self::recover`] resolves whatever is left in the journal.
     pub async fn migrate_prepared_target(
         &self,
         vm_name: &str,
         listen_host: &str,
         prepare: &PrepareReceiverOptions,
         options: &NativeMigrationOptions,
+        journal: &CutoverJournal,
     ) -> Result<(PreparedTarget, MigrationStatus)> {
         let vm = self.preflight(vm_name, "tcp", options).await?;
-        let prepared = self.arm_receiver(&vm, listen_host, prepare).await?;
-        let id = prepared.receiver.id;
-        // Never re-resolve the source by name after preparing a receiver.
-        let snapshot = if options.transfer_network_state {
+        // Never re-resolve the source by name past this point.
+        let mut record = CutoverRecord {
+            source_vm_id: vm.id,
+            stage: CutoverStage::Preparing,
+            mode: options.mode,
+            receiver: None,
+            network_quiesced: false,
+            snapshot: None,
+        };
+        let _running = journal.lock(vm.id)?;
+        journal.claim(&record)?;
+        let stream = PrepareReceiverOptions {
+            receiver_ttl_seconds: prepare.receiver_ttl_seconds,
+            mode: options.mode,
+            multifd_channels: options.multifd_channels,
+        };
+        let prepared = match self.create_receiver(vm.id, listen_host, &stream).await {
+            Ok(prepared) => prepared,
+            Err(err) => {
+                journal.remove(vm.id)?;
+                return Err(err);
+            }
+        };
+        let id = prepared.receiver_id;
+        record.receiver = Some(ReceiverRecord {
+            id,
+            token: prepared.token.clone(),
+            expires_at_unix: prepared.expires_at_unix,
+        });
+        journal.save(&record)?;
+        if let Err(err) = self.activate_receiver(&prepared).await {
+            self.roll_back(&record, journal).await?;
+            return Err(err);
+        }
+        if options.transfer_network_state {
+            record.network_quiesced = true;
+            journal.save(&record)?;
             if let Err(err) = self.source.network_migration_quiesce(vm.id).await {
                 let _ = self.abort_receiver(id).await;
                 return Err(err.context("quiesce unconfirmed; inspect the source network"));
             }
             match self.source.network_migration_export(vm.id).await {
-                Ok(snapshot) => Some(snapshot),
+                Ok(snapshot) => record.snapshot = Some(snapshot),
                 Err(err) => {
-                    let _ = self.abort_receiver(id).await;
-                    self.source
-                        .network_migration_resume(vm.id)
-                        .await
-                        .context("export failed and source resume was not confirmed")?;
+                    self.roll_back(&record, journal).await?;
                     return Err(err);
                 }
             }
-        } else {
-            None
-        };
+        }
+        record.stage = CutoverStage::TransferRequested;
+        journal.save(&record)?;
 
         // An unsuccessful response may still mean that transport started.
         // Never tear down an uncertain receiver or restart a possible second writer.
@@ -268,36 +410,139 @@ impl RuntimeMigrationManager {
             .with_context(|| format!("inspect source {} and receiver {id} before retry", vm.id))?;
         match status.phase {
             MigrationPhase::Completed => {
-                self.activate_receiver(id)
-                    .await
-                    .with_context(|| format!("receiver {id} activation unconfirmed"))?;
-                if let Some(snap) = snapshot.as_ref() {
-                    self.network_migration_restore(id, snap)
-                        .await
-                        .with_context(|| format!("receiver {id} active; network restore failed"))?;
-                    self.network_migration_resume(id)
-                        .await
-                        .with_context(|| format!("receiver {id} active; network resume failed"))?;
-                }
+                self.complete_cutover(&mut record, journal).await?;
             }
             MigrationPhase::Failed | MigrationPhase::Cancelled => {
                 if options.mode == MigrationMode::PostCopy {
                     bail!("post-copy interrupted; retain receiver {id} for recovery");
                 }
-                // The source is still the only writer, so give it its network
-                // back even when the unused receiver cannot be removed.
-                let aborted = self.abort_receiver(id).await;
-                if snapshot.is_some() {
-                    self.source
-                        .network_migration_resume(vm.id)
-                        .await
-                        .context("transport ended but source resume was not confirmed")?;
-                }
-                aborted.with_context(|| format!("receiver {id} cleanup unconfirmed"))?;
+                self.roll_back(&record, journal).await?;
             }
             _ => bail!("unexpected nonterminal transport for receiver {id}"),
         }
         Ok((prepared, status))
+    }
+
+    /// Finish or undo the journaled cut-over of `source_vm_id`.
+    ///
+    /// `source_paused_confirmed` is needed when the transfer completed but the
+    /// source copy still exists: a cancel since then would have resumed it,
+    /// which FluxVM's migration status does not show.
+    pub async fn recover(
+        &self,
+        source_vm_id: Uuid,
+        journal: &CutoverJournal,
+        source_paused_confirmed: bool,
+    ) -> Result<RecoveryOutcome> {
+        let _running = journal.lock(source_vm_id)?;
+        let mut record = journal
+            .load(source_vm_id)?
+            .with_context(|| format!("no unresolved cut-over for VM {source_vm_id}"))?;
+        if record.source_vm_id != source_vm_id {
+            bail!("cut-over record does not belong to VM {source_vm_id}");
+        }
+        match record.stage {
+            CutoverStage::Preparing => {
+                self.roll_back(&record, journal).await?;
+                return Ok(RecoveryOutcome::RolledBack);
+            }
+            CutoverStage::TransferRequested => {
+                let initial = self.source.migration_status(source_vm_id).await?;
+                let status = self.wait_for_transport(source_vm_id, initial).await?;
+                match status.phase {
+                    MigrationPhase::Completed => {}
+                    MigrationPhase::Failed | MigrationPhase::Cancelled
+                        if record.mode == MigrationMode::PreCopy =>
+                    {
+                        self.roll_back(&record, journal).await?;
+                        return Ok(RecoveryOutcome::RolledBack);
+                    }
+                    _ => bail!("post-copy interrupted; retain the receiver for recovery"),
+                }
+                self.require_paused_source(source_vm_id, source_paused_confirmed)?;
+            }
+            CutoverStage::FinishRequested => {
+                if self.source.get_vm_value(source_vm_id).await?.is_some() {
+                    self.require_paused_source(source_vm_id, source_paused_confirmed)?;
+                }
+            }
+            CutoverStage::SourceFinished | CutoverStage::Adopted => {}
+        }
+        let vm_id = self.complete_cutover(&mut record, journal).await?;
+        Ok(RecoveryOutcome::Committed { vm_id })
+    }
+
+    fn require_paused_source(&self, source: Uuid, confirmed: bool) -> Result<()> {
+        if !confirmed {
+            bail!(
+                "transfer of {source} completed; confirm the source guest is still paused before it is removed"
+            );
+        }
+        Ok(())
+    }
+
+    /// Run the steps after a completed transfer, from the recorded stage.
+    async fn complete_cutover(
+        &self,
+        record: &mut CutoverRecord,
+        journal: &CutoverJournal,
+    ) -> Result<Uuid> {
+        let source = record.source_vm_id;
+        let receiver = record
+            .receiver
+            .clone()
+            .context("cut-over record has no receiver")?;
+        if matches!(
+            record.stage,
+            CutoverStage::TransferRequested | CutoverStage::FinishRequested
+        ) {
+            record.stage = CutoverStage::FinishRequested;
+            journal.save(record)?;
+            self.finish_source(source, receiver.id).await?;
+            record.stage = CutoverStage::SourceFinished;
+            journal.save(record)?;
+        }
+        if record.stage == CutoverStage::SourceFinished {
+            self.adopt_receiver(source, receiver.id, &receiver.token)
+                .await?;
+            record.stage = CutoverStage::Adopted;
+            journal.save(record)?;
+        }
+        if let Some(snapshot) = record.snapshot.as_ref() {
+            let id = receiver.id;
+            self.target_client()?
+                .network_migration_restore(id, snapshot)
+                .await
+                .with_context(|| format!("VM {id} active; network restore failed"))?;
+            self.target_client()?
+                .network_migration_resume(id)
+                .await
+                .with_context(|| format!("VM {id} active; network resume failed"))?;
+        }
+        journal.remove(source)?;
+        Ok(receiver.id)
+    }
+
+    /// Undo a cut-over whose source is still the only writer.
+    async fn roll_back(&self, record: &CutoverRecord, journal: &CutoverJournal) -> Result<()> {
+        let source = record.source_vm_id;
+        // Give the source its network back even when the unused receiver
+        // cannot be removed.
+        let aborted = match &record.receiver {
+            Some(receiver) => self
+                .abort_receiver(receiver.id)
+                .await
+                .with_context(|| format!("receiver {} cleanup unconfirmed", receiver.id)),
+            None => Ok(()),
+        };
+        if record.network_quiesced {
+            self.source
+                .network_migration_resume(source)
+                .await
+                .context("transport ended but source resume was not confirmed")?;
+        }
+        aborted?;
+        journal.remove(source)
     }
 
     async fn wait_for_transport(
@@ -498,9 +743,8 @@ pub fn progress_percent(status: &MigrationStatus) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{Duration, Utc};
     use serde_json::json;
-    use wiremock::matchers::{method, path, path_regex};
+    use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     fn status(phase: MigrationPhase, transferred: u64, remaining: u64) -> MigrationStatus {
@@ -633,87 +877,23 @@ mod tests {
         })
     }
 
-    #[tokio::test]
-    async fn prepare_receiver_builds_tcp_target_uri() {
-        let source = MockServer::start().await;
-        let target = MockServer::start().await;
-        let recv_id = Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap();
-        let expires = Utc::now() + Duration::seconds(120);
-
-        Mock::given(method("GET"))
-            .and(path("/v1/vms"))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(json!({"items": [sample_vm("src-vm")]})),
-            )
-            .mount(&source)
-            .await;
-
-        Mock::given(method("POST"))
-            .and(path("/v1/migration/receivers"))
-            .respond_with(ResponseTemplate::new(201).set_body_json(json!({
-                "id": recv_id,
-                "status": "receiving",
-                "port": 5555,
-                "expires_at": expires
-            })))
-            .mount(&target)
-            .await;
-
-        let mgr = RuntimeMigrationManager::with_target(source.uri(), target.uri(), None).unwrap();
-        let prepared = mgr
-            .prepare_receiver(
-                "src-vm",
-                "10.0.0.9",
-                &PrepareReceiverOptions {
-                    disk_path: "/data/shared.qcow2".into(),
-                    receiver_ttl_seconds: Some(60),
-                    spec: None,
-                },
-            )
-            .await
-            .unwrap();
-        assert_eq!(prepared.target_uri, "tcp:10.0.0.9:5555");
-        assert_eq!(prepared.receiver.port, 5555);
-    }
-
-    #[tokio::test]
-    async fn activate_and_abort_hit_target_receiver_routes() {
-        let source = MockServer::start().await;
-        let target = MockServer::start().await;
-        let recv_id = Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap();
-
-        Mock::given(method("POST"))
-            .and(path(format!("/v1/migration/receivers/{recv_id}/activate")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(sample_vm("recv")))
-            .mount(&target)
-            .await;
-
-        Mock::given(method("DELETE"))
-            .and(path(format!("/v1/migration/receivers/{recv_id}")))
-            .respond_with(ResponseTemplate::new(204))
-            .mount(&target)
-            .await;
-
-        // unused source matcher so with_target constructs cleanly
-        Mock::given(method("GET"))
-            .and(path_regex(r"/.*"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
-            .mount(&source)
-            .await;
-
-        let mgr = RuntimeMigrationManager::with_target(source.uri(), target.uri(), None).unwrap();
-        let _ = mgr.activate_receiver(recv_id).await.unwrap();
-        mgr.abort_receiver(recv_id).await.unwrap();
-    }
-
     const VM: &str = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    const RECEIVER: &str = "00000000-0000-0000-0000-000000000001";
+
+    fn vm_id() -> Uuid {
+        VM.parse().unwrap()
+    }
+
+    fn receiver_id() -> Uuid {
+        RECEIVER.parse().unwrap()
+    }
 
     async fn mount(
         server: &MockServer,
         verb: &str,
         route: String,
         reply: ResponseTemplate,
-        n: u64,
+        n: impl Into<wiremock::Times>,
     ) {
         Mock::given(method(verb))
             .and(path(route))
@@ -721,6 +901,37 @@ mod tests {
             .expect(n)
             .mount(server)
             .await;
+    }
+
+    fn ok(body: serde_json::Value) -> ResponseTemplate {
+        ResponseTemplate::new(200).set_body_json(body)
+    }
+
+    fn receiver_body() -> serde_json::Value {
+        json!({
+            "id": RECEIVER,
+            "uri": "tcp:10.0.0.9:5555",
+            "token": "receiver-token",
+            "expires_at_unix": 4_102_444_800_u64
+        })
+    }
+
+    /// The receiver's VM record on the target, before or after adoption.
+    fn receiver_vm(label: &str) -> serde_json::Value {
+        let mut vm = sample_vm("src-vm");
+        vm["id"] = json!(RECEIVER);
+        vm["labels"] = json!({ label: VM });
+        vm
+    }
+
+    fn network_state() -> serde_json::Value {
+        json!({
+            "vm_id": VM,
+            "identity": 1,
+            "phase": "quiescing",
+            "generation": 1,
+            "schema_compatible": true
+        })
     }
 
     fn snapshot_body() -> serde_json::Value {
@@ -734,12 +945,40 @@ mod tests {
         })
     }
 
+    fn scratch_journal() -> CutoverJournal {
+        CutoverJournal::open(std::env::temp_dir().join(format!("cutover-{}", Uuid::new_v4())))
+            .unwrap()
+    }
+
+    fn journaled(stage: CutoverStage) -> CutoverRecord {
+        CutoverRecord {
+            source_vm_id: vm_id(),
+            stage,
+            mode: MigrationMode::PreCopy,
+            receiver: Some(ReceiverRecord {
+                id: receiver_id(),
+                token: "receiver-token".into(),
+                expires_at_unix: 4_102_444_800,
+            }),
+            network_quiesced: true,
+            snapshot: Some(serde_json::from_value(snapshot_body()).unwrap()),
+        }
+    }
+
+    fn options() -> NativeMigrationOptions {
+        NativeMigrationOptions {
+            transfer_network_state: true,
+            shared_storage_confirmed: true,
+            ..Default::default()
+        }
+    }
+
     async fn mount_source_vm(source: &MockServer) {
         mount(
             source,
             "GET",
             "/v1/runtime/capabilities".into(),
-            ResponseTemplate::new(200).set_body_json(json!({
+            ok(json!({
                 "apiVersion": "runtime.fluxvm.zyvor.io/v1",
                 "scope": "node-local",
                 "orchestrationOwner": "sentra",
@@ -761,10 +1000,398 @@ mod tests {
             source,
             "GET",
             "/v1/vms".into(),
-            ResponseTemplate::new(200).set_body_json(json!({"items": [sample_vm("src-vm")]})),
+            ok(json!({"items": [sample_vm("src-vm")]})),
             1,
         )
         .await;
+    }
+
+    async fn migrate(
+        mgr: &RuntimeMigrationManager,
+        journal: &CutoverJournal,
+    ) -> Result<(PreparedTarget, MigrationStatus)> {
+        mgr.migrate_prepared_target(
+            "src-vm",
+            "10.0.0.9",
+            &PrepareReceiverOptions::default(),
+            &options(),
+            journal,
+        )
+        .await
+    }
+
+    /// One server stands in for both nodes, so the request order can be read.
+    async fn mount_transfer(lab: &MockServer, started: MigrationPhase) {
+        mount_source_vm(lab).await;
+        let network = format!("/v1/vms/{VM}/network/migration");
+        let receivers = "/v1/migration/receivers";
+        mount(
+            lab,
+            "GET",
+            format!("/v1/vms/{VM}"),
+            ok(sample_vm("src-vm")),
+            1..=2,
+        )
+        .await;
+        mount(
+            lab,
+            "POST",
+            receivers.into(),
+            ResponseTemplate::new(201).set_body_json(receiver_body()),
+            1,
+        )
+        .await;
+        mount(
+            lab,
+            "POST",
+            format!("{receivers}/{RECEIVER}/activate"),
+            ok(receiver_body()),
+            1,
+        )
+        .await;
+        mount(
+            lab,
+            "POST",
+            format!("{network}/quiesce"),
+            ok(network_state()),
+            1,
+        )
+        .await;
+        mount(
+            lab,
+            "GET",
+            format!("{network}/export"),
+            ok(snapshot_body()),
+            1,
+        )
+        .await;
+        mount(
+            lab,
+            "POST",
+            format!("/v1/vms/{VM}/migration/start"),
+            ok(json!(status(started, 5, 0))),
+            1,
+        )
+        .await;
+    }
+
+    async fn mount_target_vm(target: &MockServer, label: &str) {
+        mount(
+            target,
+            "GET",
+            format!("/v1/vms/{RECEIVER}"),
+            ok(receiver_vm(label)),
+            1..=2,
+        )
+        .await;
+    }
+
+    async fn mount_restore(target: &MockServer) {
+        for step in ["restore", "resume"] {
+            mount(
+                target,
+                "POST",
+                format!("/v1/vms/{RECEIVER}/network/migration/{step}"),
+                ok(network_state()),
+                1,
+            )
+            .await;
+        }
+    }
+
+    async fn requests(server: &MockServer) -> Vec<String> {
+        server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| r.method.as_str() == "POST")
+            .map(|r| r.url.path().to_string())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn prepare_receiver_sends_the_source_record_and_activates() {
+        let source = MockServer::start().await;
+        let target = MockServer::start().await;
+        let mut record = sample_vm("src-vm");
+        record["labels"] = json!({"kept": "as sent"});
+        mount(
+            &source,
+            "GET",
+            "/v1/vms".into(),
+            ok(json!({"items": [sample_vm("src-vm")]})),
+            1,
+        )
+        .await;
+        mount(
+            &source,
+            "GET",
+            format!("/v1/vms/{VM}"),
+            ok(record.clone()),
+            1,
+        )
+        .await;
+        mount(
+            &target,
+            "POST",
+            "/v1/migration/receivers".into(),
+            ResponseTemplate::new(201).set_body_json(receiver_body()),
+            1,
+        )
+        .await;
+        mount(
+            &target,
+            "POST",
+            format!("/v1/migration/receivers/{RECEIVER}/activate"),
+            ok(receiver_body()),
+            1,
+        )
+        .await;
+
+        let mgr = RuntimeMigrationManager::with_target(source.uri(), target.uri(), None).unwrap();
+        let prepared = mgr
+            .prepare_receiver("src-vm", "10.0.0.9", &PrepareReceiverOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(prepared.target_uri, "tcp:10.0.0.9:5555");
+        assert_eq!(prepared.source_vm_id, vm_id());
+        assert!(!format!("{prepared:?}").contains("receiver-token"));
+        let sent: serde_json::Value = target.received_requests().await.unwrap()[0]
+            .body_json()
+            .unwrap();
+        assert_eq!(sent["record"], record);
+        assert_eq!(sent["listen_host"], "10.0.0.9");
+        assert_eq!(sent["advertise_host"], "10.0.0.9");
+    }
+
+    #[tokio::test]
+    async fn cutover_finishes_the_source_before_adopting_the_receiver() {
+        let lab = MockServer::start().await;
+        mount_transfer(&lab, MigrationPhase::Completed).await;
+        mount_target_vm(&lab, MIGRATING_FROM_LABEL).await;
+        mount(
+            &lab,
+            "GET",
+            format!("/v1/vms/{VM}/migration/status"),
+            ok(json!(status(MigrationPhase::Completed, 5, 0))),
+            1,
+        )
+        .await;
+        mount(
+            &lab,
+            "POST",
+            format!("/v1/vms/{VM}/migration/finish"),
+            ok(json!({"finished": VM})),
+            1,
+        )
+        .await;
+        mount(
+            &lab,
+            "POST",
+            format!("/v1/migration/receivers/{RECEIVER}/adopt"),
+            ok(receiver_vm(MIGRATED_FROM_LABEL)),
+            1,
+        )
+        .await;
+        mount_restore(&lab).await;
+        let journal = scratch_journal();
+        let mgr = RuntimeMigrationManager::with_target(lab.uri(), lab.uri(), None).unwrap();
+        migrate(&mgr, &journal).await.unwrap();
+
+        assert!(journal.load(vm_id()).unwrap().is_none());
+        let network = format!("/v1/vms/{VM}/network/migration");
+        assert_eq!(
+            requests(&lab).await,
+            [
+                "/v1/migration/receivers".to_string(),
+                format!("/v1/migration/receivers/{RECEIVER}/activate"),
+                format!("{network}/quiesce"),
+                format!("/v1/vms/{VM}/migration/start"),
+                format!("/v1/vms/{VM}/migration/finish"),
+                format!("/v1/migration/receivers/{RECEIVER}/adopt"),
+                format!("/v1/vms/{RECEIVER}/network/migration/restore"),
+                format!("/v1/vms/{RECEIVER}/network/migration/resume"),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn cancel_after_completion_stops_the_cutover_before_the_source_is_removed() {
+        let lab = MockServer::start().await;
+        mount_transfer(&lab, MigrationPhase::Completed).await;
+        mount_target_vm(&lab, MIGRATING_FROM_LABEL).await;
+        // The status read just before `finish` no longer says completed.
+        mount(
+            &lab,
+            "GET",
+            format!("/v1/vms/{VM}/migration/status"),
+            ok(json!(status(MigrationPhase::Cancelled, 5, 0))),
+            1,
+        )
+        .await;
+        let finish = format!("/v1/vms/{VM}/migration/finish");
+        mount(&lab, "POST", finish, ResponseTemplate::new(200), 0).await;
+        let journal = scratch_journal();
+        let mgr = RuntimeMigrationManager::with_target(lab.uri(), lab.uri(), None).unwrap();
+        let err = migrate(&mgr, &journal).await.unwrap_err();
+        assert!(err.to_string().contains("has not completed"), "{err:#}");
+        let record = journal.load(vm_id()).unwrap().unwrap();
+        assert_eq!(record.stage, CutoverStage::FinishRequested);
+        assert!(record.snapshot.is_some());
+    }
+
+    #[tokio::test]
+    async fn restarted_controller_adopts_and_restores_from_the_journal() {
+        let source = MockServer::start().await;
+        let target = MockServer::start().await;
+        mount_target_vm(&target, MIGRATING_FROM_LABEL).await;
+        mount(
+            &target,
+            "POST",
+            format!("/v1/migration/receivers/{RECEIVER}/adopt"),
+            ok(receiver_vm(MIGRATED_FROM_LABEL)),
+            1,
+        )
+        .await;
+        mount_restore(&target).await;
+        let journal = scratch_journal();
+        journal
+            .claim(&journaled(CutoverStage::SourceFinished))
+            .unwrap();
+
+        let mgr = RuntimeMigrationManager::with_target(source.uri(), target.uri(), None).unwrap();
+        let outcome = mgr.recover(vm_id(), &journal, false).await.unwrap();
+        assert_eq!(
+            outcome,
+            RecoveryOutcome::Committed {
+                vm_id: receiver_id()
+            }
+        );
+        assert!(journal.load(vm_id()).unwrap().is_none());
+        assert!(source.received_requests().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn recovery_does_not_adopt_twice() {
+        let source = MockServer::start().await;
+        let target = MockServer::start().await;
+        mount_target_vm(&target, MIGRATED_FROM_LABEL).await;
+        let adopt = format!("/v1/migration/receivers/{RECEIVER}/adopt");
+        mount(&target, "POST", adopt, ResponseTemplate::new(500), 0).await;
+        mount_restore(&target).await;
+        let journal = scratch_journal();
+        journal
+            .claim(&journaled(CutoverStage::SourceFinished))
+            .unwrap();
+        let mgr = RuntimeMigrationManager::with_target(source.uri(), target.uri(), None).unwrap();
+        mgr.recover(vm_id(), &journal, false).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn recovery_needs_confirmation_before_removing_a_source_copy() {
+        for stage in [
+            CutoverStage::TransferRequested,
+            CutoverStage::FinishRequested,
+        ] {
+            let source = MockServer::start().await;
+            let target = MockServer::start().await;
+            let reads = u64::from(stage == CutoverStage::TransferRequested);
+            mount(
+                &source,
+                "GET",
+                format!("/v1/vms/{VM}/migration/status"),
+                ok(json!(status(MigrationPhase::Completed, 5, 0))),
+                reads,
+            )
+            .await;
+            mount(
+                &source,
+                "GET",
+                format!("/v1/vms/{VM}"),
+                ok(sample_vm("src-vm")),
+                1 - reads,
+            )
+            .await;
+            let journal = scratch_journal();
+            journal.claim(&journaled(stage)).unwrap();
+            let mgr =
+                RuntimeMigrationManager::with_target(source.uri(), target.uri(), None).unwrap();
+            let err = mgr.recover(vm_id(), &journal, false).await.unwrap_err();
+            assert!(err.to_string().contains("still paused"), "{err:#}");
+            assert_eq!(journal.load(vm_id()).unwrap().unwrap().stage, stage);
+            assert!(target.received_requests().await.unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn recovery_before_transfer_rolls_back_to_the_source() {
+        let source = MockServer::start().await;
+        let target = MockServer::start().await;
+        mount(
+            &target,
+            "DELETE",
+            format!("/v1/migration/receivers/{RECEIVER}"),
+            ResponseTemplate::new(204),
+            1,
+        )
+        .await;
+        mount(
+            &source,
+            "POST",
+            format!("/v1/vms/{VM}/network/migration/resume"),
+            ok(network_state()),
+            1,
+        )
+        .await;
+        let journal = scratch_journal();
+        journal.claim(&journaled(CutoverStage::Preparing)).unwrap();
+        let mgr = RuntimeMigrationManager::with_target(source.uri(), target.uri(), None).unwrap();
+        let outcome = mgr.recover(vm_id(), &journal, false).await.unwrap();
+        assert_eq!(outcome, RecoveryOutcome::RolledBack);
+        assert!(journal.load(vm_id()).unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn commit_refuses_a_receiver_made_from_another_vm() {
+        let source = MockServer::start().await;
+        let target = MockServer::start().await;
+        mount_target_vm(&target, MIGRATING_FROM_LABEL).await;
+        let mgr = RuntimeMigrationManager::with_target(source.uri(), target.uri(), None).unwrap();
+        let err = mgr
+            .commit(Uuid::from_u128(9), receiver_id(), "receiver-token")
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("was not made from"), "{err:#}");
+        assert!(source.received_requests().await.unwrap().is_empty());
+    }
+
+    #[test]
+    fn journal_allows_one_cutover_per_vm_and_keeps_records_private() {
+        let journal = scratch_journal();
+        let record = journaled(CutoverStage::Preparing);
+        let running = journal.lock(vm_id()).unwrap();
+        assert!(journal.lock(vm_id()).is_err());
+        drop(running);
+        journal.lock(vm_id()).unwrap();
+        journal.claim(&record).unwrap();
+        assert!(journal.claim(&record).is_err());
+        journal
+            .save(&journaled(CutoverStage::SourceFinished))
+            .unwrap();
+        assert_eq!(
+            journal.load(vm_id()).unwrap().unwrap().stage,
+            CutoverStage::SourceFinished
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(journal.path(vm_id()))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
     }
 
     #[tokio::test]
@@ -788,83 +1415,28 @@ mod tests {
 
     #[tokio::test]
     async fn failed_precopy_resumes_the_source_even_if_receiver_cleanup_fails() {
-        let source = MockServer::start().await;
-        let target = MockServer::start().await;
-        mount_source_vm(&source).await;
-        let recv = Uuid::from_u128(1);
-        let ok = |body: serde_json::Value| ResponseTemplate::new(200).set_body_json(body);
-        let network = format!("/v1/vms/{VM}/network/migration");
-        let state = json!({
-            "vm_id": VM,
-            "identity": 1,
-            "phase": "quiescing",
-            "generation": 1,
-            "schema_compatible": true
-        });
+        let lab = MockServer::start().await;
+        mount_transfer(&lab, MigrationPhase::Failed).await;
         mount(
-            &target,
-            "POST",
-            "/v1/migration/receivers".into(),
-            ResponseTemplate::new(201).set_body_json(json!({
-                "id": recv,
-                "status": "receiving",
-                "port": 5555,
-                "expires_at": Utc::now() + Duration::seconds(120)
-            })),
-            1,
-        )
-        .await;
-        mount(
-            &source,
-            "POST",
-            format!("{network}/quiesce"),
-            ok(state.clone()),
-            1,
-        )
-        .await;
-        mount(
-            &source,
-            "GET",
-            format!("{network}/export"),
-            ok(snapshot_body()),
-            1,
-        )
-        .await;
-        mount(
-            &source,
-            "POST",
-            format!("/v1/vms/{VM}/migration/start"),
-            ok(json!(status(MigrationPhase::Failed, 0, 5))),
-            1,
-        )
-        .await;
-        mount(
-            &target,
+            &lab,
             "DELETE",
-            format!("/v1/migration/receivers/{recv}"),
+            format!("/v1/migration/receivers/{RECEIVER}"),
             ResponseTemplate::new(500),
             1,
         )
         .await;
-        mount(&source, "POST", format!("{network}/resume"), ok(state), 1).await;
-        let mgr = RuntimeMigrationManager::with_target(source.uri(), target.uri(), None).unwrap();
-        let err = mgr
-            .migrate_prepared_target(
-                "src-vm",
-                "10.0.0.9",
-                &PrepareReceiverOptions {
-                    disk_path: "/data/shared.qcow2".into(),
-                    receiver_ttl_seconds: None,
-                    spec: None,
-                },
-                &NativeMigrationOptions {
-                    transfer_network_state: true,
-                    shared_storage_confirmed: true,
-                    ..Default::default()
-                },
-            )
-            .await
-            .unwrap_err();
+        mount(
+            &lab,
+            "POST",
+            format!("/v1/vms/{VM}/network/migration/resume"),
+            ok(network_state()),
+            1,
+        )
+        .await;
+        let journal = scratch_journal();
+        let mgr = RuntimeMigrationManager::with_target(lab.uri(), lab.uri(), None).unwrap();
+        let err = migrate(&mgr, &journal).await.unwrap_err();
         assert!(err.to_string().contains("cleanup unconfirmed"), "{err:#}");
+        assert!(journal.load(vm_id()).unwrap().is_some());
     }
 }

@@ -581,14 +581,18 @@ fn runtime_mgr_with_target(
 
 #[derive(Debug, Deserialize)]
 pub struct PrepareReceiverRequest {
-    pub disk_path: String,
-    /// Hostname/IP embedded in `tcp:<host>:<port>` returned to the caller.
+    /// Address the source dials to reach the receiver.
     pub listen_host: String,
     #[serde(default)]
     pub receiver_ttl_seconds: Option<u64>,
     /// Named entry from `driver.fluxvm_nodes`; default = primary `fluxvm_url`.
     #[serde(default)]
     pub target_node: Option<String>,
+    /// `mode` and `multifd_channels` must match the later start request.
+    #[serde(default)]
+    pub mode: Option<String>,
+    #[serde(default)]
+    pub multifd_channels: Option<u8>,
 }
 
 /// POST /api/vms/{name}/migration/native/prepare-receiver
@@ -600,57 +604,58 @@ pub async fn prepare_native_receiver(
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
     validate_vm_name(&name)
         .map_err(|(_status, msg)| (StatusCode::BAD_REQUEST, Json(json!({ "error": msg }))))?;
-    if req.disk_path.trim().is_empty() || req.listen_host.trim().is_empty() {
+    if req.listen_host.trim().is_empty() {
         return Err((
             StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "disk_path and listen_host are required" })),
+            Json(json!({ "error": "listen_host is required" })),
         ));
     }
+    let options = migration::PrepareReceiverOptions {
+        receiver_ttl_seconds: req.receiver_ttl_seconds,
+        mode: parse_mode(req.mode.as_deref())?,
+        multifd_channels: req.multifd_channels.or(Some(4)),
+    };
     let mgr = runtime_mgr_with_target(&state, req.target_node.as_deref())?;
     let prepared = mgr
-        .prepare_receiver(
-            &name,
-            req.listen_host.trim(),
-            &migration::PrepareReceiverOptions {
-                disk_path: std::path::PathBuf::from(req.disk_path.trim()),
-                receiver_ttl_seconds: req.receiver_ttl_seconds,
-                spec: None,
-            },
-        )
+        .prepare_receiver(&name, req.listen_host.trim(), &options)
         .await
         .map_err(|e| {
             (
                 StatusCode::BAD_GATEWAY,
-                Json(json!({ "error": e.to_string() })),
+                Json(json!({ "error": format!("{e:#}") })),
             )
         })?;
-    Ok(Json(json!({
-        "receiver_id": prepared.receiver.id,
-        "port": prepared.receiver.port,
-        "status": prepared.receiver.status,
-        "expires_at": prepared.receiver.expires_at,
-        "target_uri": prepared.target_uri,
-    })))
+    Ok(Json(serde_json::to_value(prepared).unwrap_or(json!({}))))
 }
 
-/// POST /api/migration/receivers/{id}/activate
-pub async fn activate_native_receiver(
+#[derive(Debug, Deserialize)]
+pub struct CommitReceiverRequest {
+    /// `source_vm_id` and `token` as returned by prepare-receiver.
+    pub source_vm_id: uuid::Uuid,
+    pub token: String,
+    #[serde(default)]
+    pub target_node: Option<String>,
+}
+
+/// POST /api/migration/receivers/{id}/commit — after the transfer completed,
+/// remove the source copy and adopt the receiver. Do not call it if the
+/// transfer was cancelled: the source guest is running again.
+pub async fn commit_native_receiver(
     RequireAdmin(_claims): RequireAdmin,
     State(state): State<Arc<AppState>>,
     Path(id): Path<uuid::Uuid>,
-    Json(req): Json<serde_json::Value>,
+    Json(req): Json<CommitReceiverRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let target_node = req
-        .get("target_node")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
-    let mgr = runtime_mgr_with_target(&state, target_node.as_deref())?;
-    let record = mgr.activate_receiver(id).await.map_err(|e| {
-        (
-            StatusCode::BAD_GATEWAY,
-            Json(json!({ "error": e.to_string() })),
-        )
-    })?;
+    let mgr = runtime_mgr_with_target(&state, req.target_node.as_deref())?;
+    let record = mgr
+        .commit(req.source_vm_id, id, &req.token)
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "error": format!("{e:#}") })),
+            )
+        })?;
     Ok(Json(json!({
         "id": record.id,
         "name": record.name,

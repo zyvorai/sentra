@@ -55,16 +55,19 @@ The `migration::RuntimeMigrationManager` prepared-target API:
 1. select and reserve the target node;
 2. validate CPU/device/network compatibility;
 3. confirm shared storage or prepare identical target storage;
-4. create/arm the target FluxVM incoming receiver (`POST /v1/migration/receivers`);
+4. create the target FluxVM receiver from the source VM's record and activate it
+   (`POST /v1/migration/receivers`, then `…/{id}/activate`);
 5. select a protected migration network/URI (`tcp:<host>:<port>` from the receiver);
 6. optionally quiesce/export VM-edge network state;
 7. call source-side migration and monitor status;
-8. activate the receiver, restore/resume network state, update Sentra inventory;
+8. finish the source (`POST /v1/vms/{id}/migration/finish`), adopt the receiver
+   (`POST /v1/migration/receivers/{id}/adopt`), restore/resume network state,
+   update Sentra inventory (the VM now has the receiver's id);
 9. roll back/fence on failure according to HA policy.
 
 Step 4 is implemented in FluxVM and proxied by Sentra
 (`POST /api/vms/{name}/migration/native/prepare-receiver`,
-`POST /api/migration/receivers/{id}/activate`,
+`POST /api/migration/receivers/{id}/commit`,
 `DELETE /api/migration/receivers/{id}`). Native live migration remains
 **preview** until an end-to-end KVM-host test passes; do not market it as GA
 without that gate.
@@ -79,11 +82,11 @@ Sentra exposes the control-plane contract:
 | `GET /api/vms/{name}/migration/native/status` | Poll progress |
 | `POST /api/vms/{name}/migration/native/cancel` | Cancel in-flight transport |
 | `GET /api/vms/{name}/migration/native/network-state` | Dataplane migration phase |
-| `POST /api/migration/receivers/{id}/activate` | Promote receiver after cutover |
+| `POST /api/migration/receivers/{id}/commit` | After the transfer completed: remove the source copy, adopt the receiver |
 | `DELETE /api/migration/receivers/{id}` | Abort unused receiver |
 
 CLI: `sentractl runtime capabilities` and `sentractl runtime migrate …`
-(`prepare-receiver`, `activate-receiver`, `abort-receiver`, `start`, `status`, `cancel`).
+(`prepare-receiver`, `commit-receiver`, `abort-receiver`, `start`, `status`, `cancel`).
 
 ## Service Fabric fan-out (v6)
 

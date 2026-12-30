@@ -370,22 +370,52 @@ pub struct VmRecord {
     pub dhcp_leasefile: Option<PathBuf>,
 }
 
-/// `POST /v1/migration/receivers` — arm a prepared-target QEMU incoming.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MigrationReceiverRequest {
-    pub spec: CreateVmRequest,
-    pub disk_path: PathBuf,
+/// Stream settings a receiver enables before it listens. They must match the
+/// source's [`MigrationStartRequest`], or QEMU refuses the stream.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MigrationStreamCapabilities {
     #[serde(default)]
-    pub receiver_ttl_seconds: Option<u64>,
+    pub multifd_channels: Option<u8>,
+    #[serde(default)]
+    pub post_copy: bool,
 }
 
+/// `POST /v1/migration/receivers` — create an adopt-mode receiver.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MigrationReceiverInfo {
+pub struct MigrationReceiverRequest {
+    /// The source node's `GET /v1/vms/{id}` answer, forwarded unchanged.
+    /// Kept as JSON because [`VmRecord`] mirrors only part of it.
+    pub record: serde_json::Value,
+    /// Address the target binds.
+    pub listen_host: String,
+    /// Address the source dials.
+    pub advertise_host: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_seconds: Option<u64>,
+    #[serde(default)]
+    pub capabilities: MigrationStreamCapabilities,
+}
+
+/// A receiver as FluxVM answers from create and activate.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct MigrationReceiver {
+    /// Also the id of the VM once adopted.
     pub id: Uuid,
-    pub status: VmStatus,
-    /// Local TCP port for `tcp:<host>:<port>` migration URI.
-    pub port: u16,
-    pub expires_at: DateTime<Utc>,
+    /// The URI the source migrates to.
+    pub uri: String,
+    /// Required to activate and adopt.
+    pub token: String,
+    pub expires_at_unix: u64,
+}
+
+impl std::fmt::Debug for MigrationReceiver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MigrationReceiver")
+            .field("id", &self.id)
+            .field("uri", &self.uri)
+            .field("expires_at_unix", &self.expires_at_unix)
+            .finish_non_exhaustive()
+    }
 }
 
 /// cgroup v2 resource-control settings to apply to a running VM. Mirrors
@@ -1531,26 +1561,15 @@ impl FluxVmClient {
         Self::parse(resp).await
     }
 
-    /// `POST /v1/migration/receivers` — prepare an incoming QEMU target.
+    /// `POST /v1/migration/receivers` — create an incoming QEMU target. It
+    /// does not listen until [`Self::activate_migration_receiver`].
     pub async fn create_migration_receiver(
         &self,
         req: &MigrationReceiverRequest,
-    ) -> Result<MigrationReceiverInfo> {
+    ) -> Result<MigrationReceiver> {
         let resp = self
             .authed(self.http.post(self.url("/v1/migration/receivers")?))
             .json(req)
-            .send()
-            .await?;
-        Self::parse(resp).await
-    }
-
-    /// `GET /v1/migration/receivers/{id}`
-    pub async fn get_migration_receiver(&self, id: Uuid) -> Result<MigrationReceiverInfo> {
-        let resp = self
-            .authed(
-                self.http
-                    .get(self.url(&format!("/v1/migration/receivers/{id}"))?),
-            )
             .send()
             .await?;
         Self::parse(resp).await
@@ -1568,16 +1587,61 @@ impl FluxVmClient {
         Self::expect_no_content(resp).await
     }
 
-    /// `POST /v1/migration/receivers/{id}/activate`
-    pub async fn activate_migration_receiver(&self, id: Uuid) -> Result<VmRecord> {
+    /// `POST /v1/migration/receivers/{id}/activate` — start listening for
+    /// the stream. Call it before the source starts the migration.
+    pub async fn activate_migration_receiver(
+        &self,
+        id: Uuid,
+        token: &str,
+    ) -> Result<MigrationReceiver> {
         let resp = self
             .authed(
                 self.http
                     .post(self.url(&format!("/v1/migration/receivers/{id}/activate"))?),
             )
+            .json(&serde_json::json!({ "token": token }))
             .send()
             .await?;
         Self::parse(resp).await
+    }
+
+    /// `POST /v1/migration/receivers/{id}/adopt` — turn a receiver that holds
+    /// the migrated guest into a VM with the receiver's id.
+    pub async fn adopt_migration_receiver(&self, id: Uuid, token: &str) -> Result<VmRecord> {
+        let resp = self
+            .authed(
+                self.http
+                    .post(self.url(&format!("/v1/migration/receivers/{id}/adopt"))?),
+            )
+            .json(&serde_json::json!({ "token": token }))
+            .send()
+            .await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /v1/vms/{id}/migration/finish` — on the source, after a completed
+    /// migration: stops the source QEMU and removes its record. The disk stays.
+    pub async fn finish_migration(&self, id: Uuid) -> Result<()> {
+        let resp = self
+            .authed(
+                self.http
+                    .post(self.url(&format!("/v1/vms/{id}/migration/finish"))?),
+            )
+            .send()
+            .await?;
+        Self::expect_no_content(resp).await
+    }
+
+    /// `GET /v1/vms/{id}` as FluxVM sent it; `None` when there is no such VM.
+    pub async fn get_vm_value(&self, id: Uuid) -> Result<Option<serde_json::Value>> {
+        let resp = self
+            .authed(self.http.get(self.url(&format!("/v1/vms/{id}"))?))
+            .send()
+            .await?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        Self::parse(resp).await.map(Some)
     }
 
     /// `POST /v1/vms/{id}/hotplug/nic` — QEMU only. A `direct` body is required
@@ -3146,18 +3210,22 @@ mod runtime_boundary_contract_tests {
     }
 
     #[test]
-    fn decodes_migration_receiver_info_not_vm_record() {
-        // Regression: GET /v1/migration/receivers/{id} returns MigrationReceiverInfo,
-        // not a full VmRecord.
-        let info: MigrationReceiverInfo = serde_json::from_value(serde_json::json!({
+    fn decodes_a_fluxvm_migration_receiver_and_keeps_the_token_out_of_debug() {
+        // FluxVM sends more fields than are read here.
+        let receiver: MigrationReceiver = serde_json::from_value(serde_json::json!({
             "id": "00000000-0000-0000-0000-000000000001",
-            "status": "receiving",
-            "port": 4444,
-            "expires_at": "2026-01-01T01:00:00Z"
+            "uri": "tcp:10.0.0.9:4444",
+            "listen_uri": "unix:/run/migrate-in.sock",
+            "token": "receiver-token",
+            "expires_at_unix": 1,
+            "pid": 7,
+            "qmp_socket": "/run/qmp.sock",
+            "workspace": "/tmp",
+            "disk": "/srv/shared/disk.raw"
         }))
         .unwrap();
-        assert_eq!(info.port, 4444);
-        assert_eq!(info.status, VmStatus::Receiving);
+        assert_eq!(receiver.uri, "tcp:10.0.0.9:4444");
+        assert!(!format!("{receiver:?}").contains("receiver-token"));
     }
 
     #[test]

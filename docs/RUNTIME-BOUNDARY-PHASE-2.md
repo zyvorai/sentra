@@ -5,7 +5,7 @@ This merge kit intentionally establishes the ownership boundary before adding mo
 ## 1. FluxVM target receiver
 
 **Status:** Wired in FluxVM and proxied by Sentra
-(`POST /api/vms/{name}/migration/native/prepare-receiver`, activate/abort). See
+(`POST /api/vms/{name}/migration/native/prepare-receiver`, commit/abort). See
 [FLUXVM-FABRIC-BOUNDARY.md](FLUXVM-FABRIC-BOUNDARY.md). Native live migration
 remains **preview** until production gates below pass.
 

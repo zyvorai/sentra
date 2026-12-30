@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **Native migration receivers follow FluxVM 0.4.36 (#803, preview).** The receiver calls Sentra sent did not match FluxVM's, so a receiver could not be prepared. It is now created from the source VM's record and activated before the transfer. **Breaking:** `prepare-receiver` no longer takes `disk_path` and returns `source_vm_id` and `token`; `POST /api/migration/receivers/{id}/activate` is replaced by `…/commit`, which removes the source copy and adopts the receiver (`sentractl runtime migrate commit-receiver`). The cut-over helper now journals each step, including the network snapshot, and `recover` finishes or undoes it after a controller restart. It does not fence the cluster, and `sentrad` does not run it. Tested against stub HTTP servers only, not two nodes. See `backend/migration/CUTOVER.md`.
+
 ### Added
 
 - **Tool-call events and rules for Claude Code sessions (`tool_hooks`, off by default).** With `tool_hooks` in a `claude` agent's manifest, hooks in the guest report each tool call before it runs, the timeline shows it (`host.cli_tool`), and `deny` / `require_approval` rules (same conditions and approval as the MCP gateway) apply. **The hooks run in the guest and are not a security boundary.** Tested with the hook script and a stand-in CLI, not with a real Claude Code. See `docs/merion/design/cli-tool-hooks.md`.
