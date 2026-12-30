@@ -33,10 +33,36 @@ Agent-runtime `confine::strict_policy` → `POST /v1/vms/{id}/network/policy`:
 
 | Proof | Source |
 |---|---|
-| Journal | agent-runtime audit — `egress.connect`, `ebpf.*` |
+| Journal | agent-runtime audit — `egress.connect`; with `ZYVOR_AGENT_NET_WATCH_SECS`, `net.drop` and `net.coverage` |
 | Cockpit | `egress_connects`, optional `drop_reasons` |
 | Freeze | On deny trip / demo CONNECT > 0 → `POST …/freeze`, `agent_paused_reason: ebpf_deny` |
 | Drop label | FluxVM reason `udp-deny` (code 12) when dataplane attached |
+
+## Network drops in the journal
+
+Off by default. With `ZYVOR_AGENT_NET_WATCH_SECS=<seconds>` (at least 5) the runtime reads
+`GET /v1/vms/{id}/network/drop-reasons` for running confined sessions on that interval, and once more before a sandbox
+is hibernated or deleted. It only records: nothing is alerted, frozen or stopped.
+
+| Row | Meaning |
+|---|---|
+| `net.drop` | Packets gained since the last read for one destination, port, protocol and reason. `verdict: audit` means the packet was let through. At most 20 destination rows per read and 200 per session; the rest are summed in `overflow` rows |
+| `net.coverage` | `started`, `failed` (the counters could not be read) or `stopped`. A quiet run has `started` and `stopped` and no `net.drop`. No `net.coverage` row means the session was not monitored |
+
+Every row has `observed: "host"`. The session page shows them on its timeline, and OCSF export carries them like any
+journal row. Recordings mask the destination, and OTLP does not send it.
+
+Limits:
+
+- Counters are read periodically. A sandbox that dies, or is removed by something other than the runtime, loses what
+  came after the last read.
+- The counters are held in bounded maps in FluxVM, so a flood can push entries out. A total that goes backwards is
+  counted as new, so the figures are approximate.
+- A runtime restart forgets the last totals, so the next read reports the cell's running totals again.
+- Only the sandbox's IP interface is covered. There are addresses, not DNS names, and nothing about processes or files
+  inside the guest.
+- **Not verified on a real host.** It has been tested against a stub FluxVM. How often a normal boot is dropped, what a
+  policy reapply does to the counters, and the cost of a read are not measured.
 
 ## Soft / not this cut
 

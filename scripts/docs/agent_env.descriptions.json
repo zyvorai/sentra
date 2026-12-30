@@ -187,6 +187,10 @@
       "group": "Security and policy",
       "description": "Set to 1 to force `confinement: strict` for every agent, whatever its manifest says."
     },
+    "ZYVOR_AGENT_NET_WATCH_SECS": {
+      "group": "Optional features",
+      "description": "Seconds between reads of the host's network drop counters for running confined sessions, written to the journal as `net.drop` and `net.coverage` rows. At least 5. Unset or 0 turns it off. Record only, and not yet verified against a real FluxVM host."
+    },
     "ZYVOR_AGENT_FORK": {
       "group": "Optional features",
       "description": "Set to 1 to turn on `POST /v1/sessions/{id}/fork`. Off by default because FluxVM fork is verified on one host only. It also turns on ZYVOR_AGENT_EGRESS_BIND_SOURCE."

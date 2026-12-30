@@ -2446,6 +2446,8 @@ async fn hibernate_session_inner(state: &AppState, id: Uuid) -> ApiResult<Sessio
     if session.status != SessionStatus::Running {
         return Err(ApiError::conflict("only running sessions can hibernate"));
     }
+    // The counters may not survive the cell being stopped.
+    crate::net_watch::read(state, &session).await;
     let agent = state
         .store
         .get_agent_version(&session.agent, &session.agent_version)
@@ -2956,11 +2958,13 @@ async fn delete_session(
     let lock = state.session_lock(id);
     let _guard = lock.lock().await;
     let session = require_session(&state, id).await?;
+    crate::net_watch::read(&state, &session).await;
     state
         .fluxvm
         .delete(session.sandbox_id)
         .await
         .map_err(ApiError::bad_gateway)?;
+    crate::net_watch::stopped(&state, id).await;
     crate::snapshots::remove_session_snapshot(&state, id).await;
     state
         .store
@@ -3327,6 +3331,7 @@ pub async fn expiry_loop(state: Arc<AppState>) {
             {
                 continue;
             }
+            crate::net_watch::read(&state, &session).await;
             if let Err(error) = state.fluxvm.delete(session.sandbox_id).await {
                 tracing::warn!(
                     session = %session.id,
@@ -3336,6 +3341,7 @@ pub async fn expiry_loop(state: Arc<AppState>) {
                 );
                 continue;
             }
+            crate::net_watch::stopped(&state, session.id).await;
             crate::snapshots::remove_session_snapshot(&state, session.id).await;
             if let Err(error) = state
                 .store
@@ -3369,7 +3375,9 @@ async fn try_release_sandbox(state: &AppState, session: &SessionRecord) -> Resul
     if session.sandbox_released {
         return Ok(());
     }
+    crate::net_watch::read(state, session).await;
     state.fluxvm.delete(session.sandbox_id).await?;
+    crate::net_watch::stopped(state, session.id).await;
     crate::snapshots::remove_session_snapshot(state, session.id).await;
     state
         .store
@@ -4098,6 +4106,16 @@ async fn session_cockpit(
         .drop_reasons(session.sandbox_id, Some(20))
         .await
         .unwrap_or_else(|_| json!({ "items": [] }));
+    let network_evidence: Vec<_> = state
+        .store
+        .audit
+        .list(Some(id), usize::MAX)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| e.action.starts_with("net."))
+        .map(|e| json!({ "seq": e.seq, "at": e.at, "action": e.action, "detail": e.detail }))
+        .collect();
     Ok(Json(json!({
         "session_id": id,
         "agent": session.agent,
@@ -4106,6 +4124,7 @@ async fn session_cockpit(
         "taint_visible": !session.tainted_by.is_empty(),
         "egress_connects": egress_connects,
         "drop_reasons": drop_reasons,
+        "network_evidence": network_evidence,
         "pending_approvals": pending,
         "failed_applies": failed_applies,
         "budget": budget,
