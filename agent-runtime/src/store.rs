@@ -37,6 +37,8 @@ pub struct Store {
     schedules: RwLock<HashMap<Uuid, ScheduleRecord>>,
     evals: RwLock<HashMap<Uuid, crate::evals::EvalSet>>,
     eval_runs: RwLock<HashMap<Uuid, crate::evals::EvalRun>>,
+    /// One writer of `eval_history.json` at a time.
+    eval_history: tokio::sync::Mutex<()>,
     workstations: RwLock<HashMap<Uuid, WorkstationRecord>>,
     webhooks: RwLock<HashMap<Uuid, WebhookRecord>>,
     loops: RwLock<HashMap<Uuid, LoopRecord>>,
@@ -145,6 +147,7 @@ impl Store {
             schedules: RwLock::new(HashMap::new()),
             evals: RwLock::new(HashMap::new()),
             eval_runs: RwLock::new(HashMap::new()),
+            eval_history: Default::default(),
             workstations: RwLock::new(HashMap::new()),
             webhooks: RwLock::new(HashMap::new()),
             loops: RwLock::new(HashMap::new()),
@@ -974,32 +977,58 @@ impl Store {
             .await
     }
 
-    fn eval_history_path(&self, id: Uuid) -> PathBuf {
-        self.root.join("eval_history").join(format!("{id}.json"))
-    }
-
-    /// The cases a set had before, oldest first.
-    pub async fn eval_revisions(&self, id: Uuid) -> Result<Vec<crate::evals::CaseRevision>> {
-        match fs::read(self.eval_history_path(id)).await {
-            Ok(raw) => serde_json::from_slice(&raw).context("decoding eval history"),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+    /// Every set's earlier cases, in one file that is read only when asked for.
+    async fn read_eval_history(&self) -> Result<HashMap<Uuid, Vec<crate::evals::CaseRevision>>> {
+        match fs::read(self.root.join("eval_history.json")).await {
+            Ok(raw) => serde_json::from_slice(&raw).context("decoding eval_history.json"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(HashMap::new()),
             Err(e) => Err(e.into()),
         }
     }
 
-    /// Adds one earlier revision to a set's history. The caller changes one set at a time.
+    async fn write_eval_history(
+        &self,
+        all: &HashMap<Uuid, Vec<crate::evals::CaseRevision>>,
+    ) -> Result<()> {
+        atomic_write(
+            &self.root.join("eval_history.json"),
+            &serde_json::to_vec(all)?,
+        )
+        .await
+    }
+
+    /// The cases a set had before, oldest first.
+    pub async fn eval_revisions(&self, id: Uuid) -> Result<Vec<crate::evals::CaseRevision>> {
+        Ok(self
+            .read_eval_history()
+            .await?
+            .remove(&id)
+            .unwrap_or_default())
+    }
+
+    /// Adds one earlier revision to a set's history.
     pub async fn keep_eval_revision(
         &self,
         id: Uuid,
         entry: crate::evals::CaseRevision,
     ) -> Result<()> {
-        let mut all = self.eval_revisions(id).await?;
+        let _guard = self.eval_history.lock().await;
+        let mut history = self.read_eval_history().await?;
+        let all = history.entry(id).or_default();
         all.retain(|r| r.revision != entry.revision);
         all.push(entry);
         let drop = all.len().saturating_sub(crate::evals::KEPT_REVISIONS);
         all.drain(..drop);
-        fs::create_dir_all(self.root.join("eval_history")).await?;
-        atomic_write(&self.eval_history_path(id), &serde_json::to_vec(&all)?).await
+        self.write_eval_history(&history).await
+    }
+
+    async fn forget_eval_history(&self, id: Uuid) -> Result<()> {
+        let _guard = self.eval_history.lock().await;
+        let mut history = self.read_eval_history().await?;
+        if history.remove(&id).is_some() {
+            self.write_eval_history(&history).await?;
+        }
+        Ok(())
     }
 
     /// Removes the set, its case history and the runs recorded against it.
@@ -1010,11 +1039,7 @@ impl Store {
         }
         self.persist_vec("evals.json", &map.values().cloned().collect::<Vec<_>>())
             .await?;
-        match fs::remove_file(self.eval_history_path(id)).await {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-        }
+        self.forget_eval_history(id).await?;
         let mut runs = self.eval_runs.write().await;
         runs.retain(|_, r| r.eval_id != id);
         self.persist_vec(
