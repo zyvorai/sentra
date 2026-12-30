@@ -277,7 +277,7 @@ Where `rules` are checked: when a changeset is produced (a refused one is reject
 | `deny` | What is checked | What a match does |
 |---|---|---|
 | `publish` | The path and content of every file a Git publication adds or changes, when it is prepared and again before the push | 403; nobody is asked and nothing is pushed |
-| `egress` | The URL, header values and body of every request through the egress broker (including tool, MCP, A2A, model-socket and TLS-intercepted calls), and the text of the host's own use-case model calls. Percent-encoding in the URL, form bodies and JSON string escapes are undone first | 403; nothing is sent, not even to the [guard](#external-egress-guard) |
+| `egress` | The URL, header values and body of every request through the egress broker (including tool, MCP, A2A, model-socket and TLS-intercepted calls), and the text of the host's own use-case model calls. Percent-encoding in the URL, form bodies and JSON string escapes are undone first | 403; nothing is sent, not even to the [guard](#egress-guard) |
 | `output` | Each string and key of every event a session reports: results, progress and log lines, errors, and memory, project-note, suggestion and card proposals | The string is replaced by `[withheld by the data policy]` before the event is stored or acted on; a matching key withholds its whole object |
 
 A request with a `content-encoding` other than `identity` cannot be read, so it is refused when a content rule would deny this agent `egress`.
