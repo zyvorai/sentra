@@ -10,3 +10,10 @@ Configuration examples and contracts for the **macOS Machina** workbench connect
 | [../docs/integrations/machina.md](../docs/integrations/machina.md) | Full integration plan and API contract |
 
 The Linux hypervisor daemon remains in this repo. Machina is a separate desktop product.
+
+## Editor plugins
+
+| Directory | Editor |
+|-----------|--------|
+| [vscode/](vscode/) | VS Code: launch, watch and approve sessions; compare and edit guest files |
+| [jetbrains/](jetbrains/) | IntelliJ Platform IDEs, with the same flows |

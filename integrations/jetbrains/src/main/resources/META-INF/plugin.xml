@@ -1,0 +1,30 @@
+<!-- SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0 -->
+<idea-plugin>
+  <id>dev.zyvor.sentra</id>
+  <name>Sentra Local Workspace</name>
+  <vendor url="https://zyvor.dev">Zyvor AI Labs</vendor>
+  <description><![CDATA[
+    Launch verified Sentra agents, watch sessions, review pending approvals, and browse, compare
+    and edit selected files inside a local Sentra machine.
+  ]]></description>
+  <depends>com.intellij.modules.platform</depends>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <applicationConfigurable parentId="tools" id="dev.zyvor.sentra.settings" displayName="Sentra"
+                             instance="dev.zyvor.sentra.ide.SentraSettings"/>
+  </extensions>
+
+  <actions>
+    <group id="dev.zyvor.sentra.menu" text="Sentra" popup="true">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+      <action id="sentra.launch" class="dev.zyvor.sentra.ide.SentraActions$Launch" text="Sentra: Launch Verified Agent"/>
+      <action id="sentra.watch" class="dev.zyvor.sentra.ide.SentraActions$Watch" text="Sentra: Watch Runtime Session"/>
+      <action id="sentra.review" class="dev.zyvor.sentra.ide.SentraActions$Review" text="Sentra: Review Pending Approval"/>
+      <separator/>
+      <action id="sentra.open" class="dev.zyvor.sentra.ide.SentraActions$Open" text="Sentra: Open Guest File"/>
+      <action id="sentra.diff" class="dev.zyvor.sentra.ide.SentraActions$Compare" text="Sentra: Compare with Current Guest File"/>
+      <action id="sentra.save" class="dev.zyvor.sentra.ide.SentraActions$Save" text="Sentra: Save to Guest"/>
+      <action id="sentra.checkpoint" class="dev.zyvor.sentra.ide.SentraActions$Checkpoint" text="Sentra: Checkpoint Local Machine"/>
+    </group>
+  </actions>
+</idea-plugin>
