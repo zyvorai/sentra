@@ -211,7 +211,7 @@ pub(crate) async fn publish(
         .position(|g| g.skill == name && g.version == version);
     let was_live = match known {
         Some(i) => items[i].state == GateState::Released,
-        None => skills.get(&name, Some(&version)).await.is_ok(),
+        None => !name.contains("..") && skills.get(&name, Some(&version)).await.is_ok(),
     };
     let waiting = if was_live || current.is_none() || current.as_deref() == Some(version.as_str()) {
         Vec::new()
@@ -440,6 +440,9 @@ pub(crate) async fn get_gates(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> ApiResult<Json<Value>> {
+    if name.contains("..") {
+        return Err(ApiError::bad_request("invalid skill name"));
+    }
     state
         .store
         .skills
@@ -458,6 +461,9 @@ pub(crate) async fn promote_skill(
     State(state): State<Arc<AppState>>,
     Path((name, version)): Path<(String, String)>,
 ) -> ApiResult<Json<Value>> {
+    if name.contains("..") || version.contains("..") {
+        return Err(ApiError::bad_request("invalid skill name or version"));
+    }
     let gates = &state.store.skill_gates;
     let mut items = gates.items.lock().await;
     state
