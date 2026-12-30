@@ -112,7 +112,7 @@
     },
     "ZYVOR_AGENT_SKILL_SCOPES_FILE": {
       "group": "Security and policy",
-      "description": "Path to a JSON policy naming which skill scopes each agent `skill_scope` may mount."
+      "description": "Path to a JSON policy naming which skill scopes each agent `skill_scope` may mount. An optional `reach` map limits a skill scope to sealed, scoped or wide agents."
     },
     "ZYVOR_AGENT_SKILL_TRUSTED_SIGNERS": {
       "group": "Security and policy",

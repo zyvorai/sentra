@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { describe, it, expect } from 'vitest'
-import { fileLimit, issues, prepare, requestBytes, verified, type Draft } from './skillPublication'
+import { fileLimit, issues, prepare, requestBytes, verified, type Draft, readSignature } from './skillPublication'
 const doc = { path: 'SKILL.md', executable: false, source: new Blob(['# Café']) }
 const helper = { path: 'bin/helper', executable: true, source: new Blob([Uint8Array.of(0, 255, 128)]) }
 const draft: Draft = { name: 'notes', description: 'Example', scope: 'team', files: [helper, doc] }
@@ -80,5 +80,13 @@ describe('publication limits', () => {
     ).toHaveLength(1)
     const files = [doc, ...['a', 'b', 'c'].map((path) => ({ ...large, path }))]
     await expect(prepare({ ...draft, files })).rejects.toThrow(/gateway/)
+  })
+})
+
+describe('readSignature', () => {
+  it('takes a SKILL.sig, nothing, or refuses', () => {
+    expect(readSignature('  ')).toBeUndefined()
+    expect(readSignature('{"public_key":"a","signature":"b","extra":1}\n')).toEqual({ public_key: 'a', signature: 'b' })
+    for (const bad of ['x', '{}', 'null', '{"public_key":1,"signature":"b"}']) expect(readSignature(bad)).toBeNull()
   })
 })

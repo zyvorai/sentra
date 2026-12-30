@@ -12,6 +12,7 @@ use std::sync::Mutex;
 use tabled::{Table, Tabled};
 use vm_model::{CreateVMRequest, VM};
 
+use crate::skill_sign;
 use crate::style::{self, ColorMode};
 
 static API_BASE: Mutex<String> = Mutex::new(String::new());
@@ -1020,7 +1021,30 @@ enum SkillCmd {
         /// Restrict the skill to agents whose skill_scope the operator allows
         #[arg(short, long)]
         scope: Option<String>,
+        /// Sign with this Ed25519 private key (PEM). Without it, a SKILL.sig in the folder is sent if there is one
+        #[arg(long)]
+        sign_key: Option<String>,
     },
+    /// Write SKILL.sig into a skill folder, for publishing it or importing it from a library
+    Sign {
+        /// Directory holding SKILL.md
+        dir: String,
+        /// Ed25519 private key, PEM
+        #[arg(long)]
+        key: String,
+        /// Skill name the signature is for (defaults to the directory name)
+        #[arg(short, long)]
+        name: Option<String>,
+        /// Defaults to the description in SKILL.md's front matter
+        #[arg(short, long)]
+        description: Option<String>,
+        #[arg(short, long)]
+        scope: Option<String>,
+    },
+    /// Show how each version did against the golden sets of the agents that use the skill
+    Gate { name: String },
+    /// Make a stored version current, whatever its golden sets said
+    Promote { name: String, version: String },
     /// Delete a skill (refused while a deployed agent uses it)
     Delete { name: String },
 }
@@ -2789,6 +2813,50 @@ fn read_skill_dir(root: &std::path::Path) -> Result<Vec<serde_json::Value>> {
     Ok(out)
 }
 
+/// The current version, then each scored version with its state, reason and pass rates.
+fn skill_gate_lines(val: &serde_json::Value) -> String {
+    let text = |v: &serde_json::Value| v.as_str().unwrap_or("").to_string();
+    let mut out = format!("current: {}\n", text(&val["current"]));
+    let gates = val["items"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    if gates.is_empty() {
+        out.push_str("no version has been scored against a golden set\n");
+    }
+    for gate in gates {
+        out.push_str(&format!(
+            "{}  {}  {}\n",
+            text(&gate["version"]),
+            text(&gate["state"]),
+            text(&gate["reason"])
+        ));
+        for agent in gate["agents"].as_array().into_iter().flatten() {
+            for eval in agent["evals"].as_array().into_iter().flatten() {
+                out.push_str(&format!(
+                    "    {} / {}: {:.0}% before, {:.0}% with this version\n",
+                    text(&agent["agent"]),
+                    text(&eval["eval"]),
+                    eval["baseline"]["quality"].as_f64().unwrap_or_default(),
+                    eval["candidate"]["quality"].as_f64().unwrap_or_default(),
+                ));
+            }
+        }
+    }
+    out
+}
+
+fn skill_name(name: Option<String>, dir: &str) -> Result<String> {
+    Ok(match name {
+        Some(n) => n,
+        None => std::fs::canonicalize(dir)?
+            .file_name()
+            .and_then(|n| n.to_str())
+            .context("cannot derive a skill name from the directory; pass --name")?
+            .to_string(),
+    })
+}
+
 async fn api_delete(client: &Client, path: &str) -> Result<()> {
     tracing::debug!("DELETE {}{}", api_base(), path);
     let res = client
@@ -4369,29 +4437,94 @@ impl Cli {
                     name,
                     description,
                     scope,
+                    sign_key,
                 } => {
-                    let files = read_skill_dir(std::path::Path::new(&dir))?;
-                    let name = match name {
-                        Some(n) => n,
-                        None => std::fs::canonicalize(&dir)?
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .context("cannot derive a skill name from the directory; pass --name")?
-                            .to_string(),
+                    let path = std::path::Path::new(&dir);
+                    let mut files = read_skill_dir(path)?;
+                    let stored = skill_sign::take_signature(&mut files)?;
+                    let name = skill_name(name, &dir)?;
+                    // A signature covers the description, so both ways of signing default it the same way.
+                    let description = description.or_else(|| {
+                        (sign_key.is_some() || stored.is_some())
+                            .then(|| skill_sign::front_matter_description(&files))
+                            .flatten()
+                    });
+                    let signature = match sign_key {
+                        Some(key) => Some(skill_sign::sign(
+                            &skill_sign::load_key(&key, path)?,
+                            &name,
+                            scope.as_deref(),
+                            description.as_deref(),
+                            &files,
+                        )?),
+                        None => stored,
                     };
                     let body = serde_json::json!({
                         "name": name,
                         "description": description,
                         "scope": scope,
                         "files": files,
+                        "signature": signature,
                     });
                     let val = api_post(&client, "/skills", &body).await?;
-                    print_done(
+                    let version = val.get("version").and_then(|v| v.as_str()).unwrap_or("?");
+                    let message = if val.get("gate").is_some() {
                         format!(
-                            "Skill '{}' published as version {}",
-                            name,
-                            val.get("version").and_then(|v| v.as_str()).unwrap_or("?")
-                        ),
+                            "Skill '{name}' version {version} is stored but not current: golden sets are scoring it (sentractl skill gate {name})"
+                        )
+                    } else {
+                        format!("Skill '{name}' published as version {version}")
+                    };
+                    print_done(message, &val, fmt);
+                }
+                SkillCmd::Sign {
+                    dir,
+                    key,
+                    name,
+                    description,
+                    scope,
+                } => {
+                    let path = std::path::Path::new(&dir);
+                    let mut files = read_skill_dir(path)?;
+                    // The old signature is being replaced, readable or not.
+                    files.retain(|f| f["path"] != skill_sign::SIGNATURE_FILE);
+                    let name = skill_name(name, &dir)?;
+                    let description =
+                        description.or_else(|| skill_sign::front_matter_description(&files));
+                    let key = skill_sign::load_key(&key, path)?;
+                    let signature = skill_sign::sign(
+                        &key,
+                        &name,
+                        scope.as_deref(),
+                        description.as_deref(),
+                        &files,
+                    )?;
+                    let file = path.join(skill_sign::SIGNATURE_FILE);
+                    std::fs::write(&file, format!("{signature}\n"))
+                        .with_context(|| format!("writing {}", file.display()))?;
+                    println!(
+                        "Signed skill '{name}' into {}. Signer public key: {}",
+                        file.display(),
+                        skill_sign::public_key(&key)
+                    );
+                }
+                SkillCmd::Gate { name } => {
+                    let val = api_get(&client, &format!("/skills/{}/gate", name)).await?;
+                    if matches!(fmt, OutputFormat::Table) {
+                        print!("{}", skill_gate_lines(&val));
+                    } else {
+                        print_value(&val, fmt);
+                    }
+                }
+                SkillCmd::Promote { name, version } => {
+                    let val = api_post(
+                        &client,
+                        &format!("/skills/{}/versions/{}/promote", name, version),
+                        &serde_json::json!({}),
+                    )
+                    .await?;
+                    print_done(
+                        format!("Skill '{name}' is now at version {version}"),
                         &val,
                         fmt,
                     );

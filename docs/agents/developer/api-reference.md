@@ -14,7 +14,7 @@ python3 scripts/docs/agent_routes.py          # write this page
 python3 scripts/docs/agent_routes.py --check  # exit 1 if this page is out of date
 ```
 
-260 routes in all: 254 on the runtime API, 6 on the broker port, and 123 in the console gateway table. Not yet described: 179 of 260 runtime and broker routes.
+262 routes in all: 256 on the runtime API, 6 on the broker port, and 123 in the console gateway table. Not yet described: 178 of 262 runtime and broker routes.
 
 ## How callers are told apart
 
@@ -451,9 +451,11 @@ Served on `ZYVOR_AGENT_LISTEN` (default `127.0.0.1:9096`).
 | Method | Path | Handler | Callers | Description |
 |---|---|---|---|---|
 | GET | `/v1/skills` | `list_skills` | operator only |  |
-| POST | `/v1/skills` | `publish_skill` | operator only |  |
+| POST | `/v1/skills` | `skill_gate::publish_skill` | operator only | Publishes a skill version. 201 when it is current; 202 with `gate` when golden sets of agents that use the skill are scoring it first. |
 | GET | `/v1/skills/{name}` | `get_skill` | operator only |  |
 | DELETE | `/v1/skills/{name}` | `delete_skill` | operator only |  |
+| GET | `/v1/skills/{name}/gate` | `skill_gate::get_gates` | operator only | The current version and the golden-set state and scores of each gated version, newest first. |
+| POST | `/v1/skills/{name}/versions/{version}/promote` | `skill_gate::promote_skill` | operator only | Makes a stored skill version current whatever its golden sets said. Signature verification still applies; audited. |
 
 ### suggestions
 

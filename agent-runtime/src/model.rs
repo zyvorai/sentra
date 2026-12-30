@@ -760,6 +760,46 @@ impl Confinement {
     }
 }
 
+/// How far a deployed agent reaches beyond its sandbox, from its manifest alone. The console shows the same three
+/// tiers (`reachOf` in `web/src/lib/registry.ts`). Operator policy can limit a tool server or a skill scope to some.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Reach {
+    /// No preapproved host, no credential, and no way to ask for another host.
+    Sealed,
+    /// Anything between the other two.
+    Scoped,
+    /// Private networks, or [`WIDE_HOSTS`] or more preapproved hosts.
+    Wide,
+}
+
+const WIDE_HOSTS: usize = 10;
+
+impl std::fmt::Display for Reach {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Sealed => "sealed",
+            Self::Scoped => "scoped",
+            Self::Wide => "wide",
+        })
+    }
+}
+
+impl AgentManifest {
+    pub fn reach(&self) -> Reach {
+        if self.allow_private_networks || self.egress_allow_hosts.len() >= WIDE_HOSTS {
+            Reach::Wide
+        } else if self.egress_allow_hosts.is_empty()
+            && self.credentials.is_empty()
+            && self.egress_mode.is_deny()
+        {
+            Reach::Sealed
+        } else {
+            Reach::Scoped
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum EgressMode {

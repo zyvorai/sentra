@@ -5178,6 +5178,59 @@ pub(crate) mod ask_tests {
             .contains("secret-path-1234"));
     }
 
+    #[tokio::test]
+    async fn the_mcp_gateway_limits_a_server_by_reach_and_by_agent() {
+        let (port, counter) = upstream_counter().await;
+        let (state, session) = state_and_session().await;
+        let session = deploy_local_agent(&state, &session, |_| {}).await;
+        let register = |extra: &str| {
+            let text = format!(
+                r#"{{"url":"http://127.0.0.1:{port}/send","tools":["read_file"],{extra}}}"#
+            );
+            crate::mcp_gateway::McpServer::parse("files", &text).unwrap()
+        };
+        let call =
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_file"}});
+        let list = json!({"jsonrpc":"2.0","id":2,"method":"tools/list"});
+        let reach = state
+            .store
+            .get_agent_version(&session.agent, &session.agent_version)
+            .await
+            .unwrap()
+            .manifest
+            .reach();
+        assert_ne!(reach, crate::model::Reach::Sealed);
+
+        // Not an allowed reach: nothing is sent, listings included, and a dry run does not lift it.
+        let server = register(r#""allowed_reach":["sealed"],"dry_run":true"#);
+        state.store.save_mcp_server(server).await.unwrap();
+        for body in [call.clone(), list] {
+            assert_eq!(
+                mcp_call(&state, &session, body).await,
+                StatusCode::FORBIDDEN
+            );
+        }
+        assert_eq!(hits(&counter), 0);
+        let entries = state.store.audit.list(Some(session.id), 100).await.unwrap();
+        assert!(entries
+            .iter()
+            .any(|e| e.detail["policy"] == "allowed_reach"));
+
+        let server = register(&format!(
+            r#""allowed_reach":["{reach}"],"max_calls_per_minute_per_agent":1"#
+        ));
+        state.store.save_mcp_server(server).await.unwrap();
+        assert_eq!(
+            mcp_call(&state, &session, call.clone()).await,
+            StatusCode::OK
+        );
+        assert_eq!(
+            mcp_call(&state, &session, call).await,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert_eq!(hits(&counter), 1);
+    }
+
     /// A registered `files` server over a counting upstream, with these rules.
     async fn ruled_mcp(
         extra: &str,

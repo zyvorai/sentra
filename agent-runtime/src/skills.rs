@@ -17,6 +17,7 @@
 //! at publish, at deploy and again when a session mounts it. See
 //! [`signing_payload`] for the bytes a signer signs.
 
+use crate::model::Reach;
 use anyhow::{bail, Context, Result};
 use base64::Engine;
 use chrono::{DateTime, Utc};
@@ -206,10 +207,16 @@ pub struct SkillBundle {
 ///
 /// Base skills (no scope) need no entry. With no file, scoped skills are
 /// unusable: the policy fails closed.
+///
+/// An optional `reach` map further limits a skill scope to agents of some
+/// [`Reach`]: `{"reach": {"prod": ["sealed", "scoped"]}}`. A scope with no
+/// entry there is not limited by reach.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct SkillScopes {
     #[serde(default)]
     scopes: HashMap<String, Vec<String>>,
+    #[serde(default)]
+    reach: HashMap<String, Vec<Reach>>,
 }
 
 impl SkillScopes {
@@ -225,7 +232,17 @@ impl SkillScopes {
     }
 
     pub fn from_map(scopes: HashMap<String, Vec<String>>) -> Self {
-        Self { scopes }
+        Self {
+            scopes,
+            reach: HashMap::new(),
+        }
+    }
+
+    /// May an agent of this reach mount a skill tagged `skill_scope`?
+    pub fn allows_reach(&self, reach: Reach, skill_scope: Option<&str>) -> bool {
+        skill_scope
+            .and_then(|s| self.reach.get(s))
+            .is_none_or(|allowed| allowed.contains(&reach))
     }
 
     /// May an agent with `agent_scope` mount a skill tagged `skill_scope`?
@@ -308,9 +325,32 @@ impl SkillStore {
         Ok(content_version(req, &decoded))
     }
 
-    /// Validate and store a skill version; publishing identical content again
-    /// is a no-op that returns the existing version.
+    /// Check `req` against the trusted signers, storing nothing. Passes when none are configured.
+    pub fn check_signature(&self, req: &PublishSkillRequest) -> Result<()> {
+        if !self.trust.required() {
+            return Ok(());
+        }
+        let (digest, _) = self.prepare(req)?;
+        self.trust
+            .check(&digest, req.description.as_deref(), req.signature.as_ref())
+    }
+
+    /// Validate and store a skill version and make it current; publishing
+    /// identical content again is a no-op that returns the existing version.
     pub async fn publish(&self, req: PublishSkillRequest) -> Result<SkillRecord> {
+        self.store_version(req, true).await
+    }
+
+    /// As [`Self::publish`], but the current version stays what it is (see `skill_gate`).
+    pub async fn publish_held(&self, req: PublishSkillRequest) -> Result<SkillRecord> {
+        self.store_version(req, false).await
+    }
+
+    async fn store_version(
+        &self,
+        req: PublishSkillRequest,
+        make_current: bool,
+    ) -> Result<SkillRecord> {
         validate_name_component(&req.name, "skill name", 80)?;
         if let Some(scope) = &req.scope {
             validate_name_component(scope, "skill scope", MAX_SCOPE_CHARS)?;
@@ -351,7 +391,9 @@ impl SkillStore {
                         crate::store::atomic_write(&path, &serde_json::to_vec(&existing)?).await?;
                     }
                 }
-                self.set_current(&req.name, &version).await?;
+                if make_current {
+                    self.set_current(&req.name, &version).await?;
+                }
                 return Ok(existing.record);
             }
         }
@@ -381,11 +423,14 @@ impl SkillStore {
             files: req.files,
         };
         crate::store::atomic_write(&path, &serde_json::to_vec(&bundle)?).await?;
-        self.set_current(&req.name, &version).await?;
+        if make_current {
+            self.set_current(&record.name, &version).await?;
+        }
         Ok(record)
     }
 
-    async fn set_current(&self, name: &str, version: &str) -> Result<()> {
+    /// Make an already stored version the one a bare name resolves to. The caller has checked that it exists.
+    pub(crate) async fn set_current(&self, name: &str, version: &str) -> Result<()> {
         crate::store::atomic_write(&self.dir(name).join("current"), version.as_bytes()).await
     }
 
@@ -463,11 +508,12 @@ impl SkillStore {
 
     /// Turn an agent's `skills` list (`name` or `name@version`) into exact
     /// `name@version` pins, checking that each exists and that `scopes` lets an
-    /// agent with `agent_scope` use it.
+    /// agent with `agent_scope` and `reach` use it.
     pub async fn pin(
         &self,
         refs: &[String],
         agent_scope: Option<&str>,
+        reach: Reach,
         scopes: &SkillScopes,
     ) -> Result<Vec<String>> {
         if refs.len() > MAX_AGENT_SKILLS {
@@ -486,6 +532,12 @@ impl SkillStore {
                     "skill '{name}' is scoped to '{}', which this agent's skill_scope {} is not allowed to use",
                     bundle.record.scope.as_deref().unwrap_or(""),
                     agent_scope.map_or("(none)".to_string(), |s| format!("'{s}'")),
+                );
+            }
+            if !scopes.allows_reach(reach, bundle.record.scope.as_deref()) {
+                bail!(
+                    "skill '{name}' is scoped to '{}', which agents with {reach} reach may not use",
+                    bundle.record.scope.as_deref().unwrap_or(""),
                 );
             }
             pinned.push(format!("{name}@{}", bundle.record.version));
@@ -842,7 +894,7 @@ mod tests {
             .unwrap();
         assert!(record.signature.is_some());
         store
-            .pin(&["s".into()], None, &SkillScopes::default())
+            .pin(&["s".into()], None, Reach::Scoped, &SkillScopes::default())
             .await
             .unwrap();
         let _ = fs::remove_dir_all(root).await;
@@ -857,7 +909,10 @@ mod tests {
         let old = store.publish(request("s", None)).await.unwrap();
         store.set_trust(trust(&author));
         for reference in ["s".to_string(), format!("s@{}", old.version)] {
-            let error = store.pin(&[reference], None, &policy).await.unwrap_err();
+            let error = store
+                .pin(&[reference], None, Reach::Scoped, &policy)
+                .await
+                .unwrap_err();
             assert!(error.to_string().contains("not signed"), "{error}");
         }
         // Publishing the same content signed makes that version usable.
@@ -1072,6 +1127,7 @@ mod tests {
             .pin(
                 &["base-skill".into(), "secret-skill".into()],
                 Some("internal-test"),
+                Reach::Scoped,
                 &policy,
             )
             .await
@@ -1086,7 +1142,7 @@ mod tests {
         // Explicit versions are honoured, and re-pinning a pin is stable.
         assert_eq!(
             store
-                .pin(&pinned, Some("internal-test"), &policy)
+                .pin(&pinned, Some("internal-test"), Reach::Scoped, &policy)
                 .await
                 .unwrap(),
             pinned
@@ -1094,25 +1150,46 @@ mod tests {
 
         // Wrong or missing agent scope cannot pin the scoped skill.
         assert!(store
-            .pin(&["secret-skill".into()], Some("prod"), &policy)
+            .pin(
+                &["secret-skill".into()],
+                Some("prod"),
+                Reach::Scoped,
+                &policy
+            )
             .await
             .is_err());
         assert!(store
-            .pin(&["secret-skill".into()], None, &policy)
+            .pin(&["secret-skill".into()], None, Reach::Scoped, &policy)
             .await
             .is_err());
         // Unknown skill / version, duplicates, and too many skills are refused.
-        assert!(store.pin(&["nope".into()], None, &policy).await.is_err());
         assert!(store
-            .pin(&["base-skill@deadbeef".into()], None, &policy)
+            .pin(&["nope".into()], None, Reach::Scoped, &policy)
             .await
             .is_err());
         assert!(store
-            .pin(&["base-skill".into(), "base-skill".into()], None, &policy)
+            .pin(
+                &["base-skill@deadbeef".into()],
+                None,
+                Reach::Scoped,
+                &policy
+            )
+            .await
+            .is_err());
+        assert!(store
+            .pin(
+                &["base-skill".into(), "base-skill".into()],
+                None,
+                Reach::Scoped,
+                &policy
+            )
             .await
             .is_err());
         let many: Vec<String> = (0..=MAX_AGENT_SKILLS).map(|i| format!("s{i}")).collect();
-        assert!(store.pin(&many, None, &policy).await.is_err());
+        assert!(store
+            .pin(&many, None, Reach::Scoped, &policy)
+            .await
+            .is_err());
         let _ = fs::remove_dir_all(root).await;
     }
 
@@ -1122,7 +1199,7 @@ mod tests {
         let policy = SkillScopes::default();
         let v1 = store.publish(request("evolving", None)).await.unwrap();
         let pinned = store
-            .pin(&["evolving".into()], None, &policy)
+            .pin(&["evolving".into()], None, Reach::Scoped, &policy)
             .await
             .unwrap();
         let mut next = request("evolving", None);
@@ -1184,6 +1261,33 @@ mod tests {
             .unwrap()
             .allows(Some("prod"), Some("prod")));
         let _ = fs::remove_file(path).await;
+    }
+
+    #[tokio::test]
+    async fn a_reach_limit_on_a_scope_refuses_other_agents() {
+        let (store, root) = store().await;
+        store.publish(request("s", Some("prod"))).await.unwrap();
+        store.publish(request("base-skill", None)).await.unwrap();
+        let policy: SkillScopes = serde_json::from_str(
+            r#"{"scopes": {"prod": ["prod"]}, "reach": {"prod": ["sealed", "scoped"]}}"#,
+        )
+        .unwrap();
+        let refs = ["s".to_string(), "base-skill".to_string()];
+        for reach in [Reach::Sealed, Reach::Scoped] {
+            store
+                .pin(&refs, Some("prod"), reach, &policy)
+                .await
+                .unwrap();
+        }
+        let error = store
+            .pin(&refs, Some("prod"), Reach::Wide, &policy)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("wide reach"), "{error}");
+        // A base skill is never limited by reach.
+        assert!(policy.allows_reach(Reach::Wide, None));
+        assert!(serde_json::from_str::<SkillScopes>(r#"{"reach": {"prod": ["huge"]}}"#).is_err());
+        let _ = fs::remove_dir_all(root).await;
     }
 
     #[tokio::test]

@@ -127,6 +127,10 @@ export interface ToolServer {
   /** Tool names a call may use. Empty means none can be called. */
   tools: string[]
   max_calls_per_minute?: number | null
+  /** Over all of one agent's sessions. */
+  max_calls_per_minute_per_agent?: number | null
+  /** Which agents may use the server, by reach. Empty or absent means any. */
+  allowed_reach?: ('sealed' | 'scoped' | 'wide')[]
   /** Per-tool rules on top of `tools`. */
   rules?: ToolRule[]
   /** When true the rules only record what they would have refused. */

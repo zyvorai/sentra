@@ -105,6 +105,7 @@ pub mod scoreboard;
 pub mod second_opinion;
 pub mod sentinel;
 pub mod shadow;
+pub mod skill_gate;
 pub mod skill_library;
 pub mod skills;
 pub mod snapshots;

@@ -29,7 +29,7 @@ function Composer({ catalog, refresh, close }: Props & { close: () => void }) {
   const [message, tell] = useState('')
   const [review, show] = useState<LessonReview>()
   const [confirmed, confirm] = useState(false)
-  const [receipt, done] = useState<SkillRecord>()
+  const [receipt, done] = useState<SkillRecord & { gate?: unknown }>()
   const problem = lessonProblem(items)
   async function run(action: () => Promise<void>, error: string) {
     lock(true)
@@ -87,7 +87,8 @@ function Composer({ catalog, refresh, close }: Props & { close: () => void }) {
     {message && <p role="status">{message}</p>}
     <fieldset disabled={busy} className="sk-panel">
       {receipt ? <>
-        <p role="status">Published {pin(receipt)} · verified scope {receipt.scope}</p>
+        <p role="status">{receipt.gate ? 'Stored' : 'Published'} {pin(receipt)} · verified scope {receipt.scope}</p>
+        {!!receipt.gate && <p>It is not current yet: golden sets are scoring it. Follow it under Versions in the skill list.</p>}
         <code>{mount(receipt)}/SKILL.md</code>
         <p>Pin this version when deploying an agent whose scope policy allows it. Existing deployments stay unchanged.</p>
         <Link to="/app/agents" className="auth-link">Open Registry</Link>

@@ -79,5 +79,8 @@
   "PATCH /v1/projects/{id}": "Operator only. Sets preferred models, branch strategy and the tool limit; a field left out stays as it is.",
   "PUT /v1/projects/{id}/members/{user}": "Operator only. Adds a member or changes their role.",
   "DELETE /v1/projects/{id}/members/{user}": "Operator only. Removes a member.",
-  "PUT /v1/projects/{id}/context": "Replaces the project's rules. `revision` must be the current one."
+  "PUT /v1/projects/{id}/context": "Replaces the project's rules. `revision` must be the current one.",
+  "POST /v1/skills": "Publishes a skill version. 201 when it is current; 202 with `gate` when golden sets of agents that use the skill are scoring it first.",
+  "GET /v1/skills/{name}/gate": "The current version and the golden-set state and scores of each gated version, newest first.",
+  "POST /v1/skills/{name}/versions/{version}/promote": "Makes a stored skill version current whatever its golden sets said. Signature verification still applies; audited."
 }

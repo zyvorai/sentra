@@ -770,6 +770,7 @@ export function mockBody(path) {
   m = p.match(/^\/agents\/([^/]+)$/)
   if (m) return AGENTS.find((x) => x.name === m[1]) ?? AGENTS[0]
   if (p === '/skills') return { items: SKILLS }
+  if (p.startsWith('/skills/') && p.endsWith('/gate')) return { current: null, items: [] }
   if (p === '/agent/shadow-runs') return { items: [] }
   if (p === '/agent/redteam-schedule') return { items: [] }
   if (p === '/agent/redteam-runs') return { items: [] }

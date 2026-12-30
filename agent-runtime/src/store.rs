@@ -11,6 +11,7 @@ use crate::model::{
     WarmSandboxState, WebhookRecord, WorkstationRecord,
 };
 use crate::model_call::ModelGrant;
+use crate::skill_gate::SkillGateStore;
 use crate::skills::SkillStore;
 use crate::triggers::TriggerRecord;
 use anyhow::{bail, Context, Result};
@@ -67,6 +68,8 @@ pub struct Store {
     pub audit: AuditLog,
     /// Immutable, content-addressed skill bundles agents can mount.
     pub skills: SkillStore,
+    /// Which new skill versions were scored against golden sets, and how they did.
+    pub skill_gates: SkillGateStore,
     /// Conversation threads and their messages, per user.
     pub threads: crate::threads::ThreadStore,
     /// Opt-in personal memory, per user.
@@ -104,6 +107,7 @@ impl Store {
         fs::create_dir_all(root.join("sessions")).await?;
         let audit = AuditLog::open(root.join("audit.jsonl")).await?;
         let skills = SkillStore::open(root.join("skills")).await?;
+        let skill_gates = SkillGateStore::open(root.join("skill-gates.json")).await?;
         let threads = crate::threads::ThreadStore::open(root.join("threads")).await?;
         let memory = crate::memory::MemoryStore::open(root.join("memory")).await?;
         let projects = crate::projects::ProjectStore::open(root.join("projects")).await?;
@@ -129,6 +133,7 @@ impl Store {
             halt,
             audit,
             skills,
+            skill_gates,
             threads,
             memory,
             projects,

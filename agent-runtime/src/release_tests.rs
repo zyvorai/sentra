@@ -16,7 +16,8 @@ use std::collections::HashMap;
 
 type Guests = Arc<std::sync::Mutex<HashMap<Uuid, Value>>>;
 
-async fn fake_fluxvm() -> String {
+/// A file with a JSON `answer` is the guest's script. A skill's `SKILL.md` carrying one wins over the bundle's.
+pub(crate) async fn fake_fluxvm() -> String {
     let guests: Guests = Default::default();
     let write = guests.clone();
     let events = guests.clone();
@@ -44,7 +45,16 @@ async fn fake_fluxvm() -> String {
                         .unwrap_or_default();
                     if let Ok(script) = serde_json::from_slice::<Value>(&bytes) {
                         if script.get("answer").is_some() {
-                            guests.lock().unwrap().insert(id, script);
+                            let skill = body.to_string().contains("SKILL.md");
+                            let mut guests = guests.lock().unwrap();
+                            let held = guests.get(&id).is_some_and(|s| s["skill"] == true);
+                            if skill {
+                                let mut script = script;
+                                script["skill"] = json!(true);
+                                guests.insert(id, script);
+                            } else if !held {
+                                guests.insert(id, script);
+                            }
                         }
                     }
                     Json(json!({}))

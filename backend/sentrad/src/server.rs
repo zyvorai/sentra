@@ -1444,6 +1444,14 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/skills/{name}",
             get(api::agent_runtime::get_skill).delete(api::agent_runtime::delete_skill),
         )
+        .route(
+            "/skills/{name}/gate",
+            get(api::agent_runtime::get_skill_gate),
+        )
+        .route(
+            "/skills/{name}/versions/{version}/promote",
+            post(api::agent_runtime::promote_skill),
+        )
         // Sentra AI Workloads — Inference MVP (preview)
         .route(
             "/ai/models",

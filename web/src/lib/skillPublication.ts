@@ -76,6 +76,17 @@ export function issues(d: Draft) {
   return errors
 }
 
+/** The pasted `SKILL.sig`: undefined when empty, null when it is not one. */
+export function readSignature(text: string) {
+  if (!text.trim()) return undefined
+  try {
+    const { public_key, signature } = JSON.parse(text) as Record<string, unknown>
+    return typeof public_key === 'string' && typeof signature === 'string' ? { public_key, signature } : null
+  } catch {
+    return null
+  }
+}
+
 function base64(bytes: Uint8Array) {
   let text = ''
   for (let i = 0; i < bytes.length; i += 8192)

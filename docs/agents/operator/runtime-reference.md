@@ -394,11 +394,33 @@ A scoped skill is only usable by an agent whose manifest sets `skill_scope` and 
 
 Each key is an agent `skill_scope`; its value lists the skill scopes that agent may mount. With no file, scoped skills cannot be used at all. The policy is checked at deploy and again when each session is provisioned, so tightening it stops new sessions of already deployed agents from mounting a skill they may no longer use. `DELETE /v1/skills/{name}` returns 409 while a deployed agent lists the skill.
 
+### Reach limits
+
+Every deployed agent has a **reach**, read from its manifest alone (the console shows the same three tiers):
+
+| Reach | The manifest |
+|-------|--------------|
+| `sealed` | no `egress_allow_hosts`, no `credentials`, `egress_mode` `deny` |
+| `wide` | `allow_private_networks`, or 10 or more `egress_allow_hosts` |
+| `scoped` | anything else |
+
+The scope policy file can limit a skill scope to some of them, and a registered tool server can do the same with `allowed_reach` (below):
+
+```json
+{"scopes": {"prod": ["prod"]}, "reach": {"prod": ["sealed", "scoped"]}}
+```
+
+A scope with no `reach` entry is not limited by reach, and base skills never are. The limit is checked at deploy and again at each session start. It reads the manifest, not what a person approves during a session.
+
+### Golden sets and new skill versions
+
+A new version of a skill that live agents with golden sets use is scored before it becomes current. `POST /v1/skills` then answers 202 with a `gate`; `GET /v1/skills/{name}/gate` lists the states and scores; `POST /v1/skills/{name}/versions/{version}/promote` makes a stored version current regardless. A held version cannot be deployed or made live through an agent version that pins it. The states are kept in `skill-gates.json` in the state directory. See [Writing and publishing skills](../developer/skills.md).
+
 ### Signed skills
 
 Set `ZYVOR_AGENT_SKILL_TRUSTED_SIGNERS` to the authors' Ed25519 public keys (hex, comma separated) and restart the runtime. A skill version without a valid signature from one of them is then refused at publish, at deploy and again at each session start. A value that does not parse stops the runtime from starting. Unset, signatures are not required.
 
-An author signs a skill folder with `agent-runtime/scripts/sign-skill.py` (Python 3 and OpenSSL 3; on macOS point `OPENSSL` at a Homebrew `openssl`):
+An author signs a skill folder with `sentractl skill sign` (see [Writing and publishing skills](../developer/skills.md)), or with `agent-runtime/scripts/sign-skill.py` (Python 3 and OpenSSL 3; on macOS point `OPENSSL` at a Homebrew `openssl`):
 
 ```sh
 openssl genpkey -algorithm ed25519 -out author.pem      # once; never commit it
@@ -412,9 +434,18 @@ The signature covers the name, scope, description, file paths, executable bits a
 When you turn this on:
 
 - Skills published earlier are unsigned. Agents that pin them cannot be deployed and their new sessions fail until you publish the same content again with a signature; the version does not change.
-- `POST /v1/skill-libraries/import` can still preview, but refuses to import, and `sentractl skill publish` cannot send a signature yet.
+- `POST /v1/skill-libraries/import` imports only if every skill folder in it carries a `SKILL.sig` that verifies; one that does not refuses the whole import.
 - Removing a key revokes what it signed for later deploys and session starts. It does not remove files from a sandbox that already exists, including a warm one.
 - A signature does not expire or order versions: an admin can publish an older signed version again.
+
+## Tool server access
+
+On `PUT /v1/mcp/servers/{name}`, besides `tools`, `rules` and `max_calls_per_minute` (per session):
+
+- `allowed_reach`: a list of `sealed`, `scoped`, `wide`. An agent of another reach gets 403 for every method, `tools/list` included. Empty means any. `dry_run` does not lift it.
+- `max_calls_per_minute_per_agent`: a limit over all of one agent's sessions, counted by agent name, so an agent with another name (an ephemeral child, for one) has its own. Past either limit a call gets 429.
+
+Both limits are counted in memory and start again with the runtime.
 
 ## Credentials
 

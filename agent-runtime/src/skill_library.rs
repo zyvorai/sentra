@@ -6,7 +6,9 @@
 //! **Import.** `POST /v1/skill-libraries/import {repo, commit, path?, prefix?, scope?, confirm?}` publishes every
 //! skill in a public GitHub repository at one commit (the full 40-character hash, as for templates, and behind the same
 //! `ZYVOR_AGENT_TEMPLATE_FETCH=1` switch). A skill is any folder holding a `SKILL.md`; its name is the folder's name
-//! with `prefix` in front, and its files (with the executable bit the archive records) become the skill's files.
+//! with `prefix` in front, and its files (with the executable bit the archive records) become the skill's files. A
+//! `SKILL.sig` in a skill's folder is the author's signature, not one of the files: with trusted signers configured,
+//! every skill needs one that verifies, so a `prefix` or `scope` the author did not sign for is refused.
 //! Skills can carry scripts that run in a sandbox, so nothing is stored on the first call: the answer is a preview
 //! (each skill, the version it would get, which files are executable) and a `digest`, and the import repeats that
 //! digest as `confirm`. Publishing a skill makes it the current version of its name, which changes what every agent
@@ -22,7 +24,7 @@
 use crate::{
     app::{ApiError, ApiResult},
     audit::AuditPhase,
-    skills::{split_ref, PublishSkillRequest, SkillFile, SkillSet, SkillStore},
+    skills::{split_ref, PublishSkillRequest, SkillFile, SkillSet, SkillSignature, SkillStore},
     templates::{self, Files},
     AppState,
 };
@@ -42,6 +44,8 @@ use std::{
 
 pub const MAX_SETS_PER_AGENT: usize = 8;
 const MAX_SKILLS_PER_LIBRARY: usize = 64;
+/// `{"public_key": …, "signature": …}` in a skill's folder, as `sentractl skill sign` writes it.
+pub const SIGNATURE_FILE: &str = "SKILL.sig";
 
 /// The agent's own `skills` plus the skills of its `skill_sets`, without repeating a name: an entry the agent lists
 /// itself wins over the same skill from a set.
@@ -128,9 +132,19 @@ pub fn discover(
         if !names.insert(name.clone()) {
             return Err(format!("two folders would both be the skill {name:?}"));
         }
+        // An author's signature travels beside the files it covers and is not one of them.
+        let signature_path = format!("{root}{SIGNATURE_FILE}");
+        let signature = files
+            .get(&signature_path)
+            .map(|raw| {
+                serde_json::from_slice::<SkillSignature>(raw).map_err(|_| {
+                    format!("{signature_path} is not a signature (public_key and signature)")
+                })
+            })
+            .transpose()?;
         let own: Vec<SkillFile> = files
             .iter()
-            .filter(|(p, _)| p.starts_with(root.as_str()))
+            .filter(|(p, _)| p.starts_with(root.as_str()) && **p != signature_path)
             // A folder inside this one that is itself a skill belongs to that skill.
             .filter(|(p, _)| {
                 !roots
@@ -151,7 +165,7 @@ pub fn discover(
             description,
             scope: scope.map(str::to_string),
             files: own,
-            signature: None,
+            signature,
         });
     }
     Ok(out)
@@ -192,6 +206,7 @@ pub(crate) async fn import_library(
 
     let skills = &state.store.skills;
     let (mut rows, mut conflicts, mut hasher) = (Vec::new(), 0usize, Sha256::new());
+    let mut refused: Vec<String> = Vec::new();
     for s in &requests {
         let (digest, version) = skills
             .prepare(s)
@@ -206,7 +221,19 @@ pub(crate) async fn import_library(
             }
         };
         hasher.update(digest.as_bytes());
+        let signature = match (skills.trust().required(), &s.signature) {
+            (false, None) => "none",
+            (false, Some(_)) => "unchecked",
+            (true, _) => match skills.check_signature(s) {
+                Ok(()) => "verified",
+                Err(e) => {
+                    refused.push(format!("{}: {e}", s.name));
+                    "refused"
+                }
+            },
+        };
         rows.push(json!({
+            "signature": signature,
             "name": s.name, "version": version, "status": status, "description": s.description,
             "files": s.files.len(), "executable": s.files.iter().filter(|f| f.executable).map(|f| &f.path).collect::<Vec<_>>(),
             "current": current,
@@ -233,10 +260,12 @@ pub(crate) async fn import_library(
             "confirm does not match this library's digest {digest}; read the preview and confirm that one"
         )));
     }
-    if skills.trust().required() {
-        return Err(ApiError::bad_request(
-            "this runtime only accepts signed skills, and an imported library carries no signature; sign each skill and publish it",
-        ));
+    // Checked for every skill before the first is stored, so a refused import stores nothing.
+    if !refused.is_empty() {
+        return Err(ApiError::bad_request(format!(
+            "this runtime only accepts signed skills, so nothing was imported: {}",
+            refused.join("; ")
+        )));
     }
     for s in requests {
         skills.publish(s).await.map_err(ApiError::bad_request)?;
@@ -691,6 +720,91 @@ mod tests {
                 .status(),
             StatusCode::BAD_REQUEST
         );
+    }
+
+    #[tokio::test]
+    async fn a_signed_library_imports_and_one_unsigned_skill_refuses_all_of_it() {
+        use ed25519_dalek::{Signer, SigningKey};
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let public = hex::encode(key.verifying_key().to_bytes());
+        // What an author signs: the name, the files and the front-matter description, never SKILL.sig itself.
+        let body = "---\ndescription: Review\n---\n";
+        let (_d, scratch) = store().await;
+        let mut signed = skill("review", body);
+        signed.description = Some("Review".into());
+        let (digest, version) = scratch.prepare(&signed).unwrap();
+        let payload = crate::skills::signing_payload(&digest, Some("Review"));
+        let sig =
+            json!({"public_key": public, "signature": hex::encode(key.sign(&payload).to_bytes())})
+                .to_string();
+
+        let both = serve(zip_of(&[
+            ("skills/review/SKILL.md", body, 0o644),
+            ("skills/review/SKILL.sig", &sig, 0o644),
+            ("skills/triage/SKILL.md", "Triage", 0o644),
+        ]))
+        .await;
+        let one = serve(zip_of(&[
+            ("skills/review/SKILL.md", body, 0o644),
+            ("skills/review/SKILL.sig", &sig, 0o644),
+        ]))
+        .await;
+        let mut state = crate::goals::tests::test_state().await;
+        {
+            let state = Arc::get_mut(&mut state).unwrap();
+            state.config.template_fetch = Some(both);
+            Arc::get_mut(&mut state.store)
+                .unwrap()
+                .skills
+                .set_trust(crate::skills::SkillTrust::parse(&public).unwrap());
+        }
+        let req = |extra: Value| {
+            let mut v = json!({"repo": "acme/lib", "commit": SHA, "path": "skills"});
+            v.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            v
+        };
+        let (_, Json(p)) = run(&state, req(json!({}))).await.unwrap();
+        let rows = p["library"]["skills"].as_array().unwrap();
+        assert_eq!(rows[0]["signature"], "verified");
+        assert_eq!(
+            rows[0]["version"], version,
+            "SKILL.sig is not part of the content"
+        );
+        assert_eq!(rows[1]["signature"], "refused");
+        let digest = p["library"]["digest"].clone();
+        let error = run(&state, req(json!({"confirm": digest})))
+            .await
+            .unwrap_err();
+        assert_eq!(error.status(), StatusCode::BAD_REQUEST);
+        assert!(error.message().contains("triage"), "{}", error.message());
+        assert!(state.store.skills.list().await.unwrap().is_empty());
+
+        Arc::get_mut(&mut state).unwrap().config.template_fetch = Some(one);
+        // A prefix changes the name the author signed.
+        let (_, Json(p)) = run(&state, req(json!({"prefix": "x-"}))).await.unwrap();
+        assert_eq!(p["library"]["skills"][0]["signature"], "refused");
+        let (_, Json(p)) = run(&state, req(json!({}))).await.unwrap();
+        let digest = p["library"]["digest"].clone();
+        let (status, _) = run(&state, req(json!({"confirm": digest}))).await.unwrap();
+        assert_eq!(status, StatusCode::CREATED);
+        let stored = state
+            .store
+            .skills
+            .load_trusted("review", None)
+            .await
+            .unwrap();
+        assert_eq!(stored.files.len(), 1);
+        assert!(discover(
+            &files(&[("a/SKILL.md", "x"), ("a/SKILL.sig", "junk")]),
+            &BTreeSet::new(),
+            "r",
+            "",
+            None
+        )
+        .unwrap_err()
+        .contains("is not a signature"));
     }
 
     #[tokio::test]

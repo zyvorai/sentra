@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 import { describe, expect, it } from 'vitest'
 import type { ToolServer } from '../api/agentGateway'
-import { findingText, policySummary, rulesProblem, serverBody, unreachableRules } from './toolRules'
+import { accessProblem, findingText, limitSummary, policySummary, rulesProblem, serverBody, unreachableRules } from './toolRules'
 
 const server: ToolServer = { name: 'files', url: 'https://mcp.example/rpc', credential: 'vault', tools: ['read_file', 'delete_file'], max_calls_per_minute: 30 }
 
@@ -47,5 +47,24 @@ describe('tool pinning', () => {
     expect(serverBody({ ...server, pin_tools: true }, [], false, false)).not.toHaveProperty('pin_tools')
     expect(findingText('hidden-characters')).toBe('hidden characters')
     expect(findingText('role-reset')).toBe('role reset')
+  })
+})
+
+describe('who may use a server', () => {
+  const server = { name: 's', url: 'https://x.example', tools: ['a'], allowed_reach: ['sealed' as const], max_calls_per_minute_per_agent: 5 }
+  it('keeps the limits on save, sends the edits and drops cleared ones', () => {
+    expect(serverBody(server, [], false)).toMatchObject({ allowed_reach: ['sealed'], max_calls_per_minute_per_agent: 5 })
+    expect(serverBody(server, [], false, false, { reach: ['scoped'], perAgent: ' 9 ' })).toMatchObject({ allowed_reach: ['scoped'], max_calls_per_minute_per_agent: 9 })
+    const cleared = serverBody(server, [], false, false, { reach: [], perAgent: '' })
+    expect(cleared).not.toHaveProperty('allowed_reach')
+    expect(cleared).not.toHaveProperty('max_calls_per_minute_per_agent')
+  })
+  it('refuses a limit that is not a whole number in range', () => {
+    for (const perAgent of ['0', '1.5', '6001', 'x']) expect(accessProblem({ reach: [], perAgent })).toBeTruthy()
+    for (const perAgent of ['', '1', '6000']) expect(accessProblem({ reach: [], perAgent })).toBeNull()
+  })
+  it('says both limits', () => {
+    expect(limitSummary(server)).toBe('5/min per agent')
+    expect(limitSummary({ ...server, max_calls_per_minute_per_agent: null })).toBe('no limit')
   })
 })

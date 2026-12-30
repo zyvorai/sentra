@@ -69,7 +69,7 @@ Read by `sentra-agent-runtime`. The credentials file can also name further varia
 | `ZYVOR_AGENT_SENTINEL_CAN_ALLOW` | unset | Set to 1 to let a sentinel `allow` verdict release a single request. Any other value treats `allow` as `escalate`. It never creates a session grant. |
 | `ZYVOR_AGENT_SENTINEL_MODEL` | unset | Model name for the sentinel reviewer. Required when ZYVOR_AGENT_SENTINEL_URL is set. |
 | `ZYVOR_AGENT_SENTINEL_URL` | unset | Base URL of the reviewer model for `egress_mode: "sentinel"`; `/chat/completions` is appended. Unset means sentinel agents fall back to asking an operator. |
-| `ZYVOR_AGENT_SKILL_SCOPES_FILE` | unset | Path to a JSON policy naming which skill scopes each agent `skill_scope` may mount. |
+| `ZYVOR_AGENT_SKILL_SCOPES_FILE` | unset | Path to a JSON policy naming which skill scopes each agent `skill_scope` may mount. An optional `reach` map limits a skill scope to sealed, scoped or wide agents. |
 | `ZYVOR_AGENT_SKILL_TRUSTED_SIGNERS` | unset | Comma-separated hex Ed25519 public keys (32 bytes each) whose holders may sign skills. When set, an unsigned or unverified skill is refused at publish, deploy and session start. |
 | `ZYVOR_AGENT_USER_TOKEN_SECRET` | unset | Secret that signs user tokens. When unset the signing key is derived from ZYVOR_AGENT_API_TOKEN, so a shard needs no extra setting. Set it to rotate user tokens independently of the operator token. |
 | `ZYVOR_AGENT_VAULT_UNWRAP_REQUIRED` | unset | Set to 1 to require an `X-Merion-Unwrap-Token` header when a credential is resolved. This is a software gate; the secrets still come from the host environment. |
