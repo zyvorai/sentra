@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **Native migration receivers follow FluxVM 0.4.36 (#803, preview).** The receiver calls Sentra sent did not match FluxVM's, so a receiver could not be prepared. It is now created from the source VM's record and activated before the transfer. **Breaking:** `prepare-receiver` no longer takes `disk_path` and returns `source_vm_id` and `token`; `POST /api/migration/receivers/{id}/activate` is replaced by `…/commit`, which removes the source copy and adopts the receiver (`sentractl runtime migrate commit-receiver`). The cut-over helper now journals each step, including the network snapshot, and `recover` finishes or undoes it after a controller restart. It does not fence the cluster, and `sentrad` does not run it. Tested against stub HTTP servers only, not two nodes. See `backend/migration/CUTOVER.md`.
+
 ### Added
 
 - **Cost per passed case, earlier golden cases and waiting for the gate in CI (#802).** Trends, release scores and `eval trends` show what a run spent for each case that passed, and a gate can limit its rise (`max_cost_per_pass_increase`, off by default). The cases replaced by the last 20 changes to an eval set are kept: **Earlier cases** in the console, `eval history` / `eval restore`, `GET /v1/evals/{id}/revisions`. `sentra-agent deploy --wait-release`, `release --wait --version` and a new `sdk/agent-runtime/release-action` fail a pipeline when the version is not let through, and `eval run --junit` writes a JUnit report. `deploy` now says a version is being scored instead of "Deployed" when the runtime answers 202. Tested against stand-ins, not a real cell, model or CI service.

@@ -61,7 +61,7 @@ The FluxVM image must include both BPF objects (`fluxvm_tc.bpf.o` and
 | Service Fabric Maglev + remote ipcache fan-out | Wired |
 | CEP endpoints + MicroVM metrics + Hubble flows proxy | Wired |
 | Runtime capabilities + source-side native migration | Wired |
-| Migration **receivers** + network migration state | Wired (client + prepare/activate/abort APIs) |
+| Migration **receivers** + network migration state | Wired (client + prepare/commit/abort APIs) |
 | Storage backends (`default`/`lvm-thin`/`nbd`/`ceph-rbd`) + jailer fields on wire | Wired through create |
 | QGA (Windows Kryton) | Wired (`/api/vms/{name}/qga/*`) |
 | Secure Containers placement (`ContainerGroup` + `/readyz.secure_containers`) | Wired (placement + host nested readiness UX) |
@@ -102,7 +102,7 @@ On Sentra that is `direct_uplink` plus optional `direct_guest_ips` on create (`s
 | Bind-mount replacement (virtiofs) | `VMStartOptions.bind_mounts` (create-time only) | `CreateVmRequest.shared_folders` — one `virtiofsd` per share, auto-mounted in-guest via a generated cloud-init `/etc/fstab` entry |
 | Image catalog CRUD, incl. read-only flag + orphaned-download cleanup | `ImageDriver` | `/v1/images/catalog` add/remove/rename/clone/export/read-only/clean |
 | Pluggable storage + QGA enable | create path | `CreateVmRequest.storage` / `qga` / jailer fields on `VmRecord` |
-| Native migration receivers | — | `/v1/migration/receivers` (+ activate); Sentra `…/migration/native/prepare-receiver` |
+| Native migration receivers | — | `/v1/migration/receivers` (+ activate, adopt), `/v1/vms/{id}/migration/finish`; Sentra `…/migration/native/prepare-receiver` |
 | Network migration state | — | `/v1/vms/{id}/network/migration/{state,quiesce,export,restore,resume}` |
 | QGA | — | `/v1/vms/{id}/qga/{ping,exec,firewall/*}` via Sentra `/api/vms/{name}/qga/*` |
 | **Network Fabric (VM edge dataplane, schema 11 on a current attach)** | `VmDataplaneDriver` | `/v1/vms/{id}/network/{policy,status,stats,flows,effective,drop-reasons,pod-policy}` + `/v1/network/{groups,cnp,identities,observe,health,ipcache,refresh-dns}` — proxied as Sentra `/api/vms/{name}/dataplane/*` and `/api/dataplane/*`. Status shows the schema FluxVM returns; Service Fabric is not attached to direct taps |

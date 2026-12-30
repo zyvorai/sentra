@@ -1086,8 +1086,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             get(api::migration::native_network_migration_state),
         )
         .route(
-            "/migration/receivers/{id}/activate",
-            post(api::migration::activate_native_receiver),
+            "/migration/receivers/{id}/commit",
+            post(api::migration::commit_native_receiver),
         )
         .route(
             "/migration/receivers/{id}",

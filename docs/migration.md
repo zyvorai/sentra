@@ -80,8 +80,14 @@ Sentra proxies FluxVM receivers and source-side transport:
 | `GET /api/vms/{name}/migration/native/status` | Poll progress |
 | `POST /api/vms/{name}/migration/native/cancel` | Cancel in-flight transport |
 | `GET /api/vms/{name}/migration/native/network-state` | Dataplane migration phase |
-| `POST /api/migration/receivers/{id}/activate` | Promote receiver after cutover |
+| `POST /api/migration/receivers/{id}/commit` | After the transfer completed: remove the source copy, adopt the receiver |
 | `DELETE /api/migration/receivers/{id}` | Abort unused receiver |
+
+`prepare-receiver` takes `listen_host` and returns `source_vm_id`,
+`receiver_id`, `token` and `target_uri`. Pass `target_uri` to `start`, wait for
+`completed`, then call `commit` with `source_vm_id` and `token`. Do not cancel
+or commit a cancelled transfer. Limits and recovery:
+[cut-over notes](../backend/migration/CUTOVER.md).
 
 CLI: `sentractl runtime capabilities` and `sentractl runtime migrate …`. Full sequence and ownership: [FLUXVM-FABRIC-BOUNDARY.md](FLUXVM-FABRIC-BOUNDARY.md).
 

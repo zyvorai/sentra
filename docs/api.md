@@ -835,7 +835,7 @@ Disk-copy path (`rsync` over SSH) and native FluxVM transport (preview). See [mi
 | GET | `/vms/{name}/migration/native/status` | Native status (preview) |
 | POST | `/vms/{name}/migration/native/cancel` | Cancel native (preview) |
 | GET | `/vms/{name}/migration/native/network-state` | Dataplane migration phase |
-| POST | `/migration/receivers/{id}/activate` | Activate receiver |
+| POST | `/migration/receivers/{id}/commit` | Finish the source and adopt the receiver (preview) |
 | DELETE | `/migration/receivers/{id}` | Abort receiver |
 
 ## VM Dataplane & QGA

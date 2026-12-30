@@ -9,10 +9,12 @@ use std::process::Command;
 use std::sync::Arc;
 
 // ZYVOR_RUNTIME_BOUNDARY_V1
+pub mod journal;
 pub mod runtime;
+pub use journal::{CutoverJournal, CutoverRecord, CutoverStage};
 pub use runtime::{
     progress_percent, NativeMigrationOptions, PrepareReceiverOptions, PreparedTarget,
-    RuntimeMigrationManager,
+    RecoveryOutcome, RuntimeMigrationManager,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
