@@ -36,7 +36,7 @@ impl super::Client {
             parts.push(format!("priority={priority}"));
         }
         if let Some(grep) = q.grep {
-            parts.push(format!("grep={grep}"));
+            parts.push(format!("grep={}", super::query_value(grep)));
         }
         if parts.is_empty() {
             String::new()
@@ -53,6 +53,7 @@ impl super::Client {
 
     /// VM journal logs (`GET /api/vms/{name}/logs`).
     pub async fn vm_logs(&self, name: &str, query: &LogQuery<'_>) -> Result<LogResponse> {
+        let name = super::path_segment(name)?;
         let path = format!("/api/vms/{name}/logs{}", Self::log_query_suffix(query));
         self.get(&path).await
     }

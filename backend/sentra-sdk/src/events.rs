@@ -28,7 +28,11 @@ impl super::Client {
     /// Open SSE stream (`GET /api/events/stream`). Requires auth when enabled.
     pub async fn stream_events(&self) -> Result<EventStream> {
         let resp = self
-            .request(reqwest::Method::GET, "/api/events/stream")
+            .request_with(
+                &self.stream_http,
+                reqwest::Method::GET,
+                "/api/events/stream",
+            )
             .header(reqwest::header::ACCEPT, "text/event-stream")
             .send()
             .await?
