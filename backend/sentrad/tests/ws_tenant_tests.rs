@@ -19,7 +19,7 @@ async fn console_and_vnc_are_scoped_to_the_callers_tenant() {
     let mut state = Arc::into_inner(state).expect("only this test holds the state");
     let jwt = security::JwtConfig::new("ws-tenant-test-secret-0123456789abcdef".into());
     let token = |tenant: Option<&str>| {
-        jwt.generate_token_with_tenant("op", security::Role::Operator, tenant.map(Into::into))
+        jwt.generate_token_with_tenant("op", security::Role::User, tenant.map(Into::into))
             .unwrap()
     };
     let (acme, other, none) = (token(Some("acme")), token(Some("other")), token(None));
