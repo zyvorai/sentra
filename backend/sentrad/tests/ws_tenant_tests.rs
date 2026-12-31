@@ -25,7 +25,7 @@ async fn console_and_vnc_are_scoped_to_the_callers_tenant() {
     let (acme, other, none) = (token(Some("acme")), token(Some("other")), token(None));
     state.jwt_config = Some(Arc::new(jwt));
     let vm: vm_model::VM = serde_json::from_value(serde_json::json!({
-        "name": "web-01", "cpus": 1, "memory": 512, "disk": 1, "status": "running",
+        "name": "web-01", "cpus": 1, "memory": 512, "disk": 1, "state": "running", "image": "x", "created": "2026-12-31T00:00:00Z",
         "labels": {"tenant": "acme"}
     }))
     .unwrap();
