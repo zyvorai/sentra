@@ -80,11 +80,10 @@ Open `http://HOST:30095/` after deploy. **Login:** `admin` + password from Secre
 make k8s-deploy
 # or: BUILD_IMAGES=true ./scripts/deploy-k8s.sh
 
-# Helm
+# Helm (the JWT secret is generated on first install and kept on upgrades)
 helm upgrade --install sentra ./charts/sentra \
   --namespace sentra --create-namespace \
-  --set security.adminPassword='...' \
-  --set security.jwtSecret="$(openssl rand -base64 32)"
+  --set security.adminPassword='...'
 ```
 
 **Platform chart vs. operator:**
