@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Security
+
+- **The eval Docker Compose profile no longer has a default admin password.** It used `eval-admin-only` while listening on every host interface. Set `SENTRAD_ADMIN_PASSWORD`, or read the generated one from `/var/lib/sentrad/.admin_password`. A volume created earlier keeps its old password: change it.
+
 ### Fixed
 
 - **Helm: upgrades keep the JWT secret, and a changed secret restarts sentrad.** The documented `helm upgrade` commands no longer pass a new `security.jwtSecret` on every run, which changed the signing key while running pods kept the old one until their next restart. The DaemonSet now carries a `checksum/secret` annotation. The first upgrade to this chart restarts the pods once.

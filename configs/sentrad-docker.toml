@@ -2,8 +2,8 @@
 # `curl`/the browser can talk to the console with zero setup. Auth stays ON
 # (unauthenticated requests are read-only by design -- disabling auth does
 # NOT make write operations work without a token, it just makes everyone an
-# anonymous read-only viewer) but with a fixed, documented eval password --
-# see docker-compose.yml's SENTRAD_ADMIN_PASSWORD. Do not expose this
+# anonymous read-only viewer). The admin password comes from
+# SENTRAD_ADMIN_PASSWORD or is generated on first start. Do not expose this
 # profile beyond localhost. For anything else, use docker-compose.prod.example.yml.
 
 [daemon]

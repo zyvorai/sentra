@@ -51,9 +51,17 @@ curl -sf http://localhost:9095/readyz | jq .
 
 Auth stays **on** even in this profile -- unauthenticated requests are read-only by design, so
 disabling auth wouldn't let you create/start/stop a VM anyway, just browse. Log in at
-`http://localhost:9095/app` (or `POST /api/auth/login`) with username `admin`, password
-`eval-admin-only` (fixed and documented, overridable via `SENTRAD_ADMIN_PASSWORD` -- this is
-not a real secret, don't reuse it anywhere else). TLS is off, so it's plain HTTP.
+`http://localhost:9095/app` (or `POST /api/auth/login`) with username `admin`. There is no
+default password: set `SENTRAD_ADMIN_PASSWORD` before the first start, or let `sentrad`
+generate one and read it back:
+
+```bash
+docker compose exec sentrad cat /var/lib/sentrad/.admin_password
+```
+
+The admin account is created on first start only. A `sentrad-data` volume made with the old
+default (`eval-admin-only`) still has that password: change it, or remove the volume with
+`docker compose down -v` (this deletes its data). TLS is off, so it's plain HTTP.
 
 ### Port
 
@@ -79,7 +87,7 @@ catalog advertises the URL clients actually call — for example
 [openstack-compat.md](openstack-compat.md).
 
 TLS is off in this profile (`configs/sentrad-docker.toml`, `[tls] enabled = false`) and auth is on,
-with the fixed eval password above. It's for local dev only, don't expose it beyond localhost.
+but it listens on every host interface. It's for local dev only: firewall the port from other hosts.
 Open `http://localhost:9095/app` for the console.
 
 ## Run (production)

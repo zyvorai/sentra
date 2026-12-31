@@ -43,7 +43,8 @@ Installs `sentrad` + web UI, opens `0.0.0.0:9095` (HTTPS, self-signed by default
 ```bash
 ./scripts/build-container-images.sh   # needs ../FluxVM + ../guestkit
 make docker-up                        # hostNetwork + /dev/kvm
-# → http://localhost:9095   admin / eval-admin-only
+# → http://localhost:9095   user admin; password from SENTRAD_ADMIN_PASSWORD, or generated:
+#   docker compose exec sentrad cat /var/lib/sentrad/.admin_password
 ```
 
 See [docs/DOCKER.md](DOCKER.md) for host prerequisites (`nbd`, KVM, rootful engine, cgroup v2).

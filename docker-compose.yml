@@ -23,8 +23,10 @@ services:
         condition: service_started
     environment:
       SENTRAD_LISTEN: "0.0.0.0:${SENTRAD_PORT:-9095}"
-      # Eval-only, deliberately fixed and documented -- not a real secret.
-      SENTRAD_ADMIN_PASSWORD: ${SENTRAD_ADMIN_PASSWORD:-eval-admin-only}
+      # Passed through from your shell. Left unset, sentrad generates a random
+      # password on first start: see docs/DOCKER.md. There is no default,
+      # because this service listens on every host interface.
+      SENTRAD_ADMIN_PASSWORD:
     volumes:
       - sentrad-data:/var/lib/sentrad
       - sentrad-etc:/etc/sentrad
