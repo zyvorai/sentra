@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Helm: upgrades keep the JWT secret, and a changed secret restarts sentrad.** The documented `helm upgrade` commands no longer pass a new `security.jwtSecret` on every run, which changed the signing key while running pods kept the old one until their next restart. The DaemonSet now carries a `checksum/secret` annotation. The first upgrade to this chart restarts the pods once.
+
 ### Changed
 
 - **Native migration receivers follow FluxVM 0.4.36 (#803, preview).** The receiver calls Sentra sent did not match FluxVM's, so a receiver could not be prepared. It is now created from the source VM's record and activated before the transfer. **Breaking:** `prepare-receiver` no longer takes `disk_path` and returns `source_vm_id` and `token`; `POST /api/migration/receivers/{id}/activate` is replaced by `…/commit`, which removes the source copy and adopts the receiver (`sentractl runtime migrate commit-receiver`). The cut-over helper now journals each step, including the network snapshot, and `recover` finishes or undoes it after a controller restart. It does not fence the cluster, and `sentrad` does not run it. Tested against stub HTTP servers only, not two nodes. See `backend/migration/CUTOVER.md`.

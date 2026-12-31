@@ -124,9 +124,9 @@ make helm-template
 helm upgrade --install sentra ./charts/sentra \
   --namespace sentra --create-namespace \
   --set security.adminUsername=admin \
-  --set security.jwtSecret="$(openssl rand -base64 32)" \
   --set fabricd.image.tag=local \
   --set fluxvm.image.tag=local
+# Leave security.jwtSecret unset: it is generated on first install and kept on upgrades.
 # Leave security.adminPassword empty → chart generates a random password.
 # Do not --set security.adminPassword=Admin@321 (install fails).
 # Retrieve: kubectl -n sentra get secret sentra-secrets \

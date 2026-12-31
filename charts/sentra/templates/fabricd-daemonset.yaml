@@ -21,6 +21,9 @@ spec:
         {{- include "sentra.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: fabricd
         app: sentrad
+      annotations:
+        # sentrad reads the secret as environment variables, so a changed secret needs new pods.
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
