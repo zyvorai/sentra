@@ -21,6 +21,7 @@ impl super::Client {
 
     /// Get storage pool (`GET /api/storage/pools/{name}`).
     pub async fn get_storage_pool(&self, name: &str) -> Result<StoragePool> {
+        let name = super::path_segment(name)?;
         self.get(&format!("/api/storage/pools/{name}")).await
     }
 }

@@ -144,7 +144,7 @@ footer {
   text-align: center;
 }
 
-footer a {
+footer span {
   color: #f97316;
 }
 
@@ -210,4 +210,30 @@ footer a {
 .chat-input input {
   flex: 1;
   min-width: 200px;
+}
+
+.warning {
+  color: #fbbf24;
+}
+
+label.check {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.5rem 0 0 auto;
+}
+
+label.check input {
+  width: auto;
+  margin: 0;
+}
+
+input.filter {
+  flex: 1;
+  margin: 0 0 0.5rem;
+}
+
+.row input.filter {
+  width: auto;
+  margin: 0;
 }

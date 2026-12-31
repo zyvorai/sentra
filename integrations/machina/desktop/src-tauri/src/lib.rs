@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 use futures_util::StreamExt;
-use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, State};
 use sentra_sdk::{Client, ClientConfig};
+use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, State};
+use tokio::task::JoinHandle;
 
 #[derive(Serialize)]
 struct VmSummary {
@@ -23,26 +23,49 @@ struct CopilotRequest {
     question: String,
 }
 
-struct EventStreamState {
-    cancel: Arc<AtomicBool>,
+/// The single live event stream. Every start or stop bumps the generation, so
+/// a connection that finishes late can tell it has been replaced.
+#[derive(Default)]
+struct StreamSlot {
+    generation: u64,
+    task: Option<JoinHandle<()>>,
 }
 
-pub struct FabricRuntime {
-    stream: Mutex<Option<EventStreamState>>,
-}
-
-impl FabricRuntime {
-    fn new() -> Self {
-        Self {
-            stream: Mutex::new(None),
+impl StreamSlot {
+    fn reset(&mut self) -> u64 {
+        if let Some(task) = self.task.take() {
+            task.abort();
         }
+        self.generation += 1;
+        self.generation
     }
+}
+
+#[derive(Default)]
+pub struct FabricRuntime {
+    stream: Mutex<StreamSlot>,
+}
+
+fn check_endpoint(endpoint: &str) -> Result<String, String> {
+    let url = url::Url::parse(endpoint.trim()).map_err(|e| format!("Invalid endpoint: {e}"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("Endpoint must start with http:// or https://".into());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("Endpoint must not contain a user name or password".into());
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err("Endpoint must not contain a query or fragment".into());
+    }
+    Ok(url.as_str().trim_end_matches('/').to_string())
 }
 
 fn client(endpoint: &str, token: Option<String>) -> Result<Client, String> {
     Client::new(ClientConfig {
-        endpoint: endpoint.to_string(),
-        token,
+        endpoint: check_endpoint(endpoint)?,
+        token: token
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty()),
     })
     .map_err(|e| e.to_string())
 }
@@ -54,7 +77,10 @@ async fn fabric_health(endpoint: String, token: Option<String>) -> Result<String
 }
 
 #[tauri::command]
-async fn fabric_list_vms(endpoint: String, token: Option<String>) -> Result<Vec<VmSummary>, String> {
+async fn fabric_list_vms(
+    endpoint: String,
+    token: Option<String>,
+) -> Result<Vec<VmSummary>, String> {
     let client = client(&endpoint, token)?;
     let vms = client.list_vms().await.map_err(|e| e.to_string())?;
     Ok(vms
@@ -68,63 +94,88 @@ async fn fabric_list_vms(endpoint: String, token: Option<String>) -> Result<Vec<
         .collect())
 }
 
+/// Returns `false` when a later start or stop replaced this request.
 #[tauri::command]
 async fn fabric_start_events(
     app: AppHandle,
     runtime: State<'_, FabricRuntime>,
     endpoint: String,
     token: Option<String>,
-) -> Result<(), String> {
-    {
-        let mut guard = runtime.stream.lock().map_err(|e| e.to_string())?;
-        if let Some(handle) = guard.take() {
-            handle.cancel.store(true, Ordering::Relaxed);
-        }
-    }
+) -> Result<bool, String> {
+    let generation = runtime.stream.lock().map_err(|e| e.to_string())?.reset();
     let client = client(&endpoint, token)?;
     let mut stream = client.stream_events().await.map_err(|e| e.to_string())?;
-    let cancel = Arc::new(AtomicBool::new(false));
-    let worker_cancel = cancel.clone();
-    *runtime.stream.lock().map_err(|e| e.to_string())? = Some(EventStreamState {
-        cancel: cancel.clone(),
-    });
-    tokio::spawn(async move {
-        loop {
-            if worker_cancel.load(Ordering::Relaxed) {
-                break;
-            }
-            match stream.next().await {
-                Some(Ok(ev)) => {
+    let mut slot = runtime.stream.lock().map_err(|e| e.to_string())?;
+    if slot.generation != generation {
+        return Ok(false);
+    }
+    slot.task = Some(tokio::spawn(async move {
+        while let Some(item) = stream.next().await {
+            match item {
+                Ok(ev) => {
                     let _ = app.emit("fabric-event", &ev);
                 }
-                Some(Err(e)) => {
+                Err(e) => {
                     let _ = app.emit("fabric-stream-error", e.to_string());
                     break;
                 }
-                None => break,
             }
         }
         let _ = app.emit("fabric-stream-stopped", ());
-    });
-    Ok(())
+    }));
+    Ok(true)
 }
 
 #[tauri::command]
 fn fabric_stop_events(runtime: State<'_, FabricRuntime>) -> Result<(), String> {
-    let mut guard = runtime.stream.lock().map_err(|e| e.to_string())?;
-    if let Some(handle) = guard.take() {
-        handle.cancel.store(true, Ordering::Relaxed);
-    }
+    runtime.stream.lock().map_err(|e| e.to_string())?.reset();
     Ok(())
 }
 
+/// The longest VM name that appears in the question as a whole word.
 fn vm_name_in_question(question: &str, names: &[String]) -> Option<String> {
     let q = question.to_lowercase();
+    let part_of_name = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
     names
         .iter()
-        .filter(|name| q.contains(&name.to_lowercase()))
+        .filter(|name| {
+            let name = name.to_lowercase();
+            q.match_indices(&name).any(|(start, found)| {
+                !q[..start].ends_with(part_of_name)
+                    && !q[start + found.len()..].starts_with(part_of_name)
+            })
+        })
         .max_by_key(|name| name.len())
         .cloned()
+}
+
+#[derive(Debug, PartialEq)]
+enum Intent {
+    Unhealthy,
+    Health,
+    Performance,
+    Events,
+    List,
+    Overview,
+}
+
+fn intent(question: &str) -> Intent {
+    let q = question.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| q.contains(w));
+    // "unhealthy" contains "health", so it has to be checked first.
+    if has(&["unhealthy", "failed", "error"]) {
+        Intent::Unhealthy
+    } else if has(&["health", "status"]) {
+        Intent::Health
+    } else if has(&["slow", "cpu", "performance", "memory"]) {
+        Intent::Performance
+    } else if has(&["event", "what changed", "outage"]) {
+        Intent::Events
+    } else if has(&["list", "how many", "vm"]) {
+        Intent::List
+    } else {
+        Intent::Overview
+    }
 }
 
 #[tauri::command]
@@ -134,12 +185,17 @@ async fn fabric_copilot(req: CopilotRequest) -> Result<String, String> {
     if question.is_empty() {
         return Ok("Ask about VMs, events, or cluster health.".into());
     }
-    let q = question.to_lowercase();
+    let intent = intent(question);
     let health = client.health().await.unwrap_or_else(|_| "unknown".into());
     let vms = client.list_vms().await.map_err(|e| e.to_string())?;
-    let events = client.list_events().await.unwrap_or_default();
+    let events = client.list_events().await;
+    let events_note = match &events {
+        Ok(_) => String::new(),
+        Err(e) => format!("\n\nThe event log could not be read: {e}"),
+    };
+    let events = events.unwrap_or_default();
 
-    if q.contains("health") || q.contains("status") {
+    if intent == Intent::Health {
         return Ok(format!(
             "Cluster health is `{health}`. {count} VM(s) registered.",
             health = health,
@@ -147,7 +203,7 @@ async fn fabric_copilot(req: CopilotRequest) -> Result<String, String> {
         ));
     }
 
-    if q.contains("unhealthy") || q.contains("failed") || q.contains("error") {
+    if intent == Intent::Unhealthy {
         let stopped: Vec<_> = vms
             .iter()
             .filter(|v| !format!("{:?}", v.state).to_lowercase().contains("running"))
@@ -160,10 +216,13 @@ async fn fabric_copilot(req: CopilotRequest) -> Result<String, String> {
             .map(|e| format!("{} ({})", e.vm_name, e.event_type))
             .collect();
         if stopped.is_empty() && recent_errors.is_empty() {
+            if !events_note.is_empty() {
+                return Ok(format!("All VMs are running.{events_note}"));
+            }
             return Ok("No unhealthy VMs or recent error events detected.".into());
         }
         return Ok(format!(
-            "Potential issues:\n- Non-running VMs: {}\n- Recent error events: {}",
+            "Potential issues:\n- Non-running VMs: {}\n- Recent error events: {}{events_note}",
             if stopped.is_empty() {
                 "none".into()
             } else {
@@ -177,7 +236,7 @@ async fn fabric_copilot(req: CopilotRequest) -> Result<String, String> {
         ));
     }
 
-    if q.contains("slow") || q.contains("cpu") || q.contains("performance") || q.contains("memory") {
+    if intent == Intent::Performance {
         let names: Vec<String> = vms.iter().map(|v| v.name.clone()).collect();
         let target = vm_name_in_question(question, &names).or_else(|| {
             vms.iter()
@@ -207,7 +266,7 @@ async fn fabric_copilot(req: CopilotRequest) -> Result<String, String> {
         );
     }
 
-    if q.contains("event") || q.contains("what changed") || q.contains("outage") {
+    if intent == Intent::Events {
         let lines: Vec<String> = events
             .iter()
             .take(8)
@@ -222,20 +281,35 @@ async fn fabric_copilot(req: CopilotRequest) -> Result<String, String> {
             })
             .collect();
         if lines.is_empty() {
+            if !events_note.is_empty() {
+                return Ok(events_note.trim().to_string());
+            }
             return Ok("No recent events in the event log.".into());
         }
-        return Ok(format!("Recent infrastructure events:\n{}", lines.join("\n")));
+        return Ok(format!(
+            "Recent infrastructure events:\n{}",
+            lines.join("\n")
+        ));
     }
 
-    if q.contains("list") || q.contains("how many") || q.contains("vm") {
+    if intent == Intent::List {
         if vms.is_empty() {
             return Ok("No VMs found on this cluster.".into());
         }
         let lines: Vec<String> = vms
             .iter()
-            .map(|v| format!("- {} ({:?}, {} CPU, {} MB)", v.name, v.state, v.cpus, v.memory))
+            .map(|v| {
+                format!(
+                    "- {} ({:?}, {} CPU, {} MB)",
+                    v.name, v.state, v.cpus, v.memory
+                )
+            })
             .collect();
-        return Ok(format!("{count} VM(s):\n{body}", count = vms.len(), body = lines.join("\n")));
+        return Ok(format!(
+            "{count} VM(s):\n{body}",
+            count = vms.len(),
+            body = lines.join("\n")
+        ));
     }
 
     Ok(format!(
@@ -250,7 +324,7 @@ async fn fabric_copilot(req: CopilotRequest) -> Result<String, String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .manage(FabricRuntime::new())
+        .manage(FabricRuntime::default())
         .invoke_handler(tauri::generate_handler![
             fabric_health,
             fabric_list_vms,
@@ -260,4 +334,52 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Machina desktop");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unhealthy_is_not_read_as_health() {
+        assert_eq!(intent("Any unhealthy VMs?"), Intent::Unhealthy);
+        assert_eq!(intent("cluster health?"), Intent::Health);
+        assert_eq!(intent("List VMs"), Intent::List);
+        assert_eq!(intent("What changed recently?"), Intent::Events);
+        assert_eq!(intent("Why is my VM slow?"), Intent::Performance);
+    }
+
+    #[test]
+    fn vm_names_match_whole_words_only() {
+        let names: Vec<String> = ["db", "web", "web-01"].map(String::from).to_vec();
+        let find = |q| vm_name_in_question(q, &names);
+        assert_eq!(find("why is web-01 slow?").as_deref(), Some("web-01"));
+        assert_eq!(find("is WEB slow").as_deref(), Some("web"));
+        assert_eq!(find("feedback on web-02 memory"), None);
+    }
+
+    #[test]
+    fn endpoints_are_plain_http_urls() {
+        assert_eq!(
+            check_endpoint(" http://127.0.0.1:9095/ ").unwrap(),
+            "http://127.0.0.1:9095"
+        );
+        for bad in [
+            "file:///etc/hosts",
+            "localhost:9095",
+            "http://user:pw@host",
+            "https://host/?a=1",
+        ] {
+            assert!(check_endpoint(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn reset_invalidates_earlier_requests() {
+        let mut slot = StreamSlot::default();
+        let first = slot.reset();
+        let second = slot.reset();
+        assert_ne!(first, second);
+        assert_eq!(slot.generation, second);
+    }
 }

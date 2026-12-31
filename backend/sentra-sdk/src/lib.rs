@@ -36,6 +36,8 @@ pub struct ClientConfig {
 /// Sentra (`sentrad`) API client.
 pub struct Client {
     http: reqwest::Client,
+    /// Used for long-lived event streams, which must not have a total deadline.
+    stream_http: reqwest::Client,
     base_url: String,
     token: Option<String>,
 }
@@ -46,8 +48,14 @@ impl Client {
         let http = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(30))
             .build()?;
+        let stream_http = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(30))
+            // The server sends keep-alives, so silence means a dead connection.
+            .read_timeout(std::time::Duration::from_secs(90))
+            .build()?;
         Ok(Self {
             http,
+            stream_http,
             base_url: config.endpoint.trim_end_matches('/').to_string(),
             token: config.token,
         })
@@ -74,9 +82,16 @@ impl Client {
 
     /// Build an authenticated request.
     fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
-        let mut req = self
-            .http
-            .request(method, format!("{}{}", self.base_url, path));
+        self.request_with(&self.http, method, path)
+    }
+
+    fn request_with(
+        &self,
+        http: &reqwest::Client,
+        method: reqwest::Method,
+        path: &str,
+    ) -> reqwest::RequestBuilder {
+        let mut req = http.request(method, format!("{}{}", self.base_url, path));
         if let Some(ref token) = self.token {
             req = req.bearer_auth(token);
         }
@@ -150,3 +165,31 @@ impl Client {
         Ok(())
     }
 }
+
+/// Check that a resource name is usable as a single URL path segment.
+fn path_segment(name: &str) -> Result<&str> {
+    let invalid = matches!(name, "" | "." | "..")
+        || name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\' | '?' | '#' | '%'));
+    if invalid {
+        anyhow::bail!("invalid resource name: {name:?}");
+    }
+    Ok(name)
+}
+
+/// Percent-encode a query string value.
+fn query_value(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;
