@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1e293b"/>
+      <stop offset="1" stop-color="#080d19"/>
+    </linearGradient>
+    <linearGradient id="fg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fdba74"/>
+      <stop offset="1" stop-color="#ea580c"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <!-- stacked host layers -->
+  <g fill="none" stroke="#334155" stroke-width="22" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M232 690 L512 822 L792 690"/>
+    <path d="M232 630 L512 762 L792 630"/>
+  </g>
+  <!-- the M: a linked set of nodes -->
+  <path d="M272 648 L352 304 L512 520 L672 304 L752 648" fill="none" stroke="url(#fg)" stroke-width="60" stroke-linejoin="round" stroke-linecap="round"/>
+  <g fill="#0f172a" stroke="url(#fg)" stroke-width="30">
+    <circle cx="272" cy="648" r="50"/>
+    <circle cx="352" cy="304" r="50"/>
+    <circle cx="672" cy="304" r="50"/>
+    <circle cx="752" cy="648" r="50"/>
+  </g>
+  <circle cx="512" cy="520" r="62" fill="#38bdf8" stroke="#0f172a" stroke-width="18"/>
+</svg>
