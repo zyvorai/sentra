@@ -34,7 +34,7 @@ struct ConnectForm: View {
                 }
                 .primaryButton().keyboardShortcut(.defaultAction).disabled(!model.canConnect || busy)
             }
-            if let w = model.warning { Label(w, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange) }
+            if let w = model.warning ?? (HostSafety.isCleartextRemote(model.hostText) ? "Plain http to another machine: your token and files would cross the network unencrypted. Use https or an ssh tunnel." : nil) { Label(w, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange) }
             if let p = app.problem, p.kind != .missing {
                 VStack(alignment: .leading, spacing: 2) {
                     Label(p.title, systemImage: "xmark.octagon.fill").font(.callout.weight(.semibold)).foregroundStyle(.red)

@@ -43,7 +43,7 @@ struct RootView: View {
             .navigationSplitViewColumnWidth(min: 210, ideal: 230)
         } detail: {
             Group {
-                if let id = app.selectedJob, app.pane == nil, let job = app.jobs.first(where: { $0.id == id }) { ResultView(job: job) }
+                if let id = app.selectedJob, app.pane == nil, let job = app.jobs.first(where: { $0.id == id }) { ResultView(job: job).id(job.id) }
                 else if !app.connected && app.pane != .settings { NotConnectedView(open: { app.pane = .settings }) }
                 else {
                     switch app.pane ?? .home {
@@ -86,9 +86,9 @@ struct RootView: View {
             DebugLaunch.apply(app)
             #endif
         }
-        .alert("Check before uploading", isPresented: Binding(get: { app.pendingSecretWarning != nil }, set: { if !$0 { app.pendingSecretWarning = nil } })) {
+        .alert("Check before uploading", isPresented: Binding(get: { app.pendingSecretWarning != nil }, set: { _ in })) {   // the two buttons resolve it
             Button("Upload anyway", role: .destructive) { app.confirmPending() }
-            Button("Cancel", role: .cancel) { app.pendingSecretWarning = nil }
+            Button("Cancel", role: .cancel) { app.cancelPending() }
         } message: { Text((app.pendingSecretWarning?.findings ?? []).joined(separator: "\n")) }
         .alert("Connect to \(app.pendingLink?.host.host ?? "this host")?", isPresented: Binding(get: { app.pendingLink != nil }, set: { if !$0 { app.pendingLink = nil } })) {
             Button("Connect") { Task { await app.acceptPendingLink() } }

@@ -20,7 +20,7 @@ public enum SecretScan {
     static let contentPatterns: [(String, String)] = [
         (#"-----BEGIN ([A-Z]+ )?PRIVATE KEY-----"#, "a private key"), (#"\bAKIA[0-9A-Z]{16}\b"#, "an AWS access key id"),
         (#"\bgh[pousr]_[A-Za-z0-9]{36,}\b"#, "a GitHub token"), (#"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"#, "a Slack token"),
-        (#"\bsk-[A-Za-z0-9]{32,}\b"#, "an API key"),
+        (#"\bsk-[A-Za-z0-9_\-]{32,}"#, "an API key"), (#"\bgithub_pat_[A-Za-z0-9_]{36,}"#, "a GitHub token"),
         (#"(?i)\b(api[_-]?key|secret|passw(or)?d|token)\b\s*[:=]\s*['"]?[A-Za-z0-9/+_\-]{16,}"#, "a key or password assignment"),
     ]
 

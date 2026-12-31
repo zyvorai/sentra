@@ -25,7 +25,9 @@ enum IntakeCoordinator {
     static func plan(urls: [URL], demos: [Demo]) -> Plan {
         let files = FileExpander.files(from: urls)
         guard let first = files.first else { return Plan(outcome: .none) }
-        let suggestions = Catalog.suggestions(forFileNamed: first.lastPathComponent, among: demos)
+        // The first file that some use case reads decides, so one unreadable file does not drop the whole set.
+        let readable = files.first { !Catalog.suggestions(forFileNamed: $0.lastPathComponent, among: demos).isEmpty } ?? first
+        let suggestions = Catalog.suggestions(forFileNamed: readable.lastPathComponent, among: demos)
         guard let best = suggestions.first else {
             // Nothing at all reads the first file; the rest are left out too rather than guessed at individually.
             return Plan(outcome: .none, leftOut: files)

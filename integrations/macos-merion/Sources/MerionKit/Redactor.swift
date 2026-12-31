@@ -21,13 +21,18 @@ public struct RedactionResult: Equatable, Sendable {
 /// Masks the things in a message that a summary does not need and that are risky to send anywhere: one-time codes, long digit runs (cards,
 /// accounts, phone numbers) and tracking-laden links. It works on the text the person is about to upload, never on the page.
 public enum Redactor {
-    static let codeWords = #"(?i)(one[- ]?time|otp|verification|security|login|sign[- ]?in|passcode|pin|code)"#
+    static let codeWords = #"(?i)\b(one[- ]?time|otp|verification|security|login|sign[- ]?in|passcode|pin|code)\b"#
 
     public static func redact(_ input: String, options: RedactionOptions = .all) -> RedactionResult {
         var r = RedactionResult(text: input)
         if options.contains(.codes) {
-            // a code word followed, within 40 characters, by 4 to 8 digits
-            let pattern = codeWords + #"([^\n\d]{0,40}?)\b(\d{4,8})\b"#
+            // "482913 is your verification code": the digits come first
+            r.text = replace(r.text, #"(?i)\b\d{4,8}\b(?=[ \t]+is[ \t]+(?:your|the)\b[^\n\d]{0,40}?\b(?:code|otp|passcode|pin)\b)"#) { _, _ in
+                r.codes += 1
+                return "••••••"
+            }
+            // a code word followed, within 40 characters (the code may be on a later line), by 4 to 8 digits
+            let pattern = codeWords + #"([^\d]{0,40}?)\b(\d{4,8})\b"#
             r.text = replace(r.text, pattern) { m, s in
                 r.codes += 1
                 return String(s[Range(m.range(at: 1), in: s)!]) + String(s[Range(m.range(at: 2), in: s)!]) + "••••••"
@@ -35,7 +40,7 @@ public enum Redactor {
         }
         if options.contains(.longNumbers) {
             // 9 or more digits, allowing single spaces or dashes between groups (13-19 for cards): keep the last 4
-            r.text = replace(r.text, #"\b\d(?:[ -]?\d){8,18}\b"#) { m, s in
+            r.text = replace(r.text, #"\b(?!\d{4}-\d{2}-\d{2}\b)\d(?:[ -]?\d){8,}\b"#) { m, s in
                 let digits = String(s[Range(m.range, in: s)!].filter(\.isNumber))
                 r.numbers += 1
                 return "••••" + digits.suffix(4)

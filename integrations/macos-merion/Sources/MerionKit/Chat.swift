@@ -152,7 +152,7 @@ extension MerionClient {
                         "forwardedProps": ["agent": agent],
                     ]
                     req.httpBody = try JSONSerialization.data(withJSONObject: body)
-                    let (bytes, resp) = try await streamSession.bytes(for: req)
+                    let (bytes, resp) = try await streamSession.bytes(for: req, delegate: SameOriginRedirects())
                     guard let http = resp as? HTTPURLResponse else { throw MerionError.transport("not an HTTP response") }
                     if http.statusCode == 401 { throw MerionError.unauthorized }
                     guard (200..<300).contains(http.statusCode) else {
