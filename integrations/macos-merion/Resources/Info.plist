@@ -18,6 +18,7 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>public.data</string>
+				<string>public.folder</string>
 			</array>
 		</dict>
 	</array>
@@ -75,7 +76,7 @@
 		</dict>
 	</array>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Solvor turns what you say into text, on this Mac when your language allows it, to understand a command.</string>
+	<string>Solvor turns what you say into text, on this Mac, to understand a command.</string>
 	<key>NSUserNotificationsUsageDescription</key>
 	<string>Keep tells you when a run finishes or needs your approval.</string>
 </dict>

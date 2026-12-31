@@ -30,7 +30,7 @@ struct ResultView: View {
                 case .failed(let message):
                     VStack(alignment: .leading, spacing: 10) {
                         Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.red).textSelection(.enabled)
-                        Button("Try again") { app.retry(job) }.secondaryButton()
+                        if job.canRunAgain { Button("Try again") { app.retry(job) }.secondaryButton() }
                     }
                 case .done(let outcome):
                     ProofPill(egress: outcome.egressConnects, evidence: outcome.items.first?.result?.badge?.evidence, simulated: outcome.isSimulated)
@@ -38,11 +38,28 @@ struct ResultView: View {
                         .background { SparkBurst(trigger: outcome.isSimulated ? 0 : 1).frame(width: 300, height: 220) }
                         .task { if !outcome.isSimulated { try? await Task.sleep(nanoseconds: 350_000_000); Haptics.success() } }
                     ForEach(Array(outcome.items.enumerated()), id: \.offset) { i, item in FileResultCard(item: item).appear(delay: 0.25 + Motion.stagger(i)) }
-                    Button("Run again") { app.retry(job) }.secondaryButton()
+                    if outcome.items.filter(\.ok).count > 1 {
+                        HStack {
+                            Button("Copy all summaries") { Task { if let text = await combined(outcome) { Clipboard.copy(text) } } }.secondaryButton()
+                            Button("Save all…") { Task { if let text = await combined(outcome) { SaveText.run(text, name: "\(job.demo)-summaries.md") } } }.secondaryButton()
+                        }
+                    }
+                    if job.canRunAgain { Button("Run again") { app.retry(job) }.secondaryButton() }
                 }
             }
             .padding(20)
         }
+    }
+
+    /// Every summary of a batch as one Markdown document; nil (with a notice) if any cannot be fetched.
+    private func combined(_ outcome: RunOutcome) async -> String? {
+        guard let c = app.api else { return nil }
+        var parts: [(String, String)] = []
+        for item in outcome.items where item.ok {
+            guard let refs = item.result?.artifacts, let ref = refs.first(where: { $0.title.hasSuffix(".md") }) ?? refs.first else { continue }
+            do { parts.append((item.filename, try await c.artifact(id: ref.id).body)) } catch { app.notice = error.localizedDescription; return nil }
+        }
+        return Digest.markdown(parts)
     }
 }
 
@@ -64,7 +81,7 @@ struct FileResultCard: View {
                 Text(item.filename).font(.headline)
                 Spacer()
                 if let text = current?.body {
-                    Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
+                    Button("Copy") { Clipboard.copy(text) }
                     if let saved = savedURL {
                         Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([saved]) }
                     } else {
@@ -103,8 +120,21 @@ struct FileResultCard: View {
 
     private func save(_ text: String) {
         let name = current?.title ?? "summary.md"
+        if let url = SaveText.run(text, name: name) { savedURL = url }
+    }
+}
+
+enum Clipboard {
+    static func copy(_ text: String) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
+}
+
+enum SaveText {
+    /// Where it was saved, or nil if the person cancelled or it failed (which is said).
+    @discardableResult
+    @MainActor static func run(_ text: String, name: String) -> URL? {
         let p = NSSavePanel(); p.nameFieldStringValue = name; p.allowedContentTypes = []
-        if p.runModal() == .OK, let url = p.url { try? text.write(to: url, atomically: true, encoding: .utf8); savedURL = url }
+        guard p.runModal() == .OK, let url = p.url else { return nil }
+        do { try text.write(to: url, atomically: true, encoding: .utf8); return url } catch { AppState.shared.notice = error.localizedDescription; return nil }
     }
 }
 

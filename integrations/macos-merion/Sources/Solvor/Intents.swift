@@ -25,9 +25,11 @@ struct RunUseCaseIntent: AppIntent {
             return (c, AppState.shared.demo(useCase))
         }
         let name = file.filename.isEmpty ? "file" : file.filename
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("intent-\(UUID().uuidString)-\(name)")
-        try file.data.write(to: url)
-        defer { try? FileManager.default.removeItem(at: url) }
+        let url = try WorkFiles.write(file.data, named: name)
+        defer { WorkFiles.discard(url) }
+        // A shortcut cannot show the "Check before uploading" question, so anything that would raise it is not uploaded.
+        let findings = UploadCheck.findings(for: [url], warnMB: await MainActor.run { AppState.shared.uploadWarnMB })
+        if !findings.isEmpty { throw IntentError.needsReview(findings.joined(separator: "; ")) }
         let outcome = try await client.run(demo: useCase, files: [url], maxBytes: demo?.maxBytes)
         guard let ref = outcome.items.first?.result?.artifacts.first(where: { $0.title.hasSuffix(".md") }) ?? outcome.items.first?.result?.artifacts.first else {
             throw IntentError.noResult(outcome.items.first?.error ?? "the run returned nothing")
@@ -37,10 +39,11 @@ struct RunUseCaseIntent: AppIntent {
 }
 
 enum IntentError: Error, CustomLocalizedStringResourceConvertible {
-    case notConnected, noResult(String)
+    case notConnected, noResult(String), needsReview(String)
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .notConnected: return "Solvor is not connected to a host. Open the app and add the host and token in Settings."
+        case .needsReview(let m): return "Not uploaded. \(m). Open Solvor and add the file there to review it."
         case .noResult(let m): return "Keep returned no summary: \(m)"
         }
     }

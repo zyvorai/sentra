@@ -64,6 +64,7 @@ struct VoiceView: View {
             }
         }
         .padding(24).frame(width: 640, height: 560)
+        .onDisappear { listener.onFinished = nil; listener.finish() }   // Esc closes the sheet too; the microphone must not stay on
         .onAppear {
             localeID = VoiceListener.bestLocaleID(app.speechLanguage.isEmpty ? Locale.current.identifier : app.speechLanguage)
             listener.onFinished = { text in handle(text) }
@@ -122,7 +123,9 @@ struct TranslateBridge: View {
             }
             .onChange(of: request) { _, new in
                 guard let new else { return }
-                configuration = TranslationSession.Configuration(source: new.source, target: Locale.Language(identifier: "en"))
+                // An equal configuration does not start the task again, so a second command in the same language must invalidate it.
+                if configuration?.source == new.source { configuration?.invalidate() }
+                else { configuration = TranslationSession.Configuration(source: new.source, target: Locale.Language(identifier: "en")) }
             }
     }
 }

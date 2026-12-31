@@ -37,14 +37,14 @@ targets:
         NSUserNotificationsUsageDescription: "Keep tells you when a run finishes or needs your approval."
         NSFaceIDUsageDescription: "Approvals are signed with your fingerprint."
         NSMicrophoneUsageDescription: "Solvor listens when you press the microphone button, to hear a command."
-        NSSpeechRecognitionUsageDescription: "Solvor turns what you say into text, on this Mac when your language allows it, to understand a command."
+        NSSpeechRecognitionUsageDescription: "Solvor turns what you say into text, on this Mac, to understand a command."
         NSAppleEventsUsageDescription: "Solvor reads the email you have open in your browser, only when you ask it to."
         CFBundleURLTypes:
           - CFBundleURLName: dev.zyvor.solvor
             CFBundleURLSchemes: [keep]
         CFBundleDocumentTypes:
           - CFBundleTypeName: Any File
-            LSItemContentTypes: [public.data]
+            LSItemContentTypes: [public.data, public.folder]
             LSHandlerRank: Alternate
             CFBundleTypeRole: Viewer
         NSServices:

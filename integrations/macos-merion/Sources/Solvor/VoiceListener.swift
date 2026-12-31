@@ -5,7 +5,7 @@ import AVFoundation
 import Foundation
 import Speech
 
-/// Listens through the microphone and transcribes speech in the chosen language, on the device when the language allows it.
+/// Listens through the microphone and transcribes speech in the chosen language, on this Mac only.
 @MainActor
 final class VoiceListener: ObservableObject {
     @Published var transcript = ""
@@ -48,10 +48,14 @@ final class VoiceListener: ObservableObject {
         guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else { problem = "Speech recognition is not available for that language right now."; return }
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
-        if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
+        // Without this the audio would be sent to Apple's speech servers.
+        guard recognizer.supportsOnDeviceRecognition else { problem = "This Mac cannot recognise that language on its own, and Solvor does not send your voice anywhere. Pick another language or type the command."; return }
+        req.requiresOnDeviceRecognition = true
         request = req
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
+        // Installing a tap with no input device raises an exception that ends the app.
+        guard format.sampleRate > 0, format.channelCount > 0 else { problem = "There is no microphone to listen with. Type the command instead."; request = nil; return }
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             req.append(buffer)
@@ -61,8 +65,9 @@ final class VoiceListener: ObservableObject {
             let rms = (sum / Float(n)).squareRoot()
             Task { @MainActor in self?.level = min(1, rms * 12) }
         }
-        do { engine.prepare(); try engine.start() } catch { problem = "The microphone could not be started: \(error.localizedDescription)"; return }
+        do { engine.prepare(); try engine.start() } catch { input.removeTap(onBus: 0); request = nil; problem = "The microphone could not be started: \(error.localizedDescription)"; return }
         listening = true
+        armSilenceTimer(seconds: 10)   // the microphone does not stay open if nothing is said
         task = recognizer.recognitionTask(with: req) { [weak self] result, error in
             Task { @MainActor in
                 guard let self else { return }
@@ -77,10 +82,10 @@ final class VoiceListener: ObservableObject {
     }
 
     /// Stop when nothing new has been heard for two seconds.
-    private func armSilenceTimer() {
+    private func armSilenceTimer(seconds: UInt64 = 2) {
         silence?.cancel()
         silence = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
             if !Task.isCancelled { await MainActor.run { self?.finish() } }
         }
     }

@@ -38,23 +38,26 @@ final class FolderWatcher: @unchecked Sendable {
             guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue else { continue }
             let key = "\(rule.id)/\(name)"
             guard pending.insert(key).inserted else { continue }
-            settle(url) { [weak self] in
-                self?.queue.async { self?.pending.remove(key) }
-                self?.onFile?(rule, url)
+            settle(url) { [weak self] stable in
+                self?.pending.remove(key)
+                if stable { self?.onFile?(rule, url) }
             }
         }
     }
 
-    /// A file that is still being copied changes size; wait until it holds still for a second.
-    private func settle(_ url: URL, then done: @escaping () -> Void) {
+    /// A file that is still being copied changes size; wait, for as long as it takes, until it holds still for a second.
+    /// An empty or vanished file is given up on.
+    private func settle(_ url: URL, then done: @escaping (_ stable: Bool) -> Void) {
         func size() -> Int { (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? -1 }
-        var last = size()
-        func tick(_ tries: Int) {
+        func tick(_ last: Int, _ idle: Int) {
             queue.asyncAfter(deadline: .now() + 1) {
                 let now = size()
-                if now == last && now > 0 { done() } else if tries > 0 { last = now; tick(tries - 1) } else { done() }
+                if now < 0 { done(false) }
+                else if now == last && now > 0 { done(true) }
+                else if now == 0 && idle >= 30 { done(false) }
+                else { tick(now, now == 0 ? idle + 1 : 0) }
             }
         }
-        tick(30)
+        tick(size(), 0)
     }
 }

@@ -37,7 +37,7 @@ struct SettingsView: View {
                 }
             }
             Section("What to know") {
-                Text("Files you choose are uploaded to the host and read in a sealed cell that has no network. The evidence class is software-test: whoever operates the host could still read a cell's memory. The app never runs commands on your Mac and never drives other apps.")
+                Text("Files you choose are uploaded to the host and read in a sealed cell that has no network. The evidence class is software-test: whoever operates the host could still read a cell's memory. The app never runs commands on your Mac. It reads a browser tab only when you ask it to.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }

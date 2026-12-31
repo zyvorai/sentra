@@ -43,6 +43,7 @@ struct MenuBarView: View {
             }.font(.caption)
             HStack {
                 Button("Open Solvor", action: openMain).secondaryButton().controlSize(.small)
+                Button("Check files…") { openMain(); LocalCheck.run(app: app) }.buttonStyle(.plain).font(.caption).help("Check files for secrets on this Mac")
                 Spacer()
                 Text("⌥Space to ask anywhere").font(.caption2).foregroundStyle(.tertiary)
                 Spacer()
@@ -104,8 +105,7 @@ struct MenuBarView: View {
 
     private func runClipboard(_ demo: Demo) {
         guard let text = NSPasteboard.general.string(forType: .string) else { return }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("clipboard.txt")
-        do { try text.write(to: url, atomically: true, encoding: .utf8); app.run(demo: demo.id, files: [url], source: "clipboard") } catch { app.notice = error.localizedDescription }
+        do { app.run(demo: demo.id, files: [try WorkFiles.write(text, named: "clipboard.txt")], source: "clipboard") } catch { app.notice = error.localizedDescription }
     }
 }
 

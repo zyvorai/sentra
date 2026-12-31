@@ -33,7 +33,10 @@ public struct MerionClient: Sendable {
     /// The session the chat stream uses (Chat.swift); each request sets its own timeout.
     let streamSession: URLSession
 
-    public init(baseURL: URL, token: String, session: URLSession = .shared) throws {
+    /// Ephemeral: summaries of the person's files and the token are never written to a URL cache or cookie store on disk.
+    public static let privateSession = URLSession(configuration: .ephemeral)
+
+    public init(baseURL: URL, token: String, session: URLSession = MerionClient.privateSession) throws {
         guard let scheme = baseURL.scheme?.lowercased(), scheme == "http" || scheme == "https", baseURL.host != nil else {
             throw MerionError.badURL
         }
@@ -150,8 +153,8 @@ public struct MerionClient: Sendable {
     private func send(_ req: URLRequest, upload: URL? = nil, acceptable: Set<Int> = Set(200..<300)) async throws -> (Data, HTTPURLResponse) {
         do {
             let (data, resp): (Data, URLResponse) = try await {
-                if let upload { return try await session.upload(for: req, fromFile: upload) }
-                return try await session.data(for: req)
+                if let upload { return try await session.upload(for: req, fromFile: upload, delegate: SameOriginRedirects()) }
+                return try await session.data(for: req, delegate: SameOriginRedirects())
             }()
             guard let http = resp as? HTTPURLResponse else { throw MerionError.transport("not an HTTP response") }
             if http.statusCode == 401 { throw MerionError.unauthorized }

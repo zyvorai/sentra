@@ -12,14 +12,14 @@ struct RunsView: View {
     @State private var filter = ""
 
     private var rows: [Artifact] {
-        app.runs.filter { filter.isEmpty || ($0.metadata?.demo ?? $0.agent ?? "").localizedCaseInsensitiveContains(filter) || $0.title.localizedCaseInsensitiveContains(filter) }
+        app.runs.filter { $0.matches(filter) }
     }
 
     var body: some View {
         HSplitView {
             VStack(spacing: 0) {
                 HStack {
-                    TextField("Filter by use case", text: $filter).textFieldStyle(.roundedBorder)
+                    TextField("Search use case, file or text", text: $filter).textFieldStyle(.roundedBorder)
                     Button("Refresh") { Task { await app.refreshRuns() } }
                 }.padding(8)
                 List(rows, selection: $selection) { a in
@@ -44,7 +44,14 @@ struct RunsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if let diffText { Text("Comparison").font(.title3.bold()); Text(diffText).font(.system(.body, design: .monospaced)).textSelection(.enabled) }
-                    else if let opened { Text(opened.title).font(.title3.bold()); MarkdownView(markdown: opened.body) }
+                    else if let opened {
+                        HStack {
+                            Text(opened.title).font(.title3.bold()); Spacer()
+                            Button("Copy") { Clipboard.copy(opened.body) }
+                            Button("Save…") { SaveText.run(opened.body, name: opened.title) }
+                        }
+                        MarkdownView(markdown: opened.body)
+                    }
                     else { Text("Select a run to read it, or two to compare.").foregroundStyle(.secondary) }
                 }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
             }

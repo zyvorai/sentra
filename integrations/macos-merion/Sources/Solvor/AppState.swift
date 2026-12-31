@@ -16,6 +16,19 @@ struct Job: Identifiable {
     let started = Date()
     var state: State = .running
     var source: String = "manual"   // manual, folder rule, service, shortcut
+    var watched: Watched?
+
+    /// A run can be repeated while its files are still there; Solvor's own copies of clipboard and email text are removed after the run.
+    var canRunAgain: Bool { files.allSatisfy { !WorkFiles.owns($0) && FileManager.default.fileExists(atPath: $0.path) } }
+}
+
+/// What a folder rule asked for, carried with the run it started.
+struct Watched: Equatable {
+    let rule: UUID
+    let hash: String
+    let saveBeside: Bool
+    let notify: Bool
+    var key: String { "\(rule):\(hash)" }
 }
 
 @MainActor
@@ -47,7 +60,8 @@ final class AppState: ObservableObject {
     @Published var approvals: [Approval] = []
     @Published var jobs: [Job] = []
     @Published var selectedJob: UUID?
-    @Published var folderRules: [FolderRule] = [] { didSet { saveRules() } }
+    @Published var folderRules: [FolderRule] = [] { didSet { if !loadingRules { saveRules() } } }
+    private var loadingRules = false
     @Published var notice: String?
     @Published var pane: Pane? = .home
     @Published var sheet: ActiveSheet?
@@ -87,7 +101,13 @@ final class AppState: ObservableObject {
     /// A choice the person has to make before a run: which use case reads this file.
     struct ChoiceRequest: Identifiable { let id = UUID(); let title: String; let files: [URL]; let options: [Demo]; let source: String }
 
-    struct PendingUpload: Identifiable { let id = UUID(); let demo: String; let files: [URL]; let findings: [String]; let source: String }
+    struct PendingUpload: Identifiable { let id = UUID(); let demo: String; let files: [URL]; let findings: [String]; let source: String; var watched: Watched? }
+    private var warningQueue: [PendingUpload] = []
+    /// Watched files being read now, and ones that failed (tried again after the next connect), so neither is started twice.
+    private var inFlight: Set<String> = []
+    private var failed: Set<String> = []
+    /// Files and links opened before the host answered, for example the file that launched the app.
+    private var waiting: [(urls: [URL], source: String)] = []
 
     init(defaults: UserDefaults = .standard, tokens: TokenStore = KeychainTokenStore(), supportDir: URL = AppState.defaultSupportDir,
          makeClient: @escaping (URL, String) throws -> any KeepAPI = { try MerionClient(baseURL: $0, token: $1) }) {
@@ -116,8 +136,9 @@ final class AppState: ObservableObject {
     var client: MerionClient? { credentials.flatMap { try? MerionClient(baseURL: $0.0, token: $0.1) } }
 
     func saveConnection(host: String, token: String) async {
-        self.host = host
+        // The token first: if it cannot be saved, the host stays as it was, so an old token is never sent to a new host.
         do { try tokens.save(token) } catch { problem = ConnectionProblem(error); return }
+        self.host = host
         await connect()
     }
 
@@ -139,8 +160,11 @@ final class AppState: ObservableObject {
             await refreshRuns(); await refreshApprovals(); await refreshUsage()
             // Whatever is already waiting is on the screen the person opens; only what arrives later is announced.
             announcedApprovals.formUnion(approvals.map(\.id))
+            failed = []
             watcher.update(rules: folderRules)
             startPolling()
+            let opened = waiting; waiting = []
+            for batch in opened { open(batch.urls, source: batch.source) }
         } catch {
             connected = false; problem = ConnectionProblem(error)
         }
@@ -155,8 +179,35 @@ final class AppState: ObservableObject {
     }
 
     func disconnect() {
-        try? tokens.clear(); connected = false; status = nil; demos = []; runs = []; approvals = []; poller?.cancel(); watcher.update(rules: [])
+        try? tokens.clear(); waiting = []; warningQueue = []; inFlight = []; connected = false; status = nil; demos = []; runs = []; approvals = []; poller?.cancel(); watcher.update(rules: [])
         announcedApprovals = []; device = .unknown; myPublicKey = nil
+    }
+
+    // MARK: opened files and links
+
+    /// Files from Finder, the Dock or the Services menu, and `keep://` links. A connect link only asks; a run link and
+    /// files wait for the host to answer, so the file that launched the app is not lost.
+    func open(_ urls: [URL], source: String = "dock") {
+        for url in urls { if let link = ConnectionLink(url: url) { offer(link: link) } }
+        let rest = urls.filter { $0.isFileURL || ($0.scheme?.lowercased() == "keep" && $0.host?.lowercased() == "run") }
+        guard !rest.isEmpty else { return }
+        guard connected else {
+            waiting.append((rest, source))
+            if api != nil && problem == nil { return }   // connecting; they are handled when the host answers
+            notice = "Connect to a Keep host first; Solvor will then read what you opened."
+            return
+        }
+        let files = rest.filter(\.isFileURL)
+        if !files.isEmpty { DropRouter.route(files, app: self, source: source) }
+        for url in rest where !url.isFileURL { handleRunLink(url) }
+    }
+
+    /// `keep://run?usecase=pdf-brief&path=/Users/me/report.pdf`
+    private func handleRunLink(_ url: URL) {
+        guard let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+              let id = items.first(where: { $0.name == "usecase" })?.value, let path = items.first(where: { $0.name == "path" })?.value else { return }
+        guard demo(id) != nil else { notice = "This host has no use case called \(id)."; return }
+        run(demo: id, files: [URL(fileURLWithPath: path)], source: "url")
     }
 
     // MARK: data
@@ -243,24 +294,29 @@ final class AppState: ObservableObject {
     func demo(_ id: String) -> Demo? { demos.first { $0.id == id } }
 
     /// Starts a run, after the secret and size checks. Returns immediately; progress is in `jobs`.
-    func run(demo: String, files: [URL], source: String = "manual", skipChecks: Bool = false) {
-        guard api != nil else { notice = "Connect to a Keep host first."; return }
-        if !skipChecks {
-            var findings: [String] = []
-            for f in files { for s in SecretScan.scan(fileURL: f) { findings.append("\(f.lastPathComponent): \(s.kind) (\(s.where_))") } }
-            let big = files.filter { ((try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int) ?? 0) > uploadWarnMB * 1_048_576 }
-            findings += big.map { "\($0.lastPathComponent): larger than \(uploadWarnMB) MB" }
-            if !findings.isEmpty { pendingSecretWarning = PendingUpload(demo: demo, files: files, findings: findings, source: source); return }
+    func run(demo: String, files: [URL], source: String = "manual", skipChecks: Bool = false, watched: Watched? = nil) {
+        guard api != nil else {
+            notice = "Connect to a Keep host first."; files.forEach(WorkFiles.discard)
+            if let watched { inFlight.remove(watched.key) }
+            return
         }
-        var job = Job(demo: demo, files: files); job.source = source
+        if !skipChecks {
+            var findings = UploadCheck.findings(for: files, warnMB: uploadWarnMB)
+            // Any web page or app can open a keep:// link, so a link never uploads without a yes.
+            if source == "url" { findings.insert("A link asked Solvor to upload \(files.map(\.path).joined(separator: ", ")) to \(URL(string: host)?.host ?? "your host").", at: 0) }
+            if !findings.isEmpty { ask(PendingUpload(demo: demo, files: files, findings: findings, source: source, watched: watched)); return }
+        }
+        var job = Job(demo: demo, files: files); job.source = source; job.watched = watched
         jobs.insert(job, at: 0); selectedJob = job.id
         let id = job.id, limit = self.demo(demo)?.maxBytes
         runTasks[id] = Task { [weak self] in
-            guard let self, let c = self.api else { return }
+            guard let self else { return }
+            guard let c = self.api else { self.runTasks[id] = nil; self.finish(id, .failed("Not connected to a host.")); return }
             do {
                 let outcome = try await c.run(demo: demo, files: files, maxBytes: limit)
                 self.runTasks[id] = nil
                 self.finish(id, .done(outcome))
+                if watched?.saveBeside == true, let file = files.first { await self.saveReport(outcome, beside: file, client: c) }
                 await self.refreshRuns(); await self.refreshUsage()
             } catch {
                 self.runTasks[id] = nil
@@ -277,15 +333,54 @@ final class AppState: ObservableObject {
         finish(id, .failed("Cancelled"))
     }
 
-    /// Runs the same files again.
-    func retry(_ job: Job) { run(demo: job.demo, files: job.files, source: job.source, skipChecks: true) }
+    /// Runs the same files again. The files are checked again, because they may have changed since the last run.
+    func retry(_ job: Job) {
+        guard job.canRunAgain else { return }
+        var watched: Watched?
+        if case .failed = job.state, let w = job.watched, inFlight.insert(w.key).inserted { watched = w; failed.remove(w.key) }
+        // The click is the person's own yes, so a repeated link run does not ask the link's question again.
+        run(demo: job.demo, files: job.files, source: job.source == "url" ? "manual" : job.source, watched: watched)
+    }
 
-    func confirmPending() { if let p = pendingSecretWarning { pendingSecretWarning = nil; run(demo: p.demo, files: p.files, source: p.source, skipChecks: true) } }
+    // MARK: the question before an upload
+
+    private func ask(_ upload: PendingUpload) {
+        if pendingSecretWarning == nil { pendingSecretWarning = upload } else { warningQueue.append(upload) }
+    }
+
+    /// Shows the next question once the alert on screen has gone.
+    private func nextWarning() {
+        pendingSecretWarning = nil
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard let self, self.pendingSecretWarning == nil, !self.warningQueue.isEmpty else { return }
+            self.pendingSecretWarning = self.warningQueue.removeFirst()
+        }
+    }
+
+    func confirmPending() {
+        guard let p = pendingSecretWarning else { return }
+        nextWarning()
+        run(demo: p.demo, files: p.files, source: p.source, skipChecks: true, watched: p.watched)
+    }
+
+    func cancelPending() {
+        guard let p = pendingSecretWarning else { return }
+        nextWarning()
+        p.files.forEach(WorkFiles.discard)
+        if let w = p.watched { inFlight.remove(w.key); seen.insert(rule: w.rule, hash: w.hash); saveSeen() }   // a no is remembered
+    }
 
     private func finish(_ id: UUID, _ state: Job.State) {
         guard let i = jobs.firstIndex(where: { $0.id == id }) else { return }
         jobs[i].state = state
-        if notify {
+        jobs[i].files.forEach(WorkFiles.discard)
+        if let w = jobs[i].watched {
+            inFlight.remove(w.key)
+            // Only a file that was read counts as seen; a failed one is tried again after the next connect.
+            if case .done(let o) = state, o.items.allSatisfy(\.ok) { seen.insert(rule: w.rule, hash: w.hash); saveSeen() } else { failed.insert(w.key) }
+        }
+        if notify && (jobs[i].watched?.notify ?? true) {
             switch state {
             case .done(let o): notifier("Keep: \(jobs[i].demo)", "\(o.items.filter(\.ok).count) of \(o.items.count) done, " + (o.isSimulated ? "simulated, not sealed" : "\(o.egressConnects) outbound connections"))
             case .failed(let m): notifier("Keep: run failed", m)
@@ -293,6 +388,15 @@ final class AppState: ObservableObject {
             }
         }
     }
+    private func saveReport(_ outcome: RunOutcome, beside file: URL, client: any KeepAPI) async {
+        guard let refs = outcome.items.first?.result?.artifacts,
+              let ref = refs.first(where: { $0.title.hasSuffix(".md") }) ?? refs.first else { return }
+        do {
+            let art = try await client.artifact(id: ref.id)
+            try art.body.write(to: ReportPath.unused(beside: file), atomically: true, encoding: .utf8)
+        } catch { notice = "The summary of \(file.lastPathComponent) could not be saved beside it: \(error.localizedDescription)" }
+    }
+
     // MARK: watched folders
 
     private var rulesURL: URL { supportDir.appendingPathComponent("folder-rules.json") }
@@ -301,30 +405,17 @@ final class AppState: ObservableObject {
         let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Solvor")
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); return d
     }
-    private func loadRules() { folderRules = (try? JSONDecoder().decode([FolderRule].self, from: Data(contentsOf: rulesURL))) ?? [] }
+    /// Reading the rules must not write them back: that rewrote the file on every launch, and replaced one that could not be decoded with `[]`.
+    private func loadRules() { loadingRules = true; defer { loadingRules = false }; folderRules = (try? JSONDecoder().decode([FolderRule].self, from: Data(contentsOf: rulesURL))) ?? [] }
     private func saveRules() { try? FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true); try? JSONEncoder().encode(folderRules).write(to: rulesURL); watcher.update(rules: connected ? folderRules : []) }
     private func loadSeen() { seen = (try? JSONDecoder().decode(SeenFiles.self, from: Data(contentsOf: seenURL))) ?? SeenFiles() }
     private func saveSeen() { try? FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true); try? JSONEncoder().encode(seen).write(to: seenURL) }
 
-    private func handleWatched(rule: FolderRule, file: URL) async {
+    func handleWatched(rule: FolderRule, file: URL) async {
         guard connected, let hash = try? ContentHash.sha256(of: file), !seen.contains(rule: rule.id, hash: hash) else { return }
-        seen.insert(rule: rule.id, hash: hash); saveSeen()
-        run(demo: rule.demo, files: [file], source: "folder rule", skipChecks: false)
-        if rule.saveBesideFile, let c = client {
-            // Wait for this run, then write the first summary next to the file.
-            for _ in 0..<120 {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                guard let job = jobs.first(where: { $0.files == [file] && $0.source == "folder rule" }) else { continue }
-                if case .done(let o) = job.state, let ref = o.items.first?.result?.artifacts.first(where: { $0.title.hasSuffix(".md") }) ?? o.items.first?.result?.artifacts.first {
-                    if let art = try? await c.artifact(id: ref.id) {
-                        let out = file.deletingPathExtension().appendingPathExtension("keep.md")
-                        try? art.body.write(to: out, atomically: true, encoding: .utf8)
-                    }
-                    return
-                }
-                if case .failed = job.state { return }
-            }
-        }
+        let watched = Watched(rule: rule.id, hash: hash, saveBeside: rule.saveBesideFile, notify: rule.notify)
+        guard !failed.contains(watched.key), inFlight.insert(watched.key).inserted else { return }
+        run(demo: rule.demo, files: [file], source: "folder rule", watched: watched)
     }
 }
 
@@ -379,15 +470,13 @@ extension AppState {
                 if file == nil { notice = "There is nothing in your Downloads folder to read."; return }
             case .clipboard:
                 guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { notice = "The clipboard has no text."; return }
-                let url = FileManager.default.temporaryDirectory.appendingPathComponent("clipboard.txt")
-                do { try text.write(to: url, atomically: true, encoding: .utf8) } catch { notice = error.localizedDescription; return }
-                file = url
+                do { file = try WorkFiles.write(text, named: "clipboard.txt") } catch { notice = error.localizedDescription; return }
             }
             guard let f = file else { return }
             if let useCase, demo(useCase) != nil { run(demo: useCase, files: [f], source: "voice"); return }
             let options = Catalog.suggestions(forFileNamed: f.lastPathComponent, among: demos)
             switch options.count {
-            case 0: notice = "No use case reads \(f.lastPathComponent)."
+            case 0: notice = "No use case reads \(f.lastPathComponent)."; WorkFiles.discard(f)
             case 1: run(demo: options[0].id, files: [f], source: "voice")
             default: choice = ChoiceRequest(title: "Which use case should read \(f.lastPathComponent)?", files: [f], options: Array(options.prefix(6)), source: "voice")
             }

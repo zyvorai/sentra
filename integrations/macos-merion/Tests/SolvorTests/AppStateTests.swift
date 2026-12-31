@@ -27,7 +27,10 @@ private final class StubHost: KeepAPI, @unchecked Sendable {
     func status() async throws -> MerionStatus { try statusResult.get() }
     func demos() async throws -> [Demo] { try demosResult.get() }
     func artifacts(limit: Int?) async throws -> [Artifact] { [] }
-    func artifact(id: String) async throws -> Artifact { throw MerionError.http(status: 404, message: "none") }
+    func artifact(id: String) async throws -> Artifact {
+        if let summary { return summary }
+        throw MerionError.http(status: 404, message: "none")
+    }
     func inbox(userId: String?) async throws -> Inbox {
         let ids = pending.map { #"{"id":"\#($0.id)","kind":"\#($0.kind)","status":"pending"}"# }.joined(separator: ",")
         return try JSONDecoder.keep.decode(Inbox.self, from: Data(#"{"user_id":"\#(userId ?? "")","pending_approvals":[\#(ids)]}"#.utf8))
@@ -39,7 +42,12 @@ private final class StubHost: KeepAPI, @unchecked Sendable {
         decisions.append((id, decision, deviceId, signature)); pending.removeAll { $0.id == id }
     }
     var runDelaysUntilCancelled = false
+    var runResult: RunOutcome?
+    private(set) var runs = 0
+    var summary: Artifact?
     func run(demo: String, files: [URL], maxBytes: Int?) async throws -> RunOutcome {
+        runs += 1
+        if let runResult { return runResult }
         if runDelaysUntilCancelled {
             while !Task.isCancelled { try? await Task.sleep(nanoseconds: 5_000_000) }
             throw CancellationError()
@@ -303,5 +311,132 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(app.jobs.count, 2)
         XCTAssertEqual(app.jobs[0].demo, "pdf-brief"); XCTAssertEqual(app.jobs[0].files, [file]); XCTAssertEqual(app.jobs[0].source, "drop")
         XCTAssertNotEqual(app.jobs[0].id, first.id)
+    }
+
+    // MARK: upload safety
+
+    private func connected() async -> AppState {
+        let app = makeApp()
+        host.demosResult = .success([try! JSONDecoder.keep.decode(Demo.self, from: Data(#"{"id":"csv-clean","title":"CSV","description":"d","accepts":["csv"],"builtin":true}"#.utf8))])
+        await app.connect()
+        return app
+    }
+
+    private func wait(_ condition: () -> Bool) async {
+        for _ in 0..<100 where !condition() { try? await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(condition())
+    }
+
+    func testARunLinkNeverUploadsWithoutAYes() async {
+        let app = await connected()
+        let csv = tempFile("statement.csv")
+        app.open([URL(string: "keep://run?usecase=csv-clean&path=\(csv.path)")!])
+        XCTAssertNotNil(app.pendingSecretWarning)
+        XCTAssertTrue(app.jobs.isEmpty)
+        app.cancelPending()
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        XCTAssertNil(app.pendingSecretWarning)
+        XCTAssertEqual(host.runs, 0)
+    }
+
+    func testAConnectLinkOpenedThroughTheAppOnlyAsks() {
+        let app = makeApp(host: "", token: nil)
+        app.open([URL(string: "keep://connect?host=http://127.0.0.1:19096&token=kut1new")!])
+        XCTAssertNotNil(app.pendingLink)
+        XCTAssertNil(tokens.value); XCTAssertEqual(built, 0)
+    }
+
+    func testAFileOpenedBeforeConnectingIsReadAfterwards() async {
+        let app = makeApp()
+        host.demosResult = .success([try! JSONDecoder.keep.decode(Demo.self, from: Data(#"{"id":"csv-clean","title":"CSV","description":"d","accepts":["csv"],"builtin":true}"#.utf8))])
+        let csv = tempFile("launch.csv")
+        app.open([csv])
+        XCTAssertTrue(app.jobs.isEmpty); XCTAssertNil(app.notice)
+        await app.connect()
+        XCTAssertEqual(app.jobs.map(\.files), [[csv]])
+    }
+
+    func testASecondQuestionWaitsForTheFirst() async {
+        let app = await connected()
+        let one = tempFile(".env"), two = tempFile("id_rsa")
+        app.run(demo: "csv-clean", files: [one])
+        app.run(demo: "csv-clean", files: [two])
+        XCTAssertEqual(app.pendingSecretWarning?.files, [one])
+        app.cancelPending()
+        await wait { app.pendingSecretWarning?.files == [two] }
+        XCTAssertTrue(app.jobs.isEmpty)
+    }
+
+    func testRetryChecksTheFileAgain() async {
+        let app = await connected()
+        let csv = tempFile("r.csv")
+        app.run(demo: "csv-clean", files: [csv])
+        try? Data("password = abcdEFGH12345678abcd".utf8).write(to: csv)
+        app.retry(app.jobs[0])
+        XCTAssertEqual(app.jobs.count, 1)
+        XCTAssertNotNil(app.pendingSecretWarning)
+    }
+
+    func testSolvorsOwnCopyIsRemovedAfterTheRunAndCannotBeRunAgain() async throws {
+        let app = await connected()
+        let copy = try WorkFiles.write("a,b", named: "clipboard.txt")
+        app.run(demo: "csv-clean", files: [copy])
+        await wait { if case .failed = app.jobs[0].state { return true }; return false }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        XCTAssertFalse(app.jobs[0].canRunAgain)
+    }
+
+    func testAWatchedFileIsReadOnceAndItsSummaryDoesNotOverwrite() async throws {
+        let app = await connected()
+        host.runResult = .single(try JSONDecoder.keep.decode(RunResult.self, from: Data(#"{"demo":"csv-clean","artifacts":[{"id":"a1","kind":"md","title":"summary.md"}],"egress_connects":0}"#.utf8)))
+        host.summary = try JSONDecoder.keep.decode(Artifact.self, from: Data(#"{"id":"a1","title":"summary.md","kind":"md","body":"SUMMARY"}"#.utf8))
+        let csv = tempFile("march.csv")
+        let mine = csv.deletingLastPathComponent().appendingPathComponent("march.keep.md")
+        try "my own notes".write(to: mine, atomically: true, encoding: .utf8)
+        let rule = FolderRule(folder: csv.deletingLastPathComponent(), patterns: ["*.csv"], demo: "csv-clean", notify: false)
+        await app.handleWatched(rule: rule, file: csv)
+        await app.handleWatched(rule: rule, file: csv)
+        let report = csv.deletingLastPathComponent().appendingPathComponent("march-2.keep.md")
+        await wait { FileManager.default.fileExists(atPath: report.path) }
+        XCTAssertEqual(try String(contentsOf: report, encoding: .utf8), "SUMMARY")
+        XCTAssertEqual(try String(contentsOf: mine, encoding: .utf8), "my own notes")
+        await app.handleWatched(rule: rule, file: csv)
+        XCTAssertEqual(app.jobs.count, 1)
+        XCTAssertEqual(told, [], "the rule asked for no notification")
+    }
+
+    func testAFailedWatchedRunIsTriedAgainAfterReconnecting() async {
+        let app = await connected()
+        let csv = tempFile("april.csv")
+        let rule = FolderRule(folder: csv.deletingLastPathComponent(), patterns: ["*.csv"], demo: "csv-clean", notify: false)
+        await app.handleWatched(rule: rule, file: csv)
+        await wait { if case .failed = app.jobs.first?.state { return true }; return false }
+        await app.handleWatched(rule: rule, file: csv)
+        XCTAssertEqual(app.jobs.count, 1, "not tried again straight away")
+        await app.connect()
+        await app.handleWatched(rule: rule, file: csv)
+        XCTAssertEqual(app.jobs.count, 2)
+    }
+
+    // MARK: folder rules at launch
+
+    func testLaunchDoesNotCreateOrRewriteTheRulesFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("solvor-rules-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("folder-rules.json")
+        let suite = "solvor-test-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        func launch() -> AppState { AppState(defaults: defaults, tokens: MemoryTokens(), supportDir: dir) }
+        _ = launch()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        let newer = Data(#"[{"from":"a newer version"}]"#.utf8)
+        try newer.write(to: url)
+        let app = launch()
+        XCTAssertEqual(try Data(contentsOf: url), newer)
+        let rule = FolderRule(folder: dir, patterns: ["*.pdf"], demo: "invoices")
+        app.folderRules = [rule]
+        XCTAssertEqual(try JSONDecoder().decode([FolderRule].self, from: Data(contentsOf: url)), [rule])
     }
 }

@@ -37,10 +37,12 @@ host allows it), returns the summary, and throws the cell away. Solvor shows the
 | **Agent Home** | A chat with your agent that remembers threads, shows waiting approvals as cards (never decides them), and takes a dropped file. |
 | **60+ use cases** | Documents, phone exports, Mac and Windows reports, developer tools, browser exports and office sheets. The list comes from your host, so your own packs appear too. |
 | **Read an email from your browser** | One click reads the front tab of Safari, Chrome, Brave, Edge or Arc. You review and edit the text, redaction hides one-time codes, long account numbers and tracking parameters, and Solvor suggests the matching use case. |
-| **Talk to it** | Speak in your language; Speech transcribes, Apple's on-device Translation makes English, a fixed set of commands is recognised, and Solvor asks before it acts. Siri and Shortcuts can start the same actions. |
+| **Talk to it** | Speak in your language; Speech transcribes on this Mac (a language it cannot do on its own is refused, not sent away), Apple's on-device Translation makes English, a fixed set of commands is recognised, and Solvor asks before it acts. Siri and Shortcuts can start the same actions. |
 | **Watch folders** | A rule (folder, patterns, use case) runs each new file once and can save `name.keep.md` next to it. |
 | **Approve with Touch ID** | Approvals are signed in the Secure Enclave over the exact text the host will check. Voice, Siri and Shortcuts can never approve or deny. |
-| **History** | Every run is kept; open one, or compare two. |
+| **History** | Every run is kept; search by use case, file or summary text, open one, copy or save it, or compare two. |
+| **Run again, copy all** | Repeat a run on the same files; copy or save every summary of a batch as one document. |
+| **Check files for secrets** | ⌘⇧K runs the pre-upload scan on files or a folder, on this Mac only. Nothing is uploaded and no host is needed. |
 
 <table>
   <tr>
@@ -68,7 +70,8 @@ flowchart LR
 
 - The token lives in the macOS **Keychain** (this device only) and is sent only in the `Authorization` header.
 - Before an upload Solvor scans the name and the first 512 KB for private keys, cloud and token strings and `.env`-style files,
-  and asks first. It never echoes a secret.
+  and asks first. It never echoes a secret. A `keep://run` link always asks, and a Shortcut refuses such a file.
+- Redirects to another origin are not followed, and replies are not cached on disk.
 - Email and voice are **user-triggered only**. Nothing is read in the background, nothing is sent to the mail site, and Solvor never
   sends, replies, deletes or clicks anything.
 - **Be precise about the guarantee.** The evidence class is `software-test`: the cell has no network, and the result reports 0

@@ -73,6 +73,13 @@ final class IntakeCoordinatorTests: XCTestCase {
         XCTAssertEqual(Set(files.map(\.lastPathComponent)), Set([f1, f2].map(\.lastPathComponent)))
     }
 
+    func testAnUnreadableFirstFileDoesNotDropTheRest() {
+        let other = touch("a.docx"), pdf = touch("b.pdf")
+        let plan = IntakeCoordinator.plan(urls: [other, pdf], demos: [demo("pdf-brief", accepts: ["pdf"])])
+        XCTAssertEqual(plan.outcome, .run(demoId: "pdf-brief", files: [pdf]))
+        XCTAssertEqual(plan.leftOut, [other])
+    }
+
     func testNothingDroppedIsNone() {
         XCTAssertEqual(IntakeCoordinator.plan(urls: [], demos: []).outcome, .none)
     }

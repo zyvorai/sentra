@@ -136,6 +136,25 @@ struct UseCaseCard: View {
     }
 }
 
+/// Runs the pre-upload secret scan on chosen files and says what it saw. Nothing is uploaded and no host is needed.
+enum LocalCheck {
+    @MainActor static func run(app: AppState) {
+        let p = NSOpenPanel(); p.allowsMultipleSelection = true; p.canChooseDirectories = true
+        p.prompt = "Check"; p.message = "Checked on this Mac only. Nothing is uploaded."
+        NSApp.activate(ignoringOtherApps: true)
+        guard p.runModal() == .OK else { return }
+        app.notice = report(for: FileExpander.files(from: p.urls), warnMB: app.uploadWarnMB)
+    }
+
+    static func report(for files: [URL], warnMB: Int) -> String {
+        let findings = UploadCheck.findings(for: files, warnMB: warnMB)
+        let count = "\(files.count) file\(files.count == 1 ? "" : "s")"
+        return findings.isEmpty
+            ? "Checked \(count) on this Mac: nothing that looks like a secret. This is a quick check of names and the first 512 KB of text, not a guarantee."
+            : "Checked \(count) on this Mac:\n" + findings.prefix(20).joined(separator: "\n") + (findings.count > 20 ? "\nand \(findings.count - 20) more" : "")
+    }
+}
+
 enum FileExpander {
     /// Folders become their files (one level deep); hidden files are skipped.
     static func files(from urls: [URL]) -> [URL] {

@@ -120,6 +120,12 @@ public struct Artifact: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var metadata: Metadata?
 
     public var createdDate: Date? { createdAt.flatMap(MerionDates.parse) }
+
+    /// The history search: title, use case, the file's name or the summary's own words.
+    public func matches(_ search: String) -> Bool {
+        let q = search.trimmingCharacters(in: .whitespaces)
+        return q.isEmpty || [title, metadata?.demo ?? agent ?? "", metadata?.filename ?? "", body].contains { $0.localizedCaseInsensitiveContains(q) }
+    }
 }
 
 struct ArtifactsResponse: Codable { var items: [Artifact] }
