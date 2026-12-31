@@ -118,6 +118,7 @@ pub mod team_runs;
 pub mod templates;
 #[cfg(test)]
 mod tenancy_tests;
+pub mod terminal;
 pub mod threads;
 pub mod tool_approval;
 pub mod tool_conditions;

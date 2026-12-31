@@ -1104,6 +1104,38 @@ pub async fn session_browser_screenshot(
 
 /// Keep read-only screencast WebSocket → agent-runtime (frames only; no input).
 /// Mounted under `/ws/sessions/{id}/browser/screencast` (JWT via `?token=`).
+/// A shell is more than steering a run: only an admin, or the person who started it.
+fn may_open_terminal(claims: &Claims, session: &Value) -> bool {
+    claims.role == Role::Admin
+        || session.get("user_id").and_then(|u| u.as_str()) == Some(&session_user_id(claims))
+}
+
+pub async fn session_terminal(
+    ws: WebSocketUpgrade,
+    RequireWrite(claims): RequireWrite,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Response {
+    let session = match session_owned(&state, &claims, &id).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    if !may_open_terminal(&claims, &session) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "error": "only an admin or the person who started this run may open its terminal" })),
+        )
+            .into_response();
+    }
+    let actor = session_user_id(&claims);
+    relay_session_ws(
+        state,
+        ws,
+        format!("/v1/sessions/{id}/terminal?actor={actor}"),
+    )
+    .await
+}
+
 pub async fn session_browser_screencast(
     ws: WebSocketUpgrade,
     RequireRead(claims): RequireRead,
@@ -1113,6 +1145,11 @@ pub async fn session_browser_screencast(
     if let Err(resp) = session_owned(&state, &claims, &id).await {
         return resp;
     }
+    relay_session_ws(state, ws, format!("/v1/sessions/{id}/browser/screencast")).await
+}
+
+/// Join the caller's WebSocket to one of the runtime's, holding the runtime token here.
+async fn relay_session_ws(state: Arc<AppState>, ws: WebSocketUpgrade, path: String) -> Response {
     let (base, token) = match upstream(&state) {
         Ok(v) => v,
         Err(resp) => return resp,
@@ -1123,13 +1160,13 @@ pub async fn session_browser_screencast(
             return (StatusCode::BAD_GATEWAY, Json(json!({ "error": msg }))).into_response();
         }
     };
-    let url = format!("{ws_base}/v1/sessions/{id}/browser/screencast");
+    let url = format!("{ws_base}{path}");
     let mut request = match url.as_str().into_client_request() {
         Ok(r) => r,
         Err(e) => {
             return (
                 StatusCode::BAD_GATEWAY,
-                Json(json!({ "error": format!("screencast request: {e}") })),
+                Json(json!({ "error": format!("session stream request: {e}") })),
             )
                 .into_response();
         }
@@ -1142,7 +1179,7 @@ pub async fn session_browser_screencast(
             Err(e) => {
                 return (
                     StatusCode::BAD_GATEWAY,
-                    Json(json!({ "error": format!("screencast auth header: {e}") })),
+                    Json(json!({ "error": format!("session stream auth header: {e}") })),
                 )
                     .into_response();
             }
@@ -1898,6 +1935,19 @@ mod tests {
         let c = claims(Role::Admin, "admin", Some("acme"));
         assert_eq!(scope_agent_name(&c, "research"), "research");
         assert!(agent_visible(&c, "t.other.x"));
+    }
+
+    #[test]
+    fn a_terminal_is_for_admins_and_the_runs_owner() {
+        let mine = json!({ "user_id": "alice" });
+        assert!(may_open_terminal(&claims(Role::User, "alice", None), &mine));
+        assert!(may_open_terminal(&claims(Role::Admin, "root", None), &mine));
+        assert!(!may_open_terminal(&claims(Role::User, "bob", None), &mine));
+        // A run nobody is recorded as starting is not everyone's to open.
+        assert!(!may_open_terminal(
+            &claims(Role::User, "bob", None),
+            &json!({})
+        ));
     }
 
     #[test]

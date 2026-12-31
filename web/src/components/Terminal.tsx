@@ -10,11 +10,13 @@ import { AppleTerminalFrame } from './AppleTerminalFrame'
 
 interface TerminalProps {
   vmName: string
+  /** WebSocket path to use instead of the VM console. */
+  path?: string
 }
 
 type Status = 'connecting' | 'connected' | 'disconnected'
 
-export default function Terminal({ vmName }: TerminalProps) {
+export default function Terminal({ vmName, path }: TerminalProps) {
   const terminalRef = useRef<HTMLDivElement>(null)
   const xtermRef = useRef<XTerm | null>(null)
   const wsRef = useRef<WebSocket | null>(null)
@@ -59,7 +61,7 @@ export default function Terminal({ vmName }: TerminalProps) {
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const token = getToken()
-    const wsUrl = `${protocol}//${window.location.host}/ws/console/${vmName}${token ? `?token=${encodeURIComponent(token)}` : ''}`
+    const wsUrl = `${protocol}//${window.location.host}${path ?? `/ws/console/${vmName}`}${token ? `?token=${encodeURIComponent(token)}` : ''}`
     const ws = new WebSocket(wsUrl)
     ws.binaryType = 'arraybuffer'
 
@@ -98,7 +100,7 @@ export default function Terminal({ vmName }: TerminalProps) {
       ws.close()
       term.dispose()
     }
-  }, [vmName, connectAttempt])
+  }, [vmName, path, connectAttempt])
 
   const statusMeta: Record<Status, { label: string; color: string }> = {
     connecting: { label: 'Connecting…', color: '#ffd60a' },
