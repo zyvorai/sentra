@@ -366,6 +366,10 @@ pub fn public_router(state: Arc<AppState>) -> Router {
             get(crate::browser::browser_screencast),
         )
         .route(
+            "/v1/sessions/{id}/terminal",
+            get(crate::terminal::session_terminal),
+        )
+        .route(
             "/v1/sessions/{id}/browser/tool",
             post(crate::browser::browser_tool),
         )

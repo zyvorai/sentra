@@ -2979,6 +2979,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/sessions/{id}/browser/screencast",
             get(api::agent_runtime::session_browser_screencast),
         )
+        .route(
+            "/sessions/{id}/terminal",
+            get(api::agent_runtime::session_terminal),
+        )
         .with_state(state.clone());
 
     // Browsers' native WebSocket constructor can't set an Authorization

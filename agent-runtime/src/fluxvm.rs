@@ -532,6 +532,48 @@ impl FluxVm {
         Ok(stream)
     }
 
+    /// An interactive shell in the sandbox, through FluxVM's guest agent. Binary frames are terminal bytes.
+    pub async fn console_ws(
+        &self,
+        id: Uuid,
+        cols: u16,
+        rows: u16,
+    ) -> Result<
+        tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+    > {
+        use tokio_tungstenite::{
+            connect_async,
+            tungstenite::{client::IntoClientRequest, http::header::AUTHORIZATION},
+        };
+
+        let mut url = self.url(&format!("/v1/vms/{id}/console?cols={cols}&rows={rows}"))?;
+        let scheme = if self.base.scheme() == "https" {
+            "wss"
+        } else {
+            "ws"
+        };
+        url.set_scheme(scheme)
+            .map_err(|()| anyhow::anyhow!("setting ws scheme"))?;
+        let mut request = url
+            .as_str()
+            .into_client_request()
+            .context("building FluxVM console request")?;
+        if let Some(token) = &self.token {
+            request.headers_mut().insert(
+                AUTHORIZATION,
+                format!("Bearer {token}")
+                    .parse()
+                    .context("FluxVM bearer header")?,
+            );
+        }
+        let (stream, _) = connect_async(request)
+            .await
+            .context("connecting the FluxVM console")?;
+        Ok(stream)
+    }
+
     pub async fn pause(&self, id: Uuid) -> Result<()> {
         let response = self
             .auth(self.http.post(self.url(&format!("/v1/vms/{id}/pause"))?))

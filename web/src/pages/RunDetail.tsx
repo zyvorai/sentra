@@ -7,6 +7,7 @@ import { ArrowLeft, Cpu, Globe, ShieldQuestion, Wrench, Zap } from 'lucide-react
 import { getSession, listAudit, type AuditRow, type SessionView } from '../api/agents'
 import { buildTrace, formatDuration, layoutBars, runDurationMs, timeByKind, tokenSeries, TraceStep } from '../lib/runTrace'
 import { TERMINAL } from '../lib/agentOverview'
+import RunTerminal from '../components/RunTerminal'
 import { familyLink } from '../lib/runFamilies'
 import { auditLink, windowSize } from '../lib/auditInvestigation'
 import { formatUserError } from '../utils/apiError'
@@ -203,6 +204,8 @@ export default function RunDetail() {
               </p>
             ) : null}
           </section>
+
+          {session.status === 'running' && user?.role !== 'viewer' ? <RunTerminal key={session.id} sessionId={session.id} /> : null}
 
           {canSpawn(user?.role === 'admin', session.status, session.agent, live) ? <EphemeralPanel key={session.id} session={session} /> : null}
 
