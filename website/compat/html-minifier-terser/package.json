@@ -1,0 +1,7 @@
+{
+  "name": "html-minifier-terser",
+  "version": "9.0.0",
+  "private": true,
+  "description": "Local stand-in that returns HTML unchanged. It replaces upstream html-minifier-terser, which has open advisories and no patched release; the site is minified by the SWC minifier instead.",
+  "main": "./index.js"
+}
