@@ -226,3 +226,26 @@ export function tokenSeries(steps: TraceStep[]): TokenPoint[] {
   }
   return out
 }
+
+export type StepShow = 'all' | 'problems' | 'waiting'
+
+export interface StepFilter {
+  show: StepShow
+  /** Empty for every kind. */
+  kind: StepKind | ''
+  query: string
+}
+
+/**
+ * Timeline steps matching the filter, in their original order. "Problems" is failed or denied, the same
+ * count as the run page's Problems figure. The query matches action, subject, host and model.
+ */
+export function filterSteps(steps: TraceStep[], f: StepFilter): TraceStep[] {
+  const q = f.query.trim().toLowerCase()
+  return steps.filter((s) => {
+    if (f.show === 'problems' && s.outcome !== 'failed' && s.outcome !== 'denied') return false
+    if (f.show === 'waiting' && s.outcome !== 'waiting') return false
+    if (f.kind && s.kind !== f.kind) return false
+    return !q || [s.action, s.subject, s.host, s.model].some((v) => v?.toLowerCase().includes(q))
+  })
+}
