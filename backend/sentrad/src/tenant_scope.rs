@@ -31,6 +31,41 @@ pub fn vm_tenant(vm: &VM) -> Option<String> {
     })
 }
 
+/// The same rule for the VM's screen and shell, `/ws/console/{name}` and `/ws/vnc/{name}`. Those are not under
+/// `/api/vms`, so `tenant_guard_middleware` never sees them. Runs after `ws_auth_middleware`.
+pub async fn ws_tenant_guard_middleware(
+    State(state): State<Arc<AppState>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let tenant = req
+        .extensions()
+        .get::<Claims>()
+        .and_then(|c| c.tenant.clone());
+    if let (Some(tenant), Some(name)) = (tenant, extract_ws_vm_name(req.uri().path())) {
+        match state.store.get_vm(&name) {
+            Ok(Some(vm)) if vm_tenant(&vm).as_deref() == Some(tenant.as_str()) => {}
+            _ => {
+                return (
+                    StatusCode::NOT_FOUND,
+                    Json(json!({"error": "VM not found"})),
+                )
+                    .into_response();
+            }
+        }
+    }
+    next.run(req).await
+}
+
+fn extract_ws_vm_name(path: &str) -> Option<String> {
+    let path = path.strip_prefix("/ws").unwrap_or(path);
+    let rest = path
+        .strip_prefix("/console/")
+        .or_else(|| path.strip_prefix("/vnc/"))?;
+    let name = rest.split('/').next()?;
+    (!name.is_empty()).then(|| name.to_string())
+}
+
 /// When the JWT carries `tenant`, `/api/vms/{name}…` and
 /// `/api/container-groups/{name}…` are scoped to that tenant.
 pub async fn tenant_guard_middleware(

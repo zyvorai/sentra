@@ -2985,6 +2985,12 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         )
         .with_state(state.clone());
 
+    // Added before authentication so that it runs after it and sees the claims.
+    ws_routes = ws_routes.route_layer(axum::middleware::from_fn_with_state(
+        state.clone(),
+        crate::tenant_scope::ws_tenant_guard_middleware,
+    ));
+
     // Browsers' native WebSocket constructor can't set an Authorization
     // header on the upgrade request, so WS routes use the query-param-
     // accepting variant instead of the header-only one API routes use.
