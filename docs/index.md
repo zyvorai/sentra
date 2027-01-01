@@ -176,7 +176,7 @@ Detailed documentation for each major feature area.
 |----------|-------------|
 | DRS | Distributed Resource Scheduling and placement |
 | Affinity Rules | VM-to-VM and VM-to-host affinity/anti-affinity |
-| [VM Configuration History](config-history.md) | Per-VM redacted config revisions chained to the audit log, field diff with risk flags, and what changed since last known good ([research](RESEARCH-config-history.md)) |
+| [VM Configuration History](config-history.md) | Per-VM redacted config revisions chained to the audit log, field diff with risk flags, and what changed since last known good |
 | [Host Maintenance Evacuation](host-lifecycle.md) | Preflight-checked workload evacuation before a host enters maintenance |
 | [Sentra Doctor](FABRIC_DOCTOR.md) | Production host preflight checks and safe support bundles (`tools/sentra-doctor`) |
 | Fault Tolerance | Automatic failover, fencing, and recovery |
@@ -305,10 +305,8 @@ VM console/VNC access is Web/REST-only (`GET /ws/console/:name`, `/ws/vnc/:name`
 | `sentrad-ctl tls` | Generate self-signed TLS certificate |
 | `sentrad-ctl upgrade` | Git pull + reinstall |
 | `sentrad-ctl uninstall` | Remove everything |
-| `sentrad-ctl billing` | View billing and usage reports |
 | `sentrad-ctl backup now` | Trigger immediate backup |
-| `sentrad-ctl backup enable` | Enable daily backup timer |
-| `sentrad-ctl backup status` | Show backup timer and storage info |
+| `sentrad-ctl backup status` | Show backup schedule and storage info |
 
 ### Rust SDK
 
@@ -343,7 +341,7 @@ VM console/VNC access is Web/REST-only (`GET /ws/console/:name`, `/ws/vnc/:name`
 |----------|-------------|
 | Development Setup | Rust toolchain, IDE, and local development |
 | Build and Test | `cargo check`, `cargo test`, CI pipeline |
-| Crate Map | 54 crates and their dependencies |
+| Crate Map | 55 crates and their dependencies |
 | Adding an API Endpoint | Step-by-step guide for new endpoints |
 | Adding a Storage Backend | Driver trait implementation guide |
 | Adding a Network Feature | Integration with the netlink-based networking crate |
@@ -530,18 +528,15 @@ Standalone component: durable agent sessions in a FluxVM sandbox, or on a GitHub
 ## Product Positioning
 
 - [docs/POSITIONING.md](POSITIONING.md) — naming model, messaging
-- [client-presentations/](client-presentations/) — Client-facing HTML slide decks
 
 ---
 
-## Client Presentations
+## Overview and audit
 
 | Document | Description |
 |----------|-------------|
 | [Product Overview](PRODUCT_OVERVIEW.md) | Comprehensive product overview with feature matrix |
-| [Product Overview (PDF)](PRODUCT_OVERVIEW.pdf) | Printable product overview |
 | [Security Audit Report](SECURITY_AUDIT_REPORT.md) | Full security audit report |
-| [Security Audit Report (PDF)](SECURITY_AUDIT_REPORT.pdf) | Printable security audit report |
 
 ---
 

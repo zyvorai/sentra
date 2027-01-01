@@ -152,7 +152,7 @@ cargo build 2>&1 | grep -c "warning"
 
 ## Building Individual Crates
 
-Each of the 54 crates can be built and tested independently:
+Each of the 55 crates can be built and tested independently:
 
 ```bash
 cd backend
@@ -161,8 +161,7 @@ cd backend
 cargo build -p vm-model
 cargo build -p state-store
 cargo build -p security
-cargo build -p sentra-vm-driver
-cargo build -p Sentra-driver-core
+cargo build -p sentra-driver-core
 cargo build -p networking
 cargo build -p network-policy
 cargo build -p service-mesh
@@ -188,9 +187,6 @@ security (standalone)
     |
     v
 Sentra-driver-core (depends on vm-model)
-    |
-    v
-sentra-vm-driver (depends on vm-model)
     |
     v
 Sentra (depends on everything)

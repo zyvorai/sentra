@@ -4,7 +4,7 @@ Marketing: `/`, `/product`, `/platform`, `/security`, `/sign-in`.
 
 Console routes under `/app` — every primary navigable ops route.
 
-_Generated: 2026-12-18 · 88 routes_
+_Generated: 2026-12-18 · 87 routes_
 
 Regenerate: `node scripts/user-docs/generate-page-index.mjs`
 
@@ -129,7 +129,6 @@ Regenerate: `node scripts/user-docs/generate-page-index.mjs`
 | ISO Images | `/app/iso-images` | ISO Images — More — images, migrations & managers surface. | [Open](pages/more-images-migrations-managers/iso-images.md) |
 | Upload Disk | `/app/upload-disk` | Upload Disk — More — images, migrations & managers surface. | [Open](pages/more-images-migrations-managers/upload-disk.md) |
 | Download Disk | `/app/download-disk` | Download Disk — More — images, migrations & managers surface. | [Open](pages/more-images-migrations-managers/download-disk.md) |
-| Image Builder | `/app/image-builder` | Image Builder — More — images, migrations & managers surface. | [Open](pages/more-images-migrations-managers/image-builder.md) |
 | Pipeline | `/app/pipeline` | Pipeline — More — images, migrations & managers surface. | [Open](pages/more-images-migrations-managers/pipeline.md) |
 | Disk Images | `/app/disk-images` | Disk Images — More — images, migrations & managers surface. | [Open](pages/more-images-migrations-managers/disk-images.md) |
 | Disk Converter | `/app/disk-converter` | Disk Converter — More — images, migrations & managers surface. | [Open](pages/more-images-migrations-managers/disk-converter.md) |

@@ -29,12 +29,12 @@ This is the user-facing onboarding guide — how to access the product, your fir
 - **CLI:** `sentractl` — scriptable client with table/JSON/YAML output (`--output json`). Examples: `sentractl list`, `sentractl create web-01 --image fedora-41 --cpus 2 --memory 4096`, `sentractl start web-01`, `sentractl apply -f config.yaml`. 
 - **API:** REST + WebSocket exposed by the `sentrad` daemon (780+ endpoints under `/api/...`). Obtain a token with `POST /api/auth/login`, then pass `Authorization: Bearer ` on every call. The same API also backs the Terraform provider, the Kubernetes `VirtualMachine` CRD operator, and the Rust/Python/Ansible SDKs.
 - **Login:** Username `admin`; the initial password is auto-generated on first run — read it with `./sentrad-ctl password` (or `sudo cat /var/lib/sentrad/.admin_password`). JWT tokens last 24h by default (`auth.token_expiration_hours`); 3-tier RBAC (admin/user/viewer) is enforced on every endpoint, with optional TOTP 2FA.
-- **Needs:** A Linux host with systemd 256+ and KVM; install and bring the daemon up with `sudo systemctl enable --now sentra`.
+- **Needs:** A Linux host with KVM; install and bring the daemon up with `sudo systemctl enable --now sentrad`.
 
 **Your first workflows**
 
 - **Launch your first VM in five minutes**
-  1. Start the daemon: `sudo systemctl enable --now sentra`, then read the admin password with `./sentrad-ctl password`.
+  1. Start the daemon: `sudo systemctl enable --now sentrad`, then read the admin password with `./sentrad-ctl password`.
   1. Pull a cloud image from the built-in catalog (`POST /api/images/cloud/download` with `{"name":"fedora-41"}`), or list options first with `GET /api/images/cloud`.
   1. Create the VM: `sentractl create web-01 --image fedora-41 --cpus 2 --memory 4096`.
   1. Start it: `sentractl start web-01`, then confirm `state: running` with `sentractl list`.
@@ -261,12 +261,12 @@ _Datacenter hierarchy, resource pools, chargeback, and lifecycle compliance at s
 ## Getting started
 
 1. **Install in one command** — Clone the repo and run make build && sudo make install, or ./sentrad-ctl deploy for an auto-sudo end-to-end setup.
-2. **Start the service** — Run sudo systemctl enable --now sentra, then read the auto-generated admin password with ./sentrad-ctl password.
+2. **Start the service** — Run sudo systemctl enable --now sentrad, then read the auto-generated admin password with ./sentrad-ctl password.
 3. **Create your first VM** — Use sentractl create web-01 --image fedora-41 --cpus 2 --memory 4096, or declare it in YAML and run sentractl apply -f config.yaml.
 4. **Open your interface of choice** — Open the web dashboard at http://localhost:9095 to manage the fleet.
 5. **Verify and monitor** — Run ./sentrad-ctl verify and ./sentrad-ctl health, then scrape /metrics into Prometheus and import the bundled Grafana dashboard.
 
-> **Good to know:** Sentra requires Linux with systemd 256+ (Fedora, Ubuntu, Debian, RHEL, or SUSE) and KVM; it is not a hosted or Windows-server product. Some enterprise capabilities carry environmental prerequisites — swtpm for vTPM, an etcd cluster and shared/replicated storage for HA and live migration, and matching hardware/IOMMU for GPU passthrough. Multi-node HA is designed for 3+ nodes; single-server deployments run standalone. The published endpoint and page counts (780+ REST endpoints, 140+ web pages; the page count is the distinct page components routed in web/src/App.tsx) reflect current documentation and may vary by release, and the macOS Machina workbench is a separate desktop product that consumes the Sentra API rather than part of this daemon.
+> **Good to know:** Sentra requires Linux (Fedora, Ubuntu, Debian, RHEL, or SUSE) with KVM; it is not a hosted or Windows-server product. Some enterprise capabilities carry environmental prerequisites — swtpm for vTPM, an etcd cluster and shared/replicated storage for HA and live migration, and matching hardware/IOMMU for GPU passthrough. Multi-node HA is designed for 3+ nodes; single-server deployments run standalone. The published endpoint and page counts (780+ REST endpoints, 140+ web pages; the page count is the distinct page components routed in web/src/App.tsx) reflect current documentation and may vary by release, and the macOS Machina workbench is a separate desktop product that consumes the Sentra API rather than part of this daemon.
 
 ---
 _Sentra is developed by ZyvorAI Labs. Contact **info@zyvor.dev** · Zyvor Production Licence v2.0._

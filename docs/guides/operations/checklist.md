@@ -28,7 +28,6 @@ Complete these items before deploying Sentra to production.
 
 ### Software Dependencies
 
-- [ ] **mkosi** -- Installed if building images (`mkosi --version`)
 - [ ] **qemu-img** -- Installed for disk operations (`qemu-img --version`)
 - [ ] **nftables** -- Installed if using port forwarding or firewall rules (`nft --version`)
 - [ ] **PAM** -- System PAM configured for user authentication
@@ -125,21 +124,10 @@ curl -s -X POST http://localhost:3000/api/networkd/bridges \
   }' | jq
 ```
 
-### 5. Build or Download a Base Image
+### 5. Download a Base Image
 
 ```bash
-# Option A: Build with mkosi
-curl -s -X POST http://localhost:3000/api/images/build \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "fedora-base",
-    "distribution": "fedora",
-    "packages": ["vim", "curl", "htop"],
-    "autologin": true
-  }' | jq
-
-# Option B: Download a cloud image
+# Download a cloud image
 curl -s -X POST http://localhost:3000/api/images/download \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \

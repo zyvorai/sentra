@@ -47,7 +47,7 @@ How a run works, what is in the console, the infrastructure underneath, and who 
 
 ## Built for review
 
-- **Sealed by design.** A deny-all network policy set by the host, credentials that never enter the sandbox, and a counter that shows zero outbound connections. [What the evidence does and does not prove](merion/STATUS.md).
+- **Sealed by design.** A deny-all network policy set by the host, credentials that never enter the sandbox, and a counter that shows zero outbound connections. [What the evidence does and does not prove](merion/VERIFICATION.md).
 - **Approve from anywhere.** Your phone signs each decision with a key that never leaves the device; Slack and Teams get the same request with the host-rendered preview. [Chat approvals](merion/design/chatops-approvals.md) · [Android](https://github.com/zyvorai/sentra/blob/main/integrations/android-merion/README.md)
 - **See everything.** Every action is in a signed audit trail, exportable to any OpenTelemetry collector. [OpenTelemetry export](merion/design/otlp-export.md)
 - **Tools through a gateway.** Register MCP tool servers; a sandbox reaches them only through the broker, which allows listed tools, rate limits and journals names (never arguments). [MCP gateway](merion/design/mcp-gateway.md)

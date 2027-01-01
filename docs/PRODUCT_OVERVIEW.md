@@ -215,13 +215,13 @@ Endpoint and page counts will drift a little release to release; treat the "+"-s
 
 ## License
 
-Zyvor Production Licence v2.0 for the entire repository: Under the [Free Use Addendum](https://github.com/zyvorai/sentra/blob/main/FREE-USE-ADDENDUM.md), evaluation is free for 60 days on any number of nodes (no production use), and use on up to 3 nodes for your own internal operations, production included, is free; beyond that a paid Order is needed. See [README.md — License](https://github.com/zyvorai/sentra/blob/main/README.md#license-and-support) for the full text and how Enterprise support fits alongside it.
+Zyvor Production Licence v2.0 for the entire repository: Under the [Free Use Addendum](https://github.com/zyvorai/sentra/blob/main/FREE-USE-ADDENDUM.md), evaluation is free for 60 days on any number of nodes (no production use), and use on up to 3 nodes for your own internal operations, production included, is free; beyond that a paid Order is needed. See [README.md — License](https://github.com/zyvorai/sentra/blob/main/README.md#licence) for the summary.
 
 ---
 
 ## Getting Started
 
-See the [README Quick Start](https://github.com/zyvorai/sentra/blob/main/README.md#quick-start) for the primary install path (`git clone` + `make build && sudo make install`, or `./scripts/ship`). The `sentrad-ctl` wrapper below is an alternative entry point some environments use for one-command deploy plus day-2 operations:
+See the [README Quick Start](https://github.com/zyvorai/sentra/blob/main/README.md#quick-start) for the primary install path (`git clone` + `sudo ./setup.sh`, or `./scripts/ship`). The `sentrad-ctl` wrapper below is an alternative entry point some environments use for one-command deploy plus day-2 operations:
 
 ```bash
 ./sentrad-ctl deploy    # deploy everything, auto-sudo

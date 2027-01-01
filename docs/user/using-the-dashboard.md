@@ -115,7 +115,6 @@ Per-VM TC/eBPF edge (Network Fabric schema v4) is on the VM detail **Dataplane**
 | ISO / Disk Images | `/app/iso-images`, `/app/disk-images` | Inventory of ISOs and disks |
 | Upload / Download Disk | `/app/upload-disk`, `/app/download-disk` | Move images to/from the host |
 | Disk Converter / Pipeline / Jobs | `/app/disk-converter`, `/app/pipeline`, `/app/job-monitor` | Convert and watch jobs |
-| Image Builder | `/app/image-builder` | mkosi-based custom images |
 | Backup Scheduler | `/app/backup-scheduler` | Recurring backup jobs |
 | Batch Import | `/app/batch-import` | Bulk-create VMs from YAML/JSON |
 | Snapshot / Storage Mgr | `/app/snapshot-manager`, `/app/storage-manager` | Alternate snapshot/pool browsers |

@@ -374,7 +374,7 @@ Same daemon port as Sentra (default **9095**). Catalog uses `daemon.public_url` 
 
 ## Build and Development
 
-- Cargo workspace (54 crates)
+- Cargo workspace (55 crates)
 - npm/Vite for web UI
 - GitHub Actions CI/CD
 - Automated builds, formatting checks, linting

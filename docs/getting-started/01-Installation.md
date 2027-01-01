@@ -32,8 +32,6 @@ Since VM lifecycle has no systemd version requirement, any current Linux distrib
 
 ## Fedora Installation
 
-Fedora 41 and later ship with systemd 256+ and have full support for Sentra.
-
 ### 1. Install Dependencies
 
 ```bash
@@ -77,7 +75,7 @@ ls -la /dev/kvm
 ### 4. Deploy Sentra
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/zyvorai/sentra.git
 cd sentra
 
 # One-command deployment
@@ -86,8 +84,8 @@ cd sentra
 
 This command will:
 - Install any missing system dependencies
-- Build the Rust workspace (54 crates)
-- Install binaries (`Sentra`, `sentractl`) to `/usr/local/bin/`
+- Build the Rust workspace (55 crates)
+- Install binaries (`sentrad`, `sentractl`) to `/usr/bin/`
 - Install the systemd service unit
 - Create configuration directories
 - Start the sentrad service
@@ -137,7 +135,7 @@ sudo modprobe kvm_amd     # AMD
 ### 4. Deploy Sentra
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/zyvorai/sentra.git
 cd sentra
 ./sentrad-ctl deploy
 ```
@@ -164,7 +162,7 @@ Minimum Rust 1.95 to build by hand. No Cargo manifest sets `rust-version`; 1.95 
 ### 2. Clone the Repository
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/zyvorai/sentra.git
 cd sentra
 ```
 

@@ -67,3 +67,8 @@ tools/sentra-doctor/bin/
 google-refresh-token.env
 microsoft-refresh-token.env
 client_secret_*.json
+
+# Generated document renderings (scripts/user-docs/)
+docs/user/pdf/
+docs/sentra-user-feature-guide.html
+docs/sentra-user-feature-guide.pdf

@@ -130,7 +130,7 @@ Lab gate: `./scripts/merion-live-lab.sh`. Guest boot needs a FluxVM template (Tu
 sentra/docs/merion/
   MERION.md         # pitch, honesty clause
   MERION-0.2.md     # hardware gate
-  STATUS.md
+  VERIFICATION.md   # what was tested and what was not
   confine.md        # FluxVM host eBPF (deny_udp)
   demos/            # one-click use cases (pdf-brief, contract-clauses, log-triage, ...)
   sentinel/         # merion.policy.yaml example

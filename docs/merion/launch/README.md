@@ -5,7 +5,7 @@ sidebar_position: 1
 # Launch drafts
 
 Drafts for people to review, edit and post under their own name. **Nothing here is posted by tooling.** Every claim is one the repository
-can back with a command; where it cannot, the draft says so. Read [TODO.md](../TODO.md) first: some claims (a signed Solvor build, a hardware
+can back with a command; where it cannot, the draft says so. Check [VERIFICATION.md](../VERIFICATION.md) first: some claims (a signed Solvor build, a hardware
 attested run) are not true yet and must not be made until they are.
 
 | Draft | For |

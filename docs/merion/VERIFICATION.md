@@ -110,7 +110,7 @@ guest image and, for branching, a reflink host); speculate approve and deny agai
 | 60+ use cases | Each has a validated spec; those with a sample run in `demos-ci.sh` and on real cells | The bank packs, the two PDF packs and the OCR packs have not been run on real customer files |
 | OCR (photos and screenshots) | Real tesseract through the runtime in `demos-ci.sh`; `receipt-photo` in a real cell | English only, no HEIC, no scanned PDFs; check amounts against the original |
 | Tenancy | 14 live checks, unit tests | Not a hostile-tenant proof against a compromised host |
-| Approvals signed on a device | Test vectors in both formats (MerionKit and SDK tests); live on the lab host with signatures required: unsigned, flipped and forged decisions refused, valid ones accepted (see above) | Signed by a script, not run in the app or on a phone against a waiting approval ([TODO.md](TODO.md)) |
+| Approvals signed on a device | Test vectors in both formats (MerionKit and SDK tests); live on the lab host with signatures required: unsigned, flipped and forged decisions refused, valid ones accepted (see above) | Signed by a script, not run in the app or on a phone against a waiting approval |
 | Solvor (macOS 26) | Builds, 55 unit tests, connected to a real host, watched-folder flow end to end, email pipeline in real cells | Browser email on real webmail, Siri, microphone, Services, `keep://`: built, **not verified** ([VERIFY.md](https://github.com/zyvorai/solvor/blob/main/docs/VERIFY.md)) |
 | Local demo (simulator) | Runs on a Mac end to end; every result labelled `SIMULATED, not sealed` | Not isolated, by design |
 | One-command host (`merion-up.sh`) | 9 checks with fake facts. On a clean Ubuntu 24.04 VM (nested KVM, 4 vCPU, 8 GB, 2026-09-26) the real flow was run in stages, fixing what broke: rustup under sudo, missing C toolchain, FluxVM build dependencies (pkg-config, libsystemd-dev, clang, libbpf-dev; no OpenSSL), a static guest agent, starting FluxVM (its unit needs `/run/netns` and `/var/lib/kubelet`), the template bake (inputs staged under `/var/lib/fluxvm`, a failed build no longer leaves a half-built image, phase order). A run of `sudo ./scripts/merion-up.sh` with FluxVM's AppArmor profile enforced and fixed ([zyvorai/fluxvm#108](https://github.com/zyvorai/fluxvm/pull/108) and [#110](https://github.com/zyvorai/fluxvm/pull/110)) exited 0: template baked, runtime deployed, `csv-clean` and `pdf-brief` ran in sealed cells with 0 CONNECT, a token was printed; a second `--dry-run` was all ok. On that same host `./scripts/merion-live-scenarios.sh` then ran **66 passed, 0 failed** in real cells (a first pass before the SDK step was added failed its pack deploys with "install the SDK first"; `merion-up.sh` now runs `npm ci` for the SDK) | Not one uninterrupted pass from an empty machine (FluxVM was already built when the last run started); before FluxVM #108 and #110 its AppArmor profile blocked the image build and cell creation (#110 was open when this was written); a few harmless capability denials (`sys_module`, `audit_write`) remain; Ubuntu 24.04 only; Solvor not connected; evidence class `software-test` |
@@ -123,6 +123,24 @@ guest image and, for branching, a reflink host); speculate approve and deny agai
   It fails closed. The concurrency failures above were a **different** FluxVM/guestkit bug (two creates handed the same nbd device), reported as [fluxvm#104](https://github.com/zyvorai/fluxvm/issues/104) and fixed in guestkit 1.2.5; the runtime's create gate now defaults to 4. The table row shows the numbers from before the fix; the benchmark after it has not been re-run here.
 - A stale `qemu-nbd` holds the old template image on the lab host, which is why rebuilds go to a new image.
 - CI: `CI / test` was red on newer clippy lints until PR #203; `Lab deploy` fails because its SSH login to the workflow's host is refused (the owner's secret to fix).
+
+## Not verified live (2026-09-30)
+
+The policy, egress, cell-hardening, GPU, audit-export, credential-source and Helm chart controls added that day were built and tested against fakes and, where noted, on real Linux outside a cell. These have
+**not** been run: the policy 409 and acknowledge flow, the OCSF export and `policy suggest` against a live runtime; per-program `binaries` and the
+seccomp filter in a real cell (and Chromium under the filter); a GPU cell on real hardware; the credential sources against a real Vault, AppRole or
+Kubernetes login; the Helm chart in a cluster. Several need the runtime's API token.
+
+## What the demos e2e proves, and what it does not
+
+`agent-runtime/tests/demos-ci.sh` runs the real runtime binary against `tests/sandbox_stub.py`
+(guest commands run on the CI machine, real `pdftotext`, no VM). It checks the seven built-in demos and
+their artifacts, refusal of wrong file types, oversize uploads and unknown ids, spreadsheet-formula
+neutralisation, deploying and deleting a user-defined use case, `merionctl doctor`, and, in Merion mode,
+that an unsigned deploy is refused while a Node-signed one is accepted and a one-byte change to the
+signed bytes is refused. It does **not** prove cell isolation or that the host eBPF pin stops a
+connection: that needs a FluxVM host (`merion-live-lab.sh`). The freeze-on-connect rule is unit-tested
+by counting the `egress.connect` / `ebpf.*` audit rows it depends on.
 
 ## Reproduce it
 

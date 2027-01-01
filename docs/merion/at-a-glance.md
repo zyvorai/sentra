@@ -18,7 +18,7 @@ You run it, you read it, you take it with you. 60+ ready use cases (statements, 
 | **Run a real sealed host** | `sudo ./scripts/merion-up.sh` on Linux with KVM (checks, runtime, cell template, a token for Solvor); needs FluxVM. Tested with fake facts and a dry run on a real host; a clean-machine run is still open |
 | **Browse what it can read** | [use-case gallery](https://zyvorai.github.io/sentra/merion/packs) · [`examples/merion-agents`](https://github.com/zyvorai/sentra/tree/main/examples/merion-agents) · add your own with `./scripts/merionctl init my-pack` |
 | **Chat with an agent** | `./scripts/merion-chat.py --agent echo-agent` (a web chat over [AG-UI](AGUI.md); the token stays server-side) |
-| **Know what was actually tested** | [VERIFICATION.md](VERIFICATION.md) · [threat model](THREAT-MODEL.md) · [what still needs a person or a resource](TODO.md) |
+| **Know what was actually tested** | [VERIFICATION.md](VERIFICATION.md) · [threat model](THREAT-MODEL.md) |
 
 ```bash
 ./scripts/merion-e2e.sh   # live runtime + FluxVM stub + merionctl, no KVM. passed=85 failed=0
