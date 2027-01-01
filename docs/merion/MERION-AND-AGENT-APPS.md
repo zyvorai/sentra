@@ -31,7 +31,7 @@ layer is good at and how they fit, not which is better.
 ## Where Merion is behind today
 
 - **Setup.** Sealed cells need a Linux host with KVM. [`scripts/merion-up.sh`](https://github.com/zyvorai/sentra/blob/main/scripts/merion-up.sh) is the one-command path (tested with fake facts; a clean-machine
-  run is still open, see [TODO.md](TODO.md)), and [`scripts/merion-demo-local.sh`](https://github.com/zyvorai/sentra/blob/main/scripts/merion-demo-local.sh) runs a clearly labelled, **not sealed** simulator on a laptop.
+  run is still open, see [VERIFICATION.md](VERIFICATION.md)), and [`scripts/merion-demo-local.sh`](https://github.com/zyvorai/sentra/blob/main/scripts/merion-demo-local.sh) runs a clearly labelled, **not sealed** simulator on a laptop.
 - **Clients.** The web console and Solvor (macOS 26), which now has an in-app chat client ("Agent Home"). No iOS or Android app.
 - **Connectors.** A browser-tab email reader in Solvor, plus a first-party Google mail/calendar connector in the runtime (OAuth, per-person
   or shared credentials; see [connectors/README.md](connectors/README.md)), live-verified against real Gmail and Calendar.
@@ -43,4 +43,4 @@ layer is good at and how they fit, not which is better.
 
 An app needs a computer for its agent; Merion is a sealed one. The direction is to make that easy without either side pretending to be the other:
 an agent-UI protocol endpoint on the Merion runtime so chat clients can drive a Merion session, and an adapter that lets an app run its agent computer on Merion instead
-of a local container. Neither exists yet ([TODO.md](TODO.md) and [ROADMAP.md](ROADMAP.md) track them). Nothing here has been agreed with any other project.
+of a local container. Neither exists yet. Nothing here has been agreed with any other project.

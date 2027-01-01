@@ -32,6 +32,14 @@ These crates form the foundation of the Sentra platform.
 | `state-store`  | `backend/state-store`   | File-based persistent storage. Atomic JSON writes, in-memory VM cache, paginated queries, path traversal protection. |
 | `security`     | `backend/security`      | Authentication and authorization. JWT token management, PAM integration, RBAC (Admin/User/Viewer), user database (SQLite), audit logging, Axum extractors. |
 
+## Shared checks and backup
+
+| Crate                | Path                        | Description                                              |
+|----------------------|-----------------------------|----------------------------------------------------------|
+| `backup`             | `backend/backup`            | VM backup library. |
+| `input-guard`        | `backend/crates/input-guard`  | Rejects path traversal and unsafe command arguments before they reach sinks. |
+| `sentra-cloud-check` | `backend/crates/cloud-check`  | Cloud provider detection and KVM readiness, shared by `sentractl` and `sentrad`. |
+
 ## Drivers
 
 Sentra's VM lifecycle is entirely owned by [FluxVM](https://github.com/zyvorai/fluxvm), a disposable-VM engine with no systemd dependency of its own, reached over its REST API. `driver-core` defines the trait boundary (`VmDriver`) between the daemon and that backend; there is no other backend to select — the systemd-machined/systemd-vmspawn driver (`machinectl-driver`/`machined-dbus`) that used to fill this role has been deleted.
@@ -39,7 +47,6 @@ Sentra's VM lifecycle is entirely owned by [FluxVM](https://github.com/zyvorai/f
 | Crate                        | Path                              | Description                                              |
 |------------------------------|-----------------------------------|----------------------------------------------------------|
 | `sentra-driver-core`       | `backend/crates/driver-core`      | Trait definitions the driver implements: `VMDriver` (lifecycle), `ResourceControlDriver`/`ResourceStatsDriver` (cgroup quotas, freeze/thaw, metrics, PSI pressure), `LogDriver` (log streaming), `ImageDriver` (image registry CRUD), `ShellDriver` (exec/copy), `ConsoleDriver` (interactive console), `CapabilityProvider`. Blanket-impl'd as `VmDriver`. |
-| `sentra-vm-driver`             | `backend/sentra-vm-driver`          | Builds VM disk images via `mkosi` (an offline OS-image-building tool) -- unrelated to VM lifecycle, which is entirely FluxVM's job. |
 | `sentra-fluxvm-client`   | `backend/crates/fluxvm-client`  | REST client for FluxVM's API -- hand-maintained DTO mirror, since the integration is out-of-process REST rather than a Cargo dependency on FluxVM's own crates. |
 | `sentra-fluxvm-driver`   | `backend/crates/fluxvm-driver`  | `VmDriver` implementation backed by FluxVM. A few `ImageDriver` operations (tar-format images) intentionally error rather than fake an equivalent that can't exist -- a tar rootfs isn't a bootable disk image for a real hardware VM. |
 
@@ -171,7 +178,6 @@ Sentra (main binary)
   |-- state-store --> vm-model
   |-- security
   |-- api-error
-  |-- sentra-vm-driver
   |-- sentra-driver-core --> vm-model
   |-- sentra-fluxvm-client
   |-- sentra-fluxvm-driver --> sentra-driver-core, sentra-fluxvm-client

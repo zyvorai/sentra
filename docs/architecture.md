@@ -40,14 +40,13 @@ Sentra is a virtual machine management platform built in Rust. It provides VM li
 
 ## Crate Structure
 
-The backend is a Cargo workspace with 54 crates organized into functional areas.
+The backend is a Cargo workspace with 55 crates organized into functional areas.
 
 ### Core
 
 | Crate | Purpose |
 |-------|---------|
 | `sentrad` | Main daemon -- HTTP/WebSocket server, route registration, config loading |
-| `sentra-vm-driver` | Builds VM images via `mkosi` -- unrelated to VM lifecycle, which is entirely FluxVM's job |
 | `vm-model` | Core data structures: VM definitions, state enums, request/response types |
 | `state-store` | Persistent VM state with JSON storage, in-memory caching, file persistence |
 | `sentractl` | CLI -- scriptable command-line tool with JSON/YAML/table output |

@@ -38,7 +38,7 @@ Access and use the web dashboard. Log in, manage VMs through the browser, and co
 
 Before starting, ensure you have:
 
-- A Linux system with **systemd 256 or later** (Fedora 41+, Ubuntu 24.10+, or equivalent)
+- A Linux system with KVM (`setup.sh` and `sentrad-ctl` install a systemd unit; `sentrad-ctl doctor` recommends systemd 256 or later)
 - **Root access** (or sudo privileges) for daemon installation
 - **QEMU/KVM** installed for VM execution
 - A VM disk image (qcow2 format recommended) or access to cloud image downloads
@@ -50,7 +50,7 @@ Before starting, ensure you have:
 If you want to skip the detailed guides and get running immediately:
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/zyvorai/sentra.git
 cd sentra
 
 # One-command deployment (auto-sudo)

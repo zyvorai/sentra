@@ -14,7 +14,7 @@ python3 scripts/docs/agent_routes.py          # write this page
 python3 scripts/docs/agent_routes.py --check  # exit 1 if this page is out of date
 ```
 
-262 routes in all: 256 on the runtime API, 6 on the broker port, and 123 in the console gateway table. Not yet described: 178 of 262 runtime and broker routes.
+263 routes in all: 257 on the runtime API, 6 on the broker port, and 123 in the console gateway table. Not yet described: 179 of 263 runtime and broker routes.
 
 ## How callers are told apart
 
@@ -420,6 +420,7 @@ Served on `ZYVOR_AGENT_LISTEN` (default `127.0.0.1:9096`).
 | POST | `/v1/sessions/{id}/save-as-eval` | `feedback::save_as_eval` | operator only |  |
 | POST | `/v1/sessions/{id}/speculate` | `speculate_session` | also user token, scope `run` (own only) |  |
 | POST | `/v1/sessions/{id}/steer` | `steer_session` | also user token, scope `run` (own only) | Sends a message to a running session through the guest's steer endpoint. Answers 202, or 409 when the session is not running. |
+| GET | `/v1/sessions/{id}/terminal` | `terminal::session_terminal` | also user token, scope `read` (own only) |  |
 | POST | `/v1/sessions/{id}/untaint` | `untaint_session` | also user token, scope `run` (own only) |  |
 
 ### shadow-runs

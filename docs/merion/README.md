@@ -358,7 +358,7 @@ Start with [VENDORS.md](VENDORS.md); it lists what is built, what is reference c
 - [MACOS-APP.md](MACOS-APP.md) — Solvor, the native Mac client for Merion
 - [RECIPES.md](RECIPES.md) — calling Merion from Siri Shortcuts, macOS, Windows and other agents
 - [VENDORS.md](VENDORS.md) — offering Merion to many users, as a phone vendor might · [picture version](https://zyvorai.github.io/sentra/merion/phones)
-- [PRODUCTION.md](PRODUCTION.md) — production checklist · [STATUS.md](STATUS.md) — what ships today
+- [PRODUCTION.md](PRODUCTION.md) — production checklist · [VERIFICATION.md](VERIFICATION.md) — what was tested and what was not
 - [Sentra](../../README.md) — the control plane Merion runs on
 
 License: Zyvor Production Licence v2.0 (a commercial license is required beyond the free grants of the [Free Use Addendum](https://github.com/zyvorai/sentra/blob/main/FREE-USE-ADDENDUM.md), sales@zyvor.dev).

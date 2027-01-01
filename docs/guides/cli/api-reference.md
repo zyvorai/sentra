@@ -743,58 +743,6 @@ curl -s http://localhost:3000/api/vms/my-vm/metrics \
 
 ## Images
 
-### POST /api/images/build
-
-Build a new VM image using mkosi.
-
-**Auth level:** User+
-
-**Request body:**
-
-```json
-{
-  "name": "fedora-base",
-  "distribution": "fedora",
-  "packages": ["vim", "htop", "nginx"],
-  "autologin": true
-}
-```
-
-Allowed distributions: `fedora`, `ubuntu`, `debian`, `centos`, `arch`, `opensuse`, `alma`, `rocky`.
-
-**Response (201):**
-
-```json
-{
-  "id": "550e8400-e29b-41d4-a716-446655440000",
-  "name": "fedora-base",
-  "distribution": "fedora",
-  "state": "pending",
-  "output_path": null,
-  "error": null,
-  "started": "2026-04-12T10:00:00Z",
-  "completed": null
-}
-```
-
-Build states: `pending` -> `building` -> `completed` | `failed`
-
-**curl example:**
-
-```bash
-curl -s -X POST http://localhost:3000/api/images/build \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "fedora-base",
-    "distribution": "fedora",
-    "packages": ["vim", "htop"],
-    "autologin": true
-  }' | jq
-```
-
----
-
 ### GET /api/images
 
 List all available VM images.

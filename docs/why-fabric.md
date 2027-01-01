@@ -12,7 +12,7 @@ Sentra doesn't implement VM execution itself — that's a deliberate design choi
 
 > **Naming:** the product is **Sentra**; the daemon/unit/paths stay `sentrad`. Canonical repo: [zyvorai/sentra](https://github.com/zyvorai/sentra). See [docs/NAMING.md](NAMING.md) and [docs/POSITIONING.md](POSITIONING.md).
 
-**Feature guides:** **[User Feature Guide](sentra-user-feature-guide.md)** — 55 features across 9 areas (also [PDF](sentra-user-feature-guide.pdf)) · **[User manual](user/README.md)** — every console surface, page by page.
+**Feature guides:** **[User Feature Guide](sentra-user-feature-guide.md)** — 55 features across 9 areas · **[User manual](user/README.md)** — every console surface, page by page.
 
 ---
 

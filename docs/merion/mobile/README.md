@@ -59,7 +59,7 @@ The same relays also get **notices**: things a person should know that are not d
 - **A notice can never decide anything.** It has no `sign`, `decide` or `approval` part; an approval keeps its own signed message (section 3) and is decided only with the phone's key.
 - **Generic text by default.** The title and body say only that something happened. The person's own words (a goal's title, the suggested memory entry, a run's name) go to a push vendor's relay **only if the operator sets `ZYVOR_AGENT_PUSH_NOTICE_TEXT=1`**, and then `ui` carries them. `data` is always ids and flags, never text.
 - Sent to that person's devices that have a push target with a configured relay; best effort with two retries; a relay that finally fails is journaled (`notice.push`, without any text) and does not stop the others.
-- Verified with unit tests (payload shape, per-person routing, a failing relay) and a `demos-ci.sh` check that a suggestion and a finished goal reach an enrolled phone's relay signed, generic, and with nothing to decide with. **Not verified:** a real FCM/APNs relay, or a phone; this repo still has no APNs/FCM sender (see [TODO.md](../TODO.md)).
+- Verified with unit tests (payload shape, per-person routing, a failing relay) and a `demos-ci.sh` check that a suggestion and a finished goal reach an enrolled phone's relay signed, generic, and with nothing to decide with. **Not verified:** a real FCM/APNs relay, or a phone; this repo still has no APNs/FCM sender.
 
 ## 3. What to sign
 

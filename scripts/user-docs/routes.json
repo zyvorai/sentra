@@ -415,12 +415,6 @@
       "legacy": false
     },
     {
-      "label": "Image Builder",
-      "path": "/image-builder",
-      "category": "More \u2014 images, migrations & managers",
-      "legacy": false
-    },
-    {
       "label": "Pipeline",
       "path": "/pipeline",
       "category": "More \u2014 images, migrations & managers",

@@ -151,4 +151,3 @@ Zyvor Production Licence v2.0 (SPDX: LicenseRef-Zyvor-Production-2.0), applied t
 - Repository: [github.com/zyvorai/sentra](https://github.com/zyvorai/sentra)
 - Naming: [NAMING.md](NAMING.md)
 - Documentation: [docs/index.md](index.md)
-- Client decks: [client-presentations/](client-presentations/)

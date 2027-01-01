@@ -14,8 +14,7 @@ FluxVM reference: [service-fabric.md](https://github.com/zyvorai/fluxvm/blob/mai
 Boundary: [FLUXVM-FABRIC-BOUNDARY.md](FLUXVM-FABRIC-BOUNDARY.md) ·
 Examples: [examples/service-fabric-v3/](https://github.com/zyvorai/sentra/tree/main/docs/examples/service-fabric-v3) ·
 FluxVM v6 examples: [service-fabric-v6](https://github.com/zyvorai/fluxvm/tree/main/examples/service-fabric-v6) ·
-Shipped: [phase4](service-fabric-phase4.md) · [phase5](service-fabric-phase5.md) ·
-[phase6](service-fabric-phase6.md).
+Shipped and remaining: [phase6](service-fabric-phase6.md).
 
 ## Sentra v6+ responsibilities
 

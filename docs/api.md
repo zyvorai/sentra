@@ -803,21 +803,6 @@ Live add/remove of devices to running VMs.
 | POST | `/app/vms/:name/hotplug/disk` | Attach/detach disk |
 | POST | `/app/vms/:name/hotplug/nic` | Attach/detach network interface |
 
-## Image Builder
-
-Custom VM image creation.
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/image-builder/builds` | List builds |
-| POST | `/image-builder/builds` | Start a new image build |
-| GET | `/image-builder/builds/:id` | Get build status |
-| DELETE | `/image-builder/builds/:id` | Cancel/delete a build |
-| GET | `/image-builder/recipes` | List build recipes |
-| POST | `/image-builder/recipes` | Create a build recipe |
-
----
-
 ## Migrations
 
 Disk-copy path (`rsync` over SSH) and native FluxVM transport (preview). See [migration.md](migration.md) and [FLUXVM-FABRIC-BOUNDARY.md](FLUXVM-FABRIC-BOUNDARY.md).

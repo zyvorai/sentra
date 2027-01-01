@@ -11,7 +11,7 @@ Use this as the operator console for long-running image/migration work started e
 - To watch conversion/migration jobs with progress, stage, and logs
 - To diagnose a failed job from its streaming log without SSHing in
 - Prefer this page when the job matches the purpose above
-- After starting Disk Converter, Migration Wizard, Image Builder, or related pipelines
+- After starting Disk Converter, Migration Wizard, or related pipelines
 
 ## How to get there
 
@@ -40,7 +40,6 @@ Operator tip: keep this tab open during long conversions; stage stalls often sho
 - [Disk Converter](disk-converter.md)
 - [Migration Wizard](../operations/migration-wizard.md)
 - [Migration History](migration-history.md)
-- [Image Builder](image-builder.md)
 - [Job Monitor](job-monitor.md)
 - [Getting Started](../../getting-started.md)
 - [Page index](../../PAGE_INDEX.md)

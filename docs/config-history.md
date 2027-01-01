@@ -1,6 +1,6 @@
 # VM configuration history and "what changed since last known good"
 
-Answers three questions per VM: who changed its configuration, when, and what is different now compared with the last time it worked. Read-only for the VM: nothing here changes, restarts or reverts a VM. Research and rejected ideas: [RESEARCH-config-history.md](RESEARCH-config-history.md).
+Answers three questions per VM: who changed its configuration, when, and what is different now compared with the last time it worked. Read-only for the VM: nothing here changes, restarts or reverts a VM.
 
 ## What is recorded
 

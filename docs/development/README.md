@@ -49,7 +49,6 @@ sentra/
   |   +-- security/            # Auth, JWT, PAM, RBAC
   |   +-- crates/driver-core/  # VmDriver trait family
   |   +-- crates/fluxvm-driver/   # FluxVM backend (no systemd dependency) -- the only VmDriver implementation
-  |   +-- sentra-vm-driver/   # mkosi image building (unrelated to VM lifecycle)
   |   +-- cloud-init/          # cloud-init ISO generation
   |   +-- prometheus-exporter/ # Prometheus metrics
   |   +-- vnc-proxy/           # WebSocket-to-VNC proxy

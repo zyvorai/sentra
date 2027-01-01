@@ -726,7 +726,7 @@
   `/app/keep/:sessionId` (goal → evidence → approval → outcome); fabricd proxies
   `GET /api/sessions/{id}/cockpit`. Non-broker approvals can be decided after a
   session ends. Docs: [docs/merion/PRODUCTION.md](docs/merion/PRODUCTION.md),
-  [docs/merion/STATUS.md](docs/merion/STATUS.md).
+  `docs/merion/STATUS.md` (since removed).
 - **Signed agent deployments in Keep mode.** `POST /v1/agents` requires
   `X-Merion-Manifest-Signature` over the exact JSON body when
   `ZYVOR_AGENT_MERION_MODE=1`; `merionctl create --signature` / `policy sign agent.json`.
@@ -1059,7 +1059,7 @@
 
 ### Added
 - Edge Dataplane **Open Hubble** button when `network.hubble_ui_url` is set;
-  [ROADMAP-DENSITY.md](docs/ROADMAP-DENSITY.md) for Cilium CEP / density phases.
+  `docs/ROADMAP-DENSITY.md` (since removed) for Cilium CEP / density phases.
 - Project-production alignment with FluxVM: unauthenticated `GET /readyz`
   (store + FluxVM `/readyz`), VM `tenant` on create + `GET /api/vms?tenant=`,
   FluxVM client `tenant` / `readyz` / `list_vms_by_tenant`, label→tenant

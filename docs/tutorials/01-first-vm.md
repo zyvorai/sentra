@@ -527,50 +527,6 @@ curl -s -X DELETE "$SENTRA_HOST/api/vms/my-first-vm-clone" \
 
 ---
 
-## Step 7: Building Images with mkosi
-
-Instead of downloading pre-built cloud images, you can build custom images using
-mkosi (make operating system image):
-
-```bash
-curl -s -X POST "$SENTRA_HOST/api/images/build" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "custom-fedora",
-    "distribution": "fedora",
-    "packages": ["vim", "htop", "nginx", "python3"],
-    "autologin": true
-  }' | jq .
-```
-
-Expected response:
-
-```json
-{
-  "id": "b2c3d4e5-f6a7-8901-bcde-f23456789012",
-  "name": "custom-fedora",
-  "distribution": "fedora",
-  "state": "pending",
-  "output_path": null,
-  "error": null,
-  "started": "2026-04-12T10:25:00Z",
-  "completed": null
-}
-```
-
-Supported distributions: `fedora`, `ubuntu`, `debian`, `centos`, `arch`,
-`opensuse`, `alma`, `rocky`.
-
-Monitor the build:
-
-```bash
-curl -s "$SENTRA_HOST/api/images/builds" \
-  -H "Authorization: Bearer $TOKEN" | jq '.[] | select(.name == "custom-fedora")'
-```
-
----
-
 ## Importing Existing Images
 
 You can import VM images from other hypervisors (VMDK, VDI, VHD) by converting

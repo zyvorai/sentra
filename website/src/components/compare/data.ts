@@ -96,7 +96,7 @@ export const PROFILES: Profile[] = [
 ];
 
 /* ------------------------------------------------------------ 2. roadmap */
-/* Source: docs/merion/STATUS.md, MERION-0.2.md, browser/BROWSER-0.3.md, design/auto-approve-changesets.md, VERIFICATION.md. */
+/* Source: docs/merion/VERIFICATION.md, MERION-0.2.md, browser/BROWSER-0.3.md, design/auto-approve-changesets.md. */
 
 export type RoadState = 'shipped' | 'gated' | 'next';
 
