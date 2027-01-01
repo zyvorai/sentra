@@ -11,7 +11,7 @@ const limits = {
 
 function instant(value) {
   if (value instanceof Date && Number.isFinite(value.getTime())) return value.getTime();
-  if (typeof value === "string" && /T.*(Z|[+-]\d\d:\d\d)$/.test(value)) {
+  if (typeof value === "string" && value.includes("T") && /(Z|[+-]\d\d:\d\d)$/.test(value)) {
     const time = Date.parse(value);
     if (Number.isFinite(time)) return time;
   }

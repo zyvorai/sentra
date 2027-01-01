@@ -70,3 +70,6 @@ e36e93eaf0f16a7079404cb76616fcb0770aa6f8:docs/merion/MODELS.md:generic-api-key:1
 1f9b4b06a78ca1d9b2d561b9c87f17fade4fc170:agent-runtime/src/guardrails.rs:aws-access-token:598
 # the earlier comment on the entry above quoted the fixture itself; that commit's line is flagged too
 2490a5e49e7db48eeee03e0b0c95da37c4395aa0:.gitleaksignore:aws-access-token:69
+# test fixture: a made-up password written to a temporary file so the app's own secret check refuses it. The test now builds it at run time.
+a1f145646f80c5ec81d937e61a82e6bda0bfc332:integrations/macos-merion/Tests/SolvorTests/AppStateTests.swift:generic-api-key:374
+3d45df12673549451e85b90c7107c3d695a20d63:integrations/macos-merion/Tests/SolvorTests/AppStateTests.swift:generic-api-key:374
