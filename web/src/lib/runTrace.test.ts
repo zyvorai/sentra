@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { AuditRow, SessionView } from '../api/agents'
-import { buildTrace, filterRuns, formatDuration, kindOf, layoutBars, runDurationMs, timeByKind, tokenSeries } from './runTrace'
+import { buildTrace, filterRuns, filterSteps, formatDuration, kindOf, layoutBars, runDurationMs, timeByKind, tokenSeries, type StepFilter, type TraceStep } from './runTrace'
 
 let seq = 0
 const row = (phase: string, action: string, at: string, detail: unknown = {}, subject?: string): AuditRow => ({
@@ -170,5 +170,31 @@ describe('timeByKind and tokenSeries', () => {
       ['2', 50, 0],
     ])
     expect(tokenSeries([])).toEqual([])
+  })
+})
+
+describe('filterSteps', () => {
+  const step = (key: string, over: Partial<TraceStep>): TraceStep =>
+    ({ key, seq: 1, action: 'model.call', kind: 'model', outcome: 'ok', at: '2026-01-01T00:00:00Z', ...over })
+  const steps = [
+    step('a', { model: 'Alpha-1' }),
+    step('b', { action: 'egress.http', kind: 'egress', outcome: 'denied', host: 'example.com' }),
+    step('c', { action: 'mcp.call', kind: 'tool', outcome: 'failed', subject: 'tickets/create' }),
+    step('d', { outcome: 'waiting' }),
+  ]
+  const keys = (f: Partial<StepFilter>) => filterSteps(steps, { show: 'all', kind: '', query: '', ...f }).map((s) => s.key)
+
+  it('keeps every step in order without a filter', () => expect(keys({})).toEqual(['a', 'b', 'c', 'd']))
+  it('counts failed and denied as problems', () => expect(keys({ show: 'problems' })).toEqual(['b', 'c']))
+  it('finds waiting steps', () => expect(keys({ show: 'waiting' })).toEqual(['d']))
+  it('searches action, subject, host and model, ignoring case', () => {
+    expect(keys({ query: 'MCP' })).toEqual(['c'])
+    expect(keys({ query: 'tickets' })).toEqual(['c'])
+    expect(keys({ query: ' example.com ' })).toEqual(['b'])
+    expect(keys({ query: 'alpha' })).toEqual(['a'])
+  })
+  it('combines the filters', () => {
+    expect(keys({ show: 'problems', kind: 'tool' })).toEqual(['c'])
+    expect(keys({ show: 'waiting', kind: 'egress' })).toEqual([])
   })
 })

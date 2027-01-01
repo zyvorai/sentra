@@ -2,16 +2,16 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router'
-import { ArrowLeft, Cpu, Globe, ShieldQuestion, Wrench, Zap } from 'lucide-react'
+import { Link, useParams, useSearchParams } from 'react-router'
+import { ArrowLeft, Cpu, Globe, Search, ShieldQuestion, Wrench, Zap } from 'lucide-react'
 import { getSession, listAudit, type AuditRow, type SessionView } from '../api/agents'
-import { buildTrace, formatDuration, layoutBars, runDurationMs, timeByKind, tokenSeries, TraceStep } from '../lib/runTrace'
+import { buildTrace, filterSteps, formatDuration, layoutBars, runDurationMs, timeByKind, tokenSeries, type StepShow, TraceStep } from '../lib/runTrace'
 import { TERMINAL } from '../lib/agentOverview'
 import RunTerminal from '../components/RunTerminal'
 import { familyLink } from '../lib/runFamilies'
 import { auditLink, windowSize } from '../lib/auditInvestigation'
 import { formatUserError } from '../utils/apiError'
-import { Notice } from '../components/ui'
+import { Notice, Segmented } from '../components/ui'
 import { useAuth } from '../contexts/AuthContext'
 import RunFeedback from './RunFeedback'
 import { startFacts } from '../lib/sessionStart'
@@ -65,7 +65,26 @@ export default function RunDetail() {
   }, [live, load])
 
   const trace = useMemo(() => buildTrace(rows), [rows])
-  const bars = useMemo(() => layoutBars(trace.steps), [trace.steps])
+  // Laid out over every step, so a filtered timeline keeps each bar where it was in the run.
+  const bars = useMemo(() => new Map(layoutBars(trace.steps).map((b) => [b.key, b])), [trace.steps])
+
+  // The timeline filter lives in the address, so it survives a reload and can be sent to someone.
+  const [params, setParams] = useSearchParams()
+  const show: StepShow = params.get('show') === 'problems' ? 'problems' : params.get('show') === 'waiting' ? 'waiting' : 'all'
+  const kinds = useMemo(() => (Object.keys(KIND_LABEL) as TraceStep['kind'][]).filter((k) => trace.steps.some((s) => s.kind === k)), [trace.steps])
+  const kind = (Object.keys(KIND_LABEL) as TraceStep['kind'][]).find((k) => k === params.get('kind')) ?? ''
+  const query = params.get('find') ?? ''
+  const shown = useMemo(() => filterSteps(trace.steps, { show, kind, query }), [trace.steps, show, kind, query])
+  const filtered = show !== 'all' || kind !== '' || query !== ''
+  const setFilter = (changes: Record<string, string>) =>
+    setParams((prev) => {
+      const next = new URLSearchParams(prev)
+      for (const [k, v] of Object.entries(changes)) {
+        if (v) next.set(k, v)
+        else next.delete(k)
+      }
+      return next
+    }, { replace: true })
   const split = useMemo(() => timeByKind(trace.steps), [trace.steps])
   const tokens = useMemo(() => tokenSeries(trace.steps), [trace.steps])
   const slowest = useMemo(
@@ -163,11 +182,47 @@ export default function RunDetail() {
 
           <section className="glass-panel p-6">
             <h2 className="sn-section">Timeline</h2>
+            {trace.steps.length > 0 ? (
+              <div className="sn-filters mb-3">
+                <Segmented
+                  label="Show steps"
+                  value={show}
+                  onChange={(v: StepShow) => setFilter({ show: v === 'all' ? '' : v })}
+                  options={[{ value: 'all', label: 'All' }, { value: 'problems', label: 'Problems' }, { value: 'waiting', label: 'Waiting' }]}
+                />
+                <select className="sn-select" value={kind} onChange={(e) => setFilter({ kind: e.target.value })} aria-label="Step kind">
+                  <option value="">All kinds</option>
+                  {(kind && !kinds.includes(kind) ? [...kinds, kind] : kinds).map((k) => (
+                    <option key={k} value={k}>{KIND_LABEL[k]}</option>
+                  ))}
+                </select>
+                <label className="sn-search">
+                  <Search className="w-4 h-4" aria-hidden />
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => setFilter({ find: e.target.value })}
+                    placeholder="Search steps…"
+                    aria-label="Search steps"
+                  />
+                </label>
+                {filtered ? (
+                  <>
+                    <span className="sn-hint" role="status">{shown.length} of {trace.steps.length} steps</span>
+                    <button type="button" className="zf-btn zf-btn-ghost zf-btn-sm" onClick={() => setFilter({ show: '', kind: '', find: '' })}>
+                      Clear
+                    </button>
+                  </>
+                ) : null}
+              </div>
+            ) : null}
             {trace.steps.length === 0 ? (
               <p className="sn-empty">No steps recorded yet.</p>
+            ) : shown.length === 0 ? (
+              <p className="sn-empty">No steps match these filters.</p>
             ) : (
               <ol className="sn-trace" aria-label="Run steps">
-                {trace.steps.map((s, i) => (
+                {shown.map((s) => (
                   <li key={s.key} className="sn-trace-row" data-outcome={s.outcome}>
                     <span className="sn-trace-kind">
                       {(() => {
@@ -187,7 +242,7 @@ export default function RunDetail() {
                     <span className="sn-trace-track" aria-hidden>
                       <span
                         className="sn-trace-bar"
-                        style={{ left: `${bars[i]?.left ?? 0}%`, width: `${bars[i]?.width ?? 1}%` }}
+                        style={{ left: `${bars.get(s.key)?.left ?? 0}%`, width: `${bars.get(s.key)?.width ?? 1}%` }}
                       />
                     </span>
                     <span className="sn-trace-time">
