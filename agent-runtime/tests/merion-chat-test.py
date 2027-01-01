@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 """scripts/merion-chat.py: the chat proxy forwards the chat run, the conversation list, the person's memory and their goals with the token added server-side, fixes the

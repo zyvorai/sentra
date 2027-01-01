@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 #
 # Run a command as an unprivileged user inside a bubblewrap container. The VM is

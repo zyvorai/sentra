@@ -1,4 +1,4 @@
-# Copyright 2026 Zyvor
+# Copyright 2027 Zyvor
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 # Runs INSIDE the guest image (baked in via build-image's copy_in), not on the host.

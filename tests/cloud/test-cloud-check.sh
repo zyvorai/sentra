@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 #
 # Tests scripts/lib/cloud-check.sh against the fixtures the Rust tests (backend/crates/cloud-check/src/lib.rs) use (tests/fixtures/cloud): a fake root tree per

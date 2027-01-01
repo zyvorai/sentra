@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! Behind `sentractl cloud check` and the console's Cloud page (`GET /api/cloud` in sentrad): which public cloud (if any) this machine is, and whether it can run KVM guests

@@ -1,10 +1,10 @@
 #!/bin/bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 set -euo pipefail
 
 echo "=== Sentra installer (sentrad) ==="
-echo "Zyvor suite — zyvor.dev · HyperSDK · © 2026"
+echo "Zyvor suite — zyvor.dev · HyperSDK · © 2027"
 echo "No git clone required after you have this tree."
 echo ""
 

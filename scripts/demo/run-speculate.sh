@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Start the Merion e2e environment quietly, then show only the narrated speculate demo.
 # Pre-rename names still work: KEEP_<X> is used when MERION_<X> is unset.
