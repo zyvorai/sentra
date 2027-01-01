@@ -1,4 +1,4 @@
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 # Maps literal-hex Tailwind utilities and bg-white onto the --zf-* tokens (ux-plan step 2).

@@ -1,4 +1,4 @@
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Builds sentrad + sentractl (Rust) and the web console (Node), then
 # assembles a single runtime image. See docs/DOCKER.md for how to run it

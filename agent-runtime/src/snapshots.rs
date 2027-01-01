@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! Hibernate snapshots on disk (FluxVM removes them: it writes them as its own user, often root). Hibernate asks FluxVM to write `<snapshot dir>/<session id>.snapshot` and then pauses the VM; resume

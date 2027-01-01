@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 """Tests scripts/merion-microsoft-auth.py against a fake Microsoft (auth and token endpoints on loopback).
 The 'browser' is simulated by requesting the redirect URL the script prints."""

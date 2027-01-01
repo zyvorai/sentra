@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // Entry for the GitHub Action (`action.yml`): `eval run ...` with no dependency beyond Node, so the action needs no `npm install`.

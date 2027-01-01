@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # install.sh — offline installer bundled inside the sentra distribution
 # tar.gz. Installs prebuilt binaries only: no git, no cargo, no npm, no
