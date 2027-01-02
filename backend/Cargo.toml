@@ -60,7 +60,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 license = "LicenseRef-Zyvor-Production-2.0"
 authors = ["sentrad contributors"]

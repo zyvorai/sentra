@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.8.0 - 2027-01-02
+
+**Upgrade notes (breaking):** the evaluation Docker Compose profile has no default admin password (set `SENTRAD_ADMIN_PASSWORD` or read the generated one; a volume created earlier keeps its old password, so change it). `prepare-receiver` for native migration no longer takes `disk_path`.
+
+**Security:** no published default password, delegated and ephemeral child sessions inherit the parent session's restrictions, and documentation-site dependencies with advisories were patched.
+
 ### Security
 
 - **The eval Docker Compose profile no longer has a default admin password.** It used `eval-admin-only` while listening on every host interface. Set `SENTRAD_ADMIN_PASSWORD`, or read the generated one from `/var/lib/sentrad/.admin_password`. A volume created earlier keeps its old password: change it.
